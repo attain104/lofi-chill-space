@@ -20,7 +20,7 @@
 
 ### 1. 「协作通话」式陪伴主舞台
 - **全屏动态窗外风景**：支持切换雨窗、薄雾远山、竹院、深夜星野等多层视差场景（及后续随剧情解锁的新窗景），具备柔和光影、粒子动效与无操作界面自动隐退（Idle Fade）。
-- **陪伴角色与状态演出（规划中）**：第一人称“远程共作连线”视角——专注阶段角色在书桌前安静伏案写作/阅读；小憩或空闲阶段可触发抬头休息、喝水提醒、打瞌睡等细腻微表情与随机小彩蛋。
+- **陪伴角色与状态演出（已就绪）**：第一人称“远程共作连线”视角——书桌前伙伴「小屿」随状态自然切换**专注伏案写字**、**定时轻声翻页**、**小憩捧杯喝茶**与**空闲闭目打盹**四种姿态；支持点击书桌黄铜台灯开关暖光、随 Lo-Fi 音乐轻晃节拍，在番茄钟小憩、开启专注或完成待办时弹出轻对话气泡与可交互日常话题。
 - **小窗角落挂机友好**：响应式 HUD 布局，方便缩小浏览器窗口或后续通过 Tauri / Electron 打包为置顶桌面小窗。
 
 ### 2. 四角模块化生产力工具箱
@@ -54,7 +54,8 @@ D:\lofi-chill-space
 ├── src/
 │   ├── config/
 │   │   ├── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
-│   │   └── lofiTracks.ts            # 内置 4 首 Lo-Fi 轻律动曲目配置与歌单队列构建器
+│   │   ├── lofiTracks.ts            # 内置 4 首 Lo-Fi 轻律动曲目配置与歌单队列构建器
+│   │   └── companionDialogues.ts    # 伙伴「小屿」小憩对话树、日常话题与情景鼓励语库
 │   ├── types/
 │   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo + 预留 CompanionProgress）
 │   ├── db/
@@ -80,6 +81,8 @@ D:\lofi-chill-space
 │   │   └── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
 │   └── components/
 │       ├── AmbienceLayer.tsx        # 全屏无遮挡窗景视差舞台 + 柔和光晕
+│       ├── CompanionStage.tsx       # 中央书桌陪伴舞台、状态机与小憩轻对话气泡
+│       ├── CompanionDeskSvg.tsx     # 分层 SVG 角色书桌演出（伏案/翻页/捧杯小憩/打盹/台灯暖光）
 │       ├── AmbientScenes.tsx        # 多层视差动态窗景 SVG（细雨窗格、星夜、远山、竹院）
 │       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/萤火微尘/星轨连线与点击涟漪粒子
 │       ├── SpaceHudBar.tsx          # 顶部「协作通话连线中」状态胶囊与边缘控制栏
@@ -106,9 +109,9 @@ D:\lofi-chill-space
    - `lofiTracks.ts` + `lofiSynth.ts` 提供 4 首内置合成 Lo-Fi 曲目，并与本地导入音频合并为统一歌单队列。
    - `audioEngine.ts` 与 `useAmbienceStore.ts` 支持独立音乐播放/暂停、上一首/下一首、列表循环/单曲循环/随机播放与进度拖拽。
    - 新增边缘 `MiniMusicPlayer` 胶囊与 `AmbiencePopover` 内嵌歌单控制面板，支持曲目名溢出跑马灯滚动显示。
-3. **Milestone 3：陪伴角色演出层与休息互动**
-   - 在屏幕中央主舞台接入角色书桌图层（支持动态插画序列帧 / Spine / Live2D 或分层 SVG 状态切换：专注伏案、翻页、小憩喝水、夜间台灯）。
-   - 在番茄钟进入 `break`（小憩阶段）时弹出轻对话气泡与随机日常话题。
+3. **Milestone 3：陪伴角色演出层与休息互动 ✅ 已完成**
+   - `CompanionDeskSvg.tsx` + `CompanionStage.tsx`：中央书桌伙伴「小屿」分层 SVG 舞台，支持专注伏案、定时/点击翻页、小憩捧杯喝茶、空闲打盹与可点击黄铜台灯暖光，并支持顶栏一键收起/恢复伙伴。
+   - `companionDialogues.ts`：番茄钟进入 `break` 小憩阶段自动弹出日常话题气泡与可交互回复选项，同时支持点击闲聊、开启专注与完成待办时的轻量鼓励气泡。
 4. **Milestone 4：羁绊等级与 Lo-Fi 故事章节系统**
    - 实现 `companion` 表成长逻辑：完成番茄钟结算羁绊经验值 → 升级解锁有声/文字故事章节与新窗外风景。
 5. **Milestone 5：桌面端封装（可选）**

@@ -6,6 +6,7 @@ import {
   Palette,
   Radio,
   Timer,
+  UserRound,
 } from 'lucide-react';
 import { SPACE_THEMES, type ThemePalette } from '../config/themes';
 import type { SpaceTheme, TimerMode } from '../types';
@@ -26,6 +27,8 @@ interface SpaceHudBarProps {
   productivityOpen: boolean;
   openTodoCount: number;
   onToggleProductivity: () => void;
+  companionVisible: boolean;
+  onToggleCompanion: () => void;
 }
 
 export function SpaceHudBar({
@@ -44,6 +47,8 @@ export function SpaceHudBar({
   productivityOpen,
   openTodoCount,
   onToggleProductivity,
+  companionVisible,
+  onToggleCompanion,
 }: SpaceHudBarProps) {
   const visibilityClass = isIdle
     ? 'opacity-0 pointer-events-none hover:opacity-100 hover:pointer-events-auto'
@@ -80,6 +85,22 @@ export function SpaceHudBar({
         >
           <Headphones className="w-3.5 h-3.5" />
           <span>{ambienceActive ? '声景播放中' : '点击开启声景'}</span>
+        </button>
+        <span className="opacity-40">·</span>
+        <button
+          type="button"
+          onClick={onToggleCompanion}
+          className="inline-flex items-center gap-1 text-xs hover:opacity-85 transition-opacity"
+          style={{ color: companionVisible ? palette.ink : palette.muted }}
+          title={companionVisible ? '暂时收起书桌伙伴小屿' : '请小屿回到书桌前'}
+          aria-pressed={companionVisible}
+          aria-label={companionVisible ? '隐藏桌面伙伴小屿' : '显示桌面伙伴小屿'}
+        >
+          <UserRound
+            className="w-3.5 h-3.5"
+            style={{ color: companionVisible ? palette.accent : undefined }}
+          />
+          <span className="hidden xl:inline">{companionVisible ? '小屿在席' : '仅赏窗景'}</span>
         </button>
       </div>
 

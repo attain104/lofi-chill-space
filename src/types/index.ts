@@ -6,6 +6,7 @@
 export type SpaceTheme = 'paper' | 'sage' | 'dusk' | 'night';
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
+export type DeskLampMode = 'auto' | 'on' | 'off';
 
 export type AmbienceTrackType = 'ambient' | 'music' | 'speech';
 export type AmbiencePresetId = 'none' | 'rain' | 'forest' | 'fireplace' | 'night-wind';
@@ -44,6 +45,8 @@ export interface SpaceSettings {
   clockPosition: CornerPosition;
   clockVisible: boolean;
   idleFadeSeconds: number;
+  companionVisible: boolean;
+  deskLampMode: DeskLampMode;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';

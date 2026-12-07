@@ -158,6 +158,132 @@
   animation: csSpinSlow 10s linear infinite;
 }
 
+@keyframes csBreathe {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.cs-breathe {
+  animation: csBreathe 4.6s ease-in-out infinite;
+}
+
+@keyframes csHeadNod {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.3deg) translateY(1.2px);
+  }
+}
+
+.cs-head-nod {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: csHeadNod 1.85s ease-in-out infinite;
+}
+
+@keyframes csPenWrite {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate(4px, -1.5px) rotate(-3deg);
+  }
+  55% {
+    transform: translate(8px, 0.5px) rotate(2deg);
+  }
+  80% {
+    transform: translate(2px, -1px) rotate(-1.5deg);
+  }
+}
+
+.cs-pen-write {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: csPenWrite 3.2s ease-in-out infinite;
+}
+
+@keyframes csPageFlip {
+  0% {
+    transform: scaleX(1) skewY(0deg);
+    opacity: 0.95;
+  }
+  45% {
+    transform: scaleX(0.25) skewY(-8deg);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scaleX(-0.9) skewY(2deg);
+    opacity: 0.35;
+  }
+}
+
+.cs-page-flip {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: csPageFlip 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes csSteamRise {
+  0% {
+    transform: translateY(4px) scale(0.92);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(-16px) scale(1.12);
+    opacity: 0;
+  }
+}
+
+.cs-steam {
+  animation: csSteamRise 3.8s ease-out infinite;
+}
+
+@keyframes csEyeBlink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+.cs-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: csEyeBlink 5.4s ease-in-out infinite;
+}
+
+@keyframes csNoteFloat {
+  0% {
+    transform: translateY(6px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateY(-20px) scale(1.05);
+    opacity: 0;
+  }
+}
+
+.cs-note-float {
+  animation: csNoteFloat 4.2s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-panel-enter,
   .cs-mist-drift,
@@ -165,7 +291,14 @@
   .cs-rain-streak,
   .cs-star-twinkle,
   .cs-marquee-active,
-  .cs-spin-slow {
+  .cs-spin-slow,
+  .cs-breathe,
+  .cs-head-nod,
+  .cs-pen-write,
+  .cs-page-flip,
+  .cs-steam,
+  .cs-eye-blink,
+  .cs-note-float {
     animation: none !important;
   }
 }

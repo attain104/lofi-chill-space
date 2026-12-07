@@ -7,6 +7,8 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   clockPosition: 'bottom-right',
   clockVisible: true,
   idleFadeSeconds: 6,
+  companionVisible: true,
+  deskLampMode: 'auto',
 };
 
 interface SpaceStoreState {
@@ -27,6 +29,16 @@ export const useSpaceStore = create<SpaceStoreState>()(
     }),
     {
       name: 'chillspace-space-settings',
+      merge: (persisted, current) => {
+        const p = persisted as Partial<SpaceStoreState> | undefined;
+        return {
+          ...current,
+          settings: {
+            ...DEFAULT_SPACE_SETTINGS,
+            ...(p?.settings ?? {}),
+          },
+        };
+      },
     },
   ),
 );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
 import { AmbiencePopover } from './components/AmbiencePopover';
+import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
@@ -9,6 +10,11 @@ import { ProductivityDrawer, type ProductivityTab } from './components/Productiv
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { TimerPopover } from './components/TimerPopover';
+import {
+  buildFocusStartDialogue,
+  buildTodoDoneDialogue,
+  type CompanionDialogue,
+} from './config/companionDialogues';
 import { getBuiltinTrack, isBuiltinTrackId } from './config/lofiTracks';
 import { SPACE_THEMES } from './config/themes';
 import { db, getAmbienceAsset, listAllSessions } from './db';
@@ -77,6 +83,7 @@ export default function App() {
   const [analytics, setAnalytics] = useState<FocusAnalytics | null>(null);
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
   const [toastQueue, setToastQueue] = useState<EvaluatedAchievement[]>([]);
+  const [companionWhisper, setCompanionWhisper] = useState<CompanionDialogue | null>(null);
   const lastEvaluatedFlushRef = useRef<number | null>(null);
 
   const palette = SPACE_THEMES[spaceSettings.theme];
@@ -275,6 +282,16 @@ export default function App() {
     return useTimerStore.subscribe((state, prev) => {
       const productivity = useProductivityStore.getState();
       if (
+        (prev.status === 'idle' || prev.status === 'completed') &&
+        state.status === 'running' &&
+        state.phase === 'focus'
+      ) {
+        const activeTitle = productivity.activeTodoId
+          ? (productivity.todos.find((t) => t.id === productivity.activeTodoId)?.title ?? null)
+          : null;
+        setCompanionWhisper(buildFocusStartDialogue(activeTitle));
+      }
+      if (
         prev.status === 'running' &&
         state.status === 'completed' &&
         state.phase === 'focus' &&
@@ -284,6 +301,21 @@ export default function App() {
       }
       if (prev.status === 'running' && state.status !== 'running') {
         void productivity.flushFocus();
+      }
+    });
+  }, []);
+
+  // Companion cheer when completing a To-Do item
+  useEffect(() => {
+    return useProductivityStore.subscribe((state, prev) => {
+      if (!prev.loaded || !state.loaded) return;
+      const newlyDone = state.todos.find((t) => {
+        if (!t.completed) return false;
+        const old = prev.todos.find((p) => p.id === t.id);
+        return old && !old.completed;
+      });
+      if (newlyDone) {
+        setCompanionWhisper(buildTodoDoneDialogue(newlyDone.title));
       }
     });
   }, []);
@@ -426,8 +458,26 @@ export default function App() {
       className="relative h-screen w-full overflow-hidden select-none"
       style={{ backgroundColor: palette.bg }}
     >
-      {/* Full-bleed Window & Companion Stage (Reserved center space for character/desk/story overlay) */}
+      {/* Full-bleed Window & Companion Stage */}
       <AmbienceLayer settings={ambienceSettings} palette={palette} />
+
+      <CompanionStage
+        visible={spaceSettings.companionVisible}
+        palette={palette}
+        theme={spaceSettings.theme}
+        presetId={ambienceSettings.presetId}
+        sceneId={ambienceSettings.builtinImageId}
+        deskLampMode={spaceSettings.deskLampMode}
+        musicPlaying={ambienceSettings.isPlaying && !ambienceSettings.musicPaused}
+        isIdle={isIdle}
+        timerMode={timerMode}
+        timerStatus={timerStatus}
+        timerPhase={timerPhase}
+        whisperEvent={companionWhisper}
+        onToggleLamp={(nextLit) =>
+          updateSpaceSettings({ deskLampMode: nextLit ? 'on' : 'off' })
+        }
+      />
 
       <SpaceHudBar
         isIdle={isIdle}
@@ -460,6 +510,10 @@ export default function App() {
           closeAllPanels();
           setProductivityOpen((v) => !v);
         }}
+        companionVisible={spaceSettings.companionVisible}
+        onToggleCompanion={() =>
+          updateSpaceSettings({ companionVisible: !spaceSettings.companionVisible })
+        }
       />
 
       <CornerClock
