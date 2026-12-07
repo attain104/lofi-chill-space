@@ -1,0 +1,401 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AchievementToast } from './components/AchievementToast';
+import { AmbienceLayer } from './components/AmbienceLayer';
+import { AmbiencePopover } from './components/AmbiencePopover';
+import { CornerClock } from './components/CornerClock';
+import { InsightsModal } from './components/InsightsModal';
+import { ReminderOverlay } from './components/ReminderOverlay';
+import { SpaceHudBar } from './components/SpaceHudBar';
+import { TimerPopover } from './components/TimerPopover';
+import { SPACE_THEMES } from './config/themes';
+import { db, getAmbienceAsset, listAllSessions } from './db';
+import {
+  evaluateAndPersistAchievements,
+  type EvaluatedAchievement,
+} from './engines/achievementEngine';
+import { computeFocusAnalytics, type FocusAnalytics } from './engines/analyticsEngine';
+import { audioEngine } from './engines/audioEngine';
+import { sessionTracker } from './engines/sessionTracker';
+import { useIdleState } from './hooks/useIdleState';
+import { useAmbienceStore, useSpaceStore, useTimerStore } from './store';
+import type { SpaceTheme } from './types';
+
+const THEME_ORDER: SpaceTheme[] = ['dusk', 'night', 'paper', 'sage'];
+
+function formatCompactTimer(sec: number, prefix = ''): string {
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${prefix}${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+export default function App() {
+  const spaceSettings = useSpaceStore((s) => s.settings);
+  const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
+
+  const timerSettings = useTimerStore((s) => s.settings);
+  const timerMode = timerSettings.mode;
+  const timerStatus = useTimerStore((s) => s.status);
+  const timerPhase = useTimerStore((s) => s.phase);
+  const timerElapsedSec = useTimerStore((s) => s.elapsedSec);
+  const timerRemainingSec = useTimerStore((s) => s.remainingSec);
+  const startTimer = useTimerStore((s) => s.startTimer);
+  const pauseTimer = useTimerStore((s) => s.pauseTimer);
+  const resumeTimer = useTimerStore((s) => s.resumeTimer);
+  const tickTimer = useTimerStore((s) => s.tick);
+
+  const ambienceSettings = useAmbienceStore((s) => s.settings);
+  const toggleAmbiencePlaying = useAmbienceStore((s) => s.togglePlaying);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [ambienceOpen, setAmbienceOpen] = useState(false);
+
+  const [analytics, setAnalytics] = useState<FocusAnalytics | null>(null);
+  const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
+  const [toastQueue, setToastQueue] = useState<EvaluatedAchievement[]>([]);
+  const lastEvaluatedFlushRef = useRef<number | null>(null);
+
+  const palette = SPACE_THEMES[spaceSettings.theme];
+  const isIdle = useIdleState(
+    spaceSettings.idleFadeSeconds,
+    insightsOpen || timerOpen || ambienceOpen,
+  );
+
+  const closeAllPanels = useCallback(() => {
+    setInsightsOpen(false);
+    setTimerOpen(false);
+    setAmbienceOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--cs-selection-bg', palette.selectionBg);
+    root.setProperty('--cs-scrollbar-thumb', `${palette.muted}38`);
+    root.setProperty('--cs-scrollbar-thumb-hover', `${palette.muted}70`);
+    root.setProperty('--cs-accent', palette.accent);
+  }, [palette.selectionBg, palette.muted, palette.accent]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAllPanels();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeAllPanels]);
+
+  // Initialize IndexedDB & start companion session
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      try {
+        await db.open();
+        if (!active) return;
+        sessionTracker.startSession(timerMode, ambienceSettings.builtinImageId);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : '本地数据库初始化失败');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync active window scene with sessionTracker
+  useEffect(() => {
+    sessionTracker.setSceneId(ambienceSettings.builtinImageId);
+  }, [ambienceSettings.builtinImageId]);
+
+  // Sync audioEngine preset, volumes, and play state
+  useEffect(() => {
+    audioEngine.setPreset(ambienceSettings.presetId);
+  }, [ambienceSettings.presetId]);
+
+  useEffect(() => {
+    audioEngine.setVolumes({
+      ambientVolume: ambienceSettings.ambientVolume,
+      musicVolume: ambienceSettings.musicVolume,
+      speechVolume: ambienceSettings.speechVolume,
+      duckingRatio: ambienceSettings.duckingRatio,
+    });
+  }, [
+    ambienceSettings.ambientVolume,
+    ambienceSettings.musicVolume,
+    ambienceSettings.speechVolume,
+    ambienceSettings.duckingRatio,
+  ]);
+
+  useEffect(() => {
+    void audioEngine.setPlaying(ambienceSettings.isPlaying);
+  }, [ambienceSettings.isPlaying]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCustomAmbient() {
+      if (!ambienceSettings.customAmbientAssetId) {
+        audioEngine.setCustomAmbientBlob(null);
+        return;
+      }
+      const asset = await getAmbienceAsset(ambienceSettings.customAmbientAssetId);
+      if (active) {
+        audioEngine.setCustomAmbientBlob(asset?.blob ?? null);
+      }
+    }
+    void loadCustomAmbient();
+    return () => {
+      active = false;
+    };
+  }, [ambienceSettings.customAmbientAssetId]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCustomMusic() {
+      if (!ambienceSettings.customMusicAssetId) {
+        audioEngine.setCustomMusicBlob(null);
+        return;
+      }
+      const asset = await getAmbienceAsset(ambienceSettings.customMusicAssetId);
+      if (active) {
+        audioEngine.setCustomMusicBlob(asset?.blob ?? null);
+      }
+    }
+    void loadCustomMusic();
+    return () => {
+      active = false;
+    };
+  }, [ambienceSettings.customMusicAssetId]);
+
+  // Throttled user activity ping
+  useEffect(() => {
+    let lastPing = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastPing < 4000) return;
+      lastPing = now;
+      sessionTracker.recordInteraction();
+    };
+
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+
+    return () => {
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('pointerdown', onActivity);
+    };
+  }, []);
+
+  // Drive 1s Pomodoro / Stopwatch tick
+  useEffect(() => {
+    if (timerStatus !== 'running') return;
+    const id = window.setInterval(() => {
+      tickTimer();
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerStatus, tickTimer]);
+
+  const refreshInsights = useCallback(async () => {
+    const persistedSessions = await listAllSessions();
+    const active = sessionTracker.getSnapshot().activeSession;
+    const mergedSessions = [...persistedSessions];
+
+    if (active && active.durationSec >= 1) {
+      const idx = mergedSessions.findIndex((s) => s.sessionId === active.sessionId);
+      if (idx >= 0) {
+        mergedSessions[idx] = active;
+      } else {
+        mergedSessions.unshift(active);
+      }
+    }
+
+    const nextAnalytics = computeFocusAnalytics(mergedSessions);
+    const { evaluated, newlyUnlocked } = await evaluateAndPersistAchievements({
+      sessions: mergedSessions,
+    });
+
+    setAnalytics(nextAnalytics);
+    setAchievements(evaluated);
+    if (newlyUnlocked.length > 0) {
+      setToastQueue((prev) => [...prev, ...newlyUnlocked]);
+    }
+  }, []);
+
+  useEffect(() => {
+    return sessionTracker.subscribe((snap) => {
+      if (snap.lastFlushedAt && snap.lastFlushedAt !== lastEvaluatedFlushRef.current) {
+        lastEvaluatedFlushRef.current = snap.lastFlushedAt;
+        void refreshInsights();
+      }
+    });
+  }, [refreshInsights]);
+
+  useEffect(() => {
+    if (!loading) {
+      void refreshInsights();
+    }
+  }, [loading, refreshInsights]);
+
+  const activeTimerLabel =
+    timerMode !== 'passive' && (timerStatus === 'running' || timerStatus === 'paused')
+      ? timerMode === 'pomodoro'
+        ? formatCompactTimer(timerRemainingSec)
+        : formatCompactTimer(timerElapsedSec, '+')
+      : null;
+
+  const timerProgressRatio = useMemo(() => {
+    if (timerMode === 'pomodoro') {
+      const totalSec =
+        (timerPhase === 'focus'
+          ? timerSettings.pomodoroMinutes
+          : timerSettings.breakMinutes) * 60;
+      if (totalSec <= 0) return 0;
+      return timerStatus === 'idle'
+        ? 0
+        : Math.min(1, Math.max(0, 1 - timerRemainingSec / totalSec));
+    }
+    if (timerMode === 'stopwatch' && timerSettings.stopwatchGoalMinutes > 0) {
+      return Math.min(
+        1,
+        Math.max(0, timerElapsedSec / (timerSettings.stopwatchGoalMinutes * 60)),
+      );
+    }
+    return timerStatus === 'running' ? (timerElapsedSec % 60) / 60 : 0;
+  }, [
+    timerMode,
+    timerPhase,
+    timerStatus,
+    timerElapsedSec,
+    timerRemainingSec,
+    timerSettings.pomodoroMinutes,
+    timerSettings.breakMinutes,
+    timerSettings.stopwatchGoalMinutes,
+  ]);
+
+  const handleQuickToggleTimer = useCallback(() => {
+    if (timerStatus === 'running') {
+      pauseTimer();
+    } else if (timerStatus === 'paused') {
+      resumeTimer();
+    } else {
+      startTimer();
+    }
+  }, [timerStatus, pauseTimer, resumeTimer, startTimer]);
+
+  const handleCycleTheme = useCallback(() => {
+    const idx = THEME_ORDER.indexOf(spaceSettings.theme);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length] ?? 'dusk';
+    updateSpaceSettings({ theme: next });
+  }, [spaceSettings.theme, updateSpaceSettings]);
+
+  if (loading) {
+    return (
+      <div
+        className="h-screen w-full flex items-center justify-center text-sm font-sans"
+        style={{ backgroundColor: palette.bg, color: palette.muted }}
+      >
+        正在连线窗前自习空间…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div
+        className="h-screen w-full flex items-center justify-center p-6 text-sm font-sans"
+        style={{ backgroundColor: palette.bg, color: palette.ink }}
+      >
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="relative h-screen w-full overflow-hidden select-none"
+      style={{ backgroundColor: palette.bg }}
+    >
+      {/* Full-bleed Window & Companion Stage (Reserved center space for character/desk/story overlay) */}
+      <AmbienceLayer settings={ambienceSettings} palette={palette} />
+
+      <SpaceHudBar
+        isIdle={isIdle}
+        theme={spaceSettings.theme}
+        timerMode={timerMode}
+        timerStatus={timerStatus}
+        timerLabel={activeTimerLabel}
+        ambienceActive={ambienceSettings.isPlaying}
+        palette={palette}
+        onQuickToggleAudio={toggleAmbiencePlaying}
+        onCycleTheme={handleCycleTheme}
+        onToggleAmbience={() => {
+          const next = !ambienceOpen;
+          closeAllPanels();
+          setAmbienceOpen(next);
+        }}
+        onToggleTimer={() => {
+          const next = !timerOpen;
+          closeAllPanels();
+          setTimerOpen(next);
+        }}
+        onOpenInsights={() => {
+          closeAllPanels();
+          void refreshInsights();
+          setInsightsOpen(true);
+        }}
+      />
+
+      <CornerClock
+        position={spaceSettings.clockPosition}
+        visible={spaceSettings.clockVisible}
+        isIdle={isIdle}
+        palette={palette}
+        timerMode={timerMode}
+        timerStatus={timerStatus}
+        timerPhase={timerPhase}
+        timerProgressRatio={timerProgressRatio}
+        standbyLabel={
+          timerMode === 'pomodoro'
+            ? formatCompactTimer(timerSettings.pomodoroMinutes * 60)
+            : '00:00'
+        }
+        activeTimerLabel={activeTimerLabel}
+        onQuickToggleTimer={handleQuickToggleTimer}
+        onOpenTimerPanel={() => {
+          closeAllPanels();
+          setTimerOpen(true);
+        }}
+      />
+
+      {ambienceOpen && (
+        <AmbiencePopover palette={palette} onClose={() => setAmbienceOpen(false)} />
+      )}
+
+      {timerOpen && <TimerPopover palette={palette} onClose={() => setTimerOpen(false)} />}
+
+      {insightsOpen && analytics && (
+        <InsightsModal
+          analytics={analytics}
+          achievements={achievements}
+          palette={palette}
+          onClose={() => setInsightsOpen(false)}
+        />
+      )}
+
+      <AchievementToast
+        achievement={toastQueue[0] ?? null}
+        palette={palette}
+        onDismiss={() => setToastQueue((prev) => prev.slice(1))}
+      />
+
+      <ReminderOverlay palette={palette} />
+    </div>
+  );
+}

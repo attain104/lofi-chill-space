@@ -1,0 +1,123 @@
+/**
+ * Core domain types for Lo-Fi Chill Space (inspired by "Chill with You: Lo-Fi Story").
+ * Decoupled from legacy e-book / bilingual / vocabulary structures.
+ */
+
+export type SpaceTheme = 'paper' | 'sage' | 'dusk' | 'night';
+export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
+
+export type AmbienceTrackType = 'ambient' | 'music' | 'speech';
+export type AmbiencePresetId = 'none' | 'rain' | 'forest' | 'fireplace' | 'night-wind';
+export type BuiltinBackgroundId =
+  | 'none'
+  | 'misty-hills'
+  | 'window-rain'
+  | 'bamboo-courtyard'
+  | 'starlit-horizon';
+export type AmbienceAssetKind = 'image' | 'audio';
+
+export interface FocusSession {
+  sessionId: string;
+  /** Local YYYY-MM-DD date string */
+  date: string;
+  startTime: number;
+  endTime: number;
+  durationSec: number;
+  interruptions: number;
+  trackingMode: SessionTrackingMode;
+  completedGoal: boolean;
+  /** Window scene active during this session */
+  sceneId?: BuiltinBackgroundId;
+  /** Reserved: linked To-Do item ID */
+  linkedTodoId?: string;
+}
+
+export interface SpaceSettings {
+  theme: SpaceTheme;
+  clockPosition: CornerPosition;
+  clockVisible: boolean;
+  idleFadeSeconds: number;
+}
+
+export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';
+export type ReminderStyle = 'gentle' | 'strict';
+
+export interface TimerSettings {
+  mode: TimerMode;
+  pomodoroMinutes: number;
+  breakMinutes: number;
+  stopwatchGoalMinutes: number;
+  reminderStyle: ReminderStyle;
+  enableAmbientChime: boolean;
+}
+
+export interface AmbienceAsset {
+  id: string;
+  kind: AmbienceAssetKind;
+  track?: 'ambient' | 'music';
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  blob: Blob;
+  createdAt: number;
+}
+
+export type AmbienceAssetMeta = Omit<AmbienceAsset, 'blob'>;
+
+export interface AmbienceSettings {
+  presetId: AmbiencePresetId;
+  builtinImageId: BuiltinBackgroundId;
+  customImageAssetId: string | null;
+  customAmbientAssetId: string | null;
+  customMusicAssetId: string | null;
+  ambientVolume: number;
+  musicVolume: number;
+  /** Reserved for companion voice / story narration track */
+  speechVolume: number;
+  /** Audio Ducking ratio (0..1) when companion voice speaks */
+  duckingRatio: number;
+  backgroundOpacity: number;
+  backgroundBlur: number;
+  interactiveBackground: boolean;
+  isPlaying: boolean;
+}
+
+export interface AchievementRecord {
+  id: string;
+  unlockedAt: number | null;
+  progress: number;
+  target: number;
+}
+
+/**
+ * Reserved schema for upcoming Productivity Toolbox (To-Do & Memo)
+ */
+export interface TodoItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  focusSec: number;
+  createdAt: number;
+  completedAt?: number;
+}
+
+export interface MemoNote {
+  id: string;
+  content: string;
+  pinned: boolean;
+  updatedAt: number;
+}
+
+/**
+ * Reserved schema for Companion Bond & Lo-Fi Story Progression
+ */
+export interface CompanionProgress {
+  id: 'default';
+  bondExp: number;
+  bondLevel: number;
+  completedPomodoros: number;
+  unlockedScenes: string[];
+  unlockedChapters: string[];
+  updatedAt: number;
+}

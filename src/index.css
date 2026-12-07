@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+  }
+
+  ::selection {
+    background-color: var(--cs-selection-bg, rgba(196, 154, 96, 0.25));
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cs-accent, #c69c6d);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--cs-scrollbar-thumb, rgba(150, 141, 128, 0.25));
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--cs-scrollbar-thumb-hover, rgba(150, 141, 128, 0.45));
+  }
+}
+
+@keyframes csFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cs-panel-enter {
+  animation: csFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes csMistDrift {
+  0%,
+  100% {
+    transform: translateX(-2.5%) translateY(0);
+  }
+  50% {
+    transform: translateX(2.5%) translateY(-6px);
+  }
+}
+
+@keyframes csSway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes csRainFall {
+  0% {
+    transform: translate3d(0, -14%, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+  }
+  85% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-36px, 28%, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes csTwinkle {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.2);
+  }
+}
+
+.cs-mist-drift {
+  animation: csMistDrift 22s ease-in-out infinite;
+}
+
+.cs-sway-slow {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: csSway 9s ease-in-out infinite;
+}
+
+.cs-rain-streak {
+  animation: csRainFall 3.8s linear infinite;
+}
+
+.cs-star-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: csTwinkle 5.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-panel-enter,
+  .cs-mist-drift,
+  .cs-sway-slow,
+  .cs-rain-streak,
+  .cs-star-twinkle {
+    animation: none !important;
+  }
+}

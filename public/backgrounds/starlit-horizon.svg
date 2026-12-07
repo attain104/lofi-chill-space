@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sh-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#172030" stop-opacity="0.88" />
+      <stop offset="65%" stop-color="#243146" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#354054" stop-opacity="0.28" />
+    </linearGradient>
+    <radialGradient id="sh-lantern" cx="76%" cy="74%" r="32%">
+      <stop offset="0%" stop-color="#e0a965" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#e0a965" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sh-sky)" />
+  <rect width="1600" height="1000" fill="url(#sh-lantern)" />
+  <circle cx="280" cy="210" r="52" fill="#e2eaf6" fill-opacity="0.34" />
+  <circle cx="300" cy="198" r="46" fill="#1a2434" fill-opacity="0.92" />
+  <g fill="#eef4fc" fill-opacity="0.65">
+    <circle cx="520" cy="140" r="2.5" />
+    <circle cx="680" cy="220" r="2" />
+    <circle cx="890" cy="115" r="3" />
+    <circle cx="1110" cy="190" r="2" />
+    <circle cx="1320" cy="130" r="2.5" />
+    <circle cx="1440" cy="260" r="2" />
+    <circle cx="420" cy="310" r="2" />
+    <circle cx="1010" cy="285" r="2.4" />
+  </g>
+  <path d="M0,740 C340,680 640,775 980,715 C1260,670 1440,725 1600,695 L1600,1000 L0,1000 Z" fill="#111722" fill-opacity="0.56" />
+  <path d="M0,840 C380,800 840,860 1600,810 L1600,1000 L0,1000 Z" fill="#0c1018" fill-opacity="0.62" />
+</svg>
