@@ -4,10 +4,12 @@ import { AmbienceLayer } from './components/AmbienceLayer';
 import { AmbiencePopover } from './components/AmbiencePopover';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
+import { MiniMusicPlayer } from './components/MiniMusicPlayer';
 import { ProductivityDrawer, type ProductivityTab } from './components/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { TimerPopover } from './components/TimerPopover';
+import { getBuiltinTrack, isBuiltinTrackId } from './config/lofiTracks';
 import { SPACE_THEMES } from './config/themes';
 import { db, getAmbienceAsset, listAllSessions } from './db';
 import {
@@ -51,6 +53,8 @@ export default function App() {
 
   const ambienceSettings = useAmbienceStore((s) => s.settings);
   const toggleAmbiencePlaying = useAmbienceStore((s) => s.togglePlaying);
+  const refreshMusicTracks = useAmbienceStore((s) => s.refreshMusicTracks);
+  const nextMusicTrack = useAmbienceStore((s) => s.nextMusicTrack);
 
   const loadProductivity = useProductivityStore((s) => s.load);
   const creditFocus = useProductivityStore((s) => s.creditFocus);
@@ -123,7 +127,7 @@ export default function App() {
       try {
         await db.open();
         if (!active) return;
-        await loadProductivity();
+        await Promise.all([loadProductivity(), refreshMusicTracks()]);
         if (!active) return;
         sessionTracker.startSession(timerMode, ambienceSettings.builtinImageId);
       } catch (err) {
@@ -188,21 +192,49 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    async function loadCustomMusic() {
-      if (!ambienceSettings.customMusicAssetId) {
-        audioEngine.setCustomMusicBlob(null);
+    async function loadSelectedMusic() {
+      const trackId = ambienceSettings.musicTrackId;
+      if (!trackId) {
+        audioEngine.setMusicTrack(null);
         return;
       }
-      const asset = await getAmbienceAsset(ambienceSettings.customMusicAssetId);
-      if (active) {
-        audioEngine.setCustomMusicBlob(asset?.blob ?? null);
+
+      if (isBuiltinTrackId(trackId)) {
+        const builtin = getBuiltinTrack(trackId);
+        if (builtin) {
+          audioEngine.setMusicTrack({ kind: 'builtin', track: builtin });
+          return;
+        }
+      }
+
+      const asset = await getAmbienceAsset(trackId);
+      if (!active) return;
+      if (asset?.blob) {
+        audioEngine.setMusicTrack({ kind: 'custom', id: asset.id, blob: asset.blob });
+      } else {
+        const fallback = getBuiltinTrack('warm-rhodes');
+        audioEngine.setMusicTrack(fallback ? { kind: 'builtin', track: fallback } : null);
       }
     }
-    void loadCustomMusic();
+    void loadSelectedMusic();
     return () => {
       active = false;
     };
-  }, [ambienceSettings.customMusicAssetId]);
+  }, [ambienceSettings.musicTrackId]);
+
+  useEffect(() => {
+    audioEngine.setMusicPaused(ambienceSettings.musicPaused);
+  }, [ambienceSettings.musicPaused]);
+
+  useEffect(() => {
+    audioEngine.setMusicLoop(ambienceSettings.musicRepeatMode === 'single');
+  }, [ambienceSettings.musicRepeatMode]);
+
+  useEffect(() => {
+    return audioEngine.onMusicEnded(() => {
+      nextMusicTrack(true);
+    });
+  }, [nextMusicTrack]);
 
   // Throttled user activity ping
   useEffect(() => {
@@ -455,6 +487,16 @@ export default function App() {
           closeAllPanels();
           setProductivityTab('todos');
           setProductivityOpen(true);
+        }}
+      />
+
+      <MiniMusicPlayer
+        palette={palette}
+        isIdle={isIdle}
+        clockPosition={spaceSettings.clockPosition}
+        onOpenPlaylist={() => {
+          closeAllPanels();
+          setAmbienceOpen(true);
         }}
       />
 

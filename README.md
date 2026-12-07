@@ -32,7 +32,7 @@
 ### 3. 高自由度 Lo-Fi 音乐与自然环境混音
 - **多音轨独立混音（已就绪）**：
   - **环境音轨**：内置纯 Web Audio 实时合成的自然白噪音（细雨、林风、壁炉、夜风），支持导入自定义环境音。
-  - **Lo-Fi 音乐轨**：独立音量控制，支持导入本地 Lo-Fi 音乐循环播放（后续扩展内置多曲目歌单切换器）。
+  - **Lo-Fi 音乐轨（已就绪）**：独立音量控制与内置 4 首纯 Web Audio 合成 Lo-Fi 轻律动（黄昏电钢、雨窗爵士、深夜磁带、晨雾清茶），支持批量导入本地音频组成统一歌单队列，提供播放/暂停、上一首/下一首、列表循环/单曲循环/随机播放、进度拖拽与曲目名跑马灯滚动显示。
   - **语音叙事轨与自动闪避（Audio Ducking，底层已就绪）**：当陪伴角色开口对话或播放有声故事时，自动平滑压低背景 Lo-Fi 与环境白噪音，对话结束后柔和恢复。
 
 ### 4. 「现实专注 → 羁绊成长与故事解锁」闭环（核心玩法，待开发）
@@ -53,7 +53,8 @@ D:\lofi-chill-space
 ├── public/backgrounds/              # 窗景缩略预览 SVG 资源
 ├── src/
 │   ├── config/
-│   │   └── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
+│   │   ├── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
+│   │   └── lofiTracks.ts            # 内置 4 首 Lo-Fi 轻律动曲目配置与歌单队列构建器
 │   ├── types/
 │   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo + 预留 CompanionProgress）
 │   ├── db/
@@ -64,7 +65,8 @@ D:\lofi-chill-space
 │   │   ├── todosRepo.ts             # 待办增删改 + 专注时长 / 番茄数原子累加
 │   │   └── memosRepo.ts             # 便签持久化
 │   ├── engines/                     # 与 React 完全解耦的纯 TypeScript 核心引擎
-│   │   ├── audioEngine.ts           # Web Audio 三轨混音器（合成白噪音 + Lo-Fi 音乐轨 + 语音轨 Audio Ducking + 柔和呼吸提示）
+│   │   ├── audioEngine.ts           # Web Audio 三轨混音器（合成白噪音 + 内置/本地 Lo-Fi 歌单轨 + 语音轨 Audio Ducking + 柔和呼吸提示）
+│   │   ├── lofiSynth.ts             # 纯 Web Audio 前瞻调度 Lo-Fi 电钢/磁带和弦合成器
 │   │   ├── chime.ts                 # 零外部音频资源的泛音颂钵轻提示音合成器
 │   │   ├── sessionTracker.ts        # 陪伴会话追踪器（30s 自动心跳存档；番茄钟运行期间切后台/其他软件办公依然持续保活计时）
 │   │   ├── analyticsEngine.ts       # 陪伴统计引擎（今日/累计时长、月度打卡日历、14 日趋势、各窗景时长分布）
@@ -87,6 +89,8 @@ D:\lofi-chill-space
 │       ├── ReminderOverlay.tsx      # 柔和边缘光晕胶囊 / 弹窗休息提醒
 │       ├── InsightsModal.tsx        # 陪伴打卡日历与成就陈列馆弹窗
 │       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签」玻璃态抽屉
+│       ├── MiniMusicPlayer.tsx      # 边缘轻量 Lo-Fi 音乐播放器胶囊（含跑马灯、切歌、循环模式）
+│       ├── MarqueeText.tsx          # 溢出自动平缓滚动曲目名组件
 │       └── AchievementToast.tsx     # 右下/左下角成就解锁通知卡片
 └── package.json
 ```
@@ -98,8 +102,10 @@ D:\lofi-chill-space
 1. **Milestone 1：右侧生产力挂件（To-Do & Memo）✅ 已完成**
    - `todosRepo.ts` / `memosRepo.ts` + `useProductivityStore`；右侧可折叠「待办清单 + 随手便签」玻璃态抽屉。
    - 番茄钟 / 正计时可绑定当前专注的 To-Do 项（抽屉准星或计时面板「专注于」下拉），会话记录同步写入 `linkedTodoId`。
-2. **Milestone 2：内置 Lo-Fi 音乐播放器升级**
-   - 在 `audioEngine.ts` 音乐轨基础上扩展歌单队列（播放/暂停、上一首/下一首、单曲循环/随机播放、曲目名滚动显示）。
+2. **Milestone 2：内置 Lo-Fi 音乐播放器升级 ✅ 已完成**
+   - `lofiTracks.ts` + `lofiSynth.ts` 提供 4 首内置合成 Lo-Fi 曲目，并与本地导入音频合并为统一歌单队列。
+   - `audioEngine.ts` 与 `useAmbienceStore.ts` 支持独立音乐播放/暂停、上一首/下一首、列表循环/单曲循环/随机播放与进度拖拽。
+   - 新增边缘 `MiniMusicPlayer` 胶囊与 `AmbiencePopover` 内嵌歌单控制面板，支持曲目名溢出跑马灯滚动显示。
 3. **Milestone 3：陪伴角色演出层与休息互动**
    - 在屏幕中央主舞台接入角色书桌图层（支持动态插画序列帧 / Spine / Live2D 或分层 SVG 状态切换：专注伏案、翻页、小憩喝水、夜间台灯）。
    - 在番茄钟进入 `break`（小憩阶段）时弹出轻对话气泡与随机日常话题。

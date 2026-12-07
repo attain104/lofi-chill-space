@@ -126,12 +126,46 @@
   animation: csTwinkle 5.5s ease-in-out infinite;
 }
 
+@keyframes csMarqueeBounce {
+  0%,
+  18% {
+    transform: translateX(0);
+  }
+  48%,
+  68% {
+    transform: translateX(var(--cs-marquee-shift, 0px));
+  }
+  95%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.cs-marquee-active {
+  animation: csMarqueeBounce 9s ease-in-out infinite;
+}
+
+@keyframes csSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cs-spin-slow {
+  animation: csSpinSlow 10s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-panel-enter,
   .cs-mist-drift,
   .cs-sway-slow,
   .cs-rain-streak,
-  .cs-star-twinkle {
+  .cs-star-twinkle,
+  .cs-marquee-active,
+  .cs-spin-slow {
     animation: none !important;
   }
 }

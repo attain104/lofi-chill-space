@@ -1,20 +1,34 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   CloudRain,
+  Disc3,
   Flame,
   Image as ImageIcon,
+  ListOrdered,
   Music,
   Pause,
   Play,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Trash2,
   Trees,
   Upload,
   Wind,
 } from 'lucide-react';
+import { buildMusicPlaylist } from '../config/lofiTracks';
 import type { ThemePalette } from '../config/themes';
 import { deleteAmbienceAsset, listAmbienceAssetMetas, saveAmbienceAsset } from '../db';
+import { audioEngine, type MusicProgressSnapshot } from '../engines/audioEngine';
 import { useAmbienceStore } from '../store';
-import type { AmbienceAssetMeta, AmbiencePresetId, BuiltinBackgroundId } from '../types';
+import type {
+  AmbienceAssetMeta,
+  AmbiencePresetId,
+  BuiltinBackgroundId,
+  MusicRepeatMode,
+} from '../types';
+import { MarqueeText } from './MarqueeText';
 
 interface AmbiencePopoverProps {
   palette: ThemePalette;
@@ -43,9 +57,16 @@ const BUILTIN_BACKGROUNDS: Array<{
 
 export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
   const settings = useAmbienceStore((s) => s.settings);
+  const customMusicTracks = useAmbienceStore((s) => s.customMusicTracks);
   const updateSettings = useAmbienceStore((s) => s.updateSettings);
   const setPreset = useAmbienceStore((s) => s.setPreset);
   const togglePlaying = useAmbienceStore((s) => s.togglePlaying);
+  const refreshMusicTracks = useAmbienceStore((s) => s.refreshMusicTracks);
+  const selectMusicTrack = useAmbienceStore((s) => s.selectMusicTrack);
+  const nextMusicTrack = useAmbienceStore((s) => s.nextMusicTrack);
+  const prevMusicTrack = useAmbienceStore((s) => s.prevMusicTrack);
+  const cycleMusicRepeatMode = useAmbienceStore((s) => s.cycleMusicRepeatMode);
+  const toggleMusicPlayPause = useAmbienceStore((s) => s.toggleMusicPlayPause);
 
   const [assets, setAssets] = useState<AmbienceAssetMeta[]>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -55,6 +76,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
   const refreshAssets = async () => {
     const metas = await listAmbienceAssetMetas();
     setAssets(metas);
+    await refreshMusicTracks();
   };
 
   useEffect(() => {
@@ -83,25 +105,36 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
     e: ChangeEvent<HTMLInputElement>,
     track: 'ambient' | 'music',
   ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const id = crypto.randomUUID();
-    await saveAmbienceAsset({
-      id,
-      kind: 'audio',
-      track,
-      name: file.name,
-      mimeType: file.type || 'audio/mpeg',
-      sizeBytes: file.size,
-      blob: file,
-      createdAt: Date.now(),
-    });
-    if (track === 'ambient') {
-      updateSettings({ customAmbientAssetId: id });
-    } else {
-      updateSettings({ customMusicAssetId: id });
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    let firstId: string | null = null;
+    const baseTs = Date.now();
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!file) continue;
+      const id = crypto.randomUUID();
+      if (!firstId) firstId = id;
+      await saveAmbienceAsset({
+        id,
+        kind: 'audio',
+        track,
+        name: file.name,
+        mimeType: file.type || 'audio/mpeg',
+        sizeBytes: file.size,
+        blob: file,
+        createdAt: baseTs + i,
+      });
     }
+
     await refreshAssets();
+    if (firstId) {
+      if (track === 'ambient') {
+        updateSettings({ customAmbientAssetId: firstId });
+      } else {
+        selectMusicTrack(firstId, settings.isPlaying);
+      }
+    }
     e.target.value = '';
   };
 
@@ -113,15 +146,15 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
     if (settings.customAmbientAssetId === asset.id) {
       updateSettings({ customAmbientAssetId: null });
     }
-    if (settings.customMusicAssetId === asset.id) {
-      updateSettings({ customMusicAssetId: null });
-    }
     await refreshAssets();
   };
 
   const imageAssets = assets.filter((a) => a.kind === 'image');
   const ambientAssets = assets.filter((a) => a.kind === 'audio' && a.track === 'ambient');
-  const musicAssets = assets.filter((a) => a.kind === 'audio' && a.track === 'music');
+  const playlist = useMemo(
+    () => buildMusicPlaylist(customMusicTracks),
+    [customMusicTracks],
+  );
   const activeBuiltin = settings.builtinImageId;
   const hasVisualBg = Boolean(settings.customImageAssetId) || activeBuiltin !== 'none';
 
@@ -248,6 +281,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
             ref={musicAudioInputRef}
             type="file"
             accept="audio/*"
+            multiple
             className="hidden"
             onChange={(e) => {
               void handleUploadAudio(e, 'music');
@@ -267,14 +301,20 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
             }}
           />
 
-          <AudioAssetSection
-            title="本地 Lo-Fi 音乐曲目"
-            emptyHint="导入本地 Lo-Fi 曲目循环伴奏"
-            assets={musicAssets}
-            selectedId={settings.customMusicAssetId}
+          <LofiPlaylistSection
+            playlist={playlist}
+            customAssets={customMusicTracks}
+            activeTrackId={settings.musicTrackId}
+            isPlaying={settings.isPlaying}
+            musicPaused={settings.musicPaused}
+            repeatMode={settings.musicRepeatMode}
             palette={palette}
             onUpload={() => musicAudioInputRef.current?.click()}
-            onSelect={(id) => updateSettings({ customMusicAssetId: id })}
+            onSelect={(id) => selectMusicTrack(id, true)}
+            onTogglePlayPause={toggleMusicPlayPause}
+            onPrev={prevMusicTrack}
+            onNext={() => nextMusicTrack(false)}
+            onCycleRepeat={cycleMusicRepeatMode}
             onDelete={(a) => {
               void handleDeleteAsset(a);
             }}
@@ -524,6 +564,239 @@ function AudioAssetSection({
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function formatTrackTime(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+const REPEAT_LABELS: Record<MusicRepeatMode, { label: string; icon: typeof ListOrdered }> = {
+  list: { label: '列表循环', icon: ListOrdered },
+  single: { label: '单曲循环', icon: Repeat1 },
+  shuffle: { label: '随机播放', icon: Shuffle },
+};
+
+interface LofiPlaylistSectionProps {
+  playlist: ReturnType<typeof buildMusicPlaylist>;
+  customAssets: AmbienceAssetMeta[];
+  activeTrackId: string | null;
+  isPlaying: boolean;
+  musicPaused: boolean;
+  repeatMode: MusicRepeatMode;
+  palette: ThemePalette;
+  onUpload: () => void;
+  onSelect: (id: string) => void;
+  onTogglePlayPause: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onCycleRepeat: () => void;
+  onDelete: (asset: AmbienceAssetMeta) => void;
+}
+
+function LofiPlaylistSection({
+  playlist,
+  customAssets,
+  activeTrackId,
+  isPlaying,
+  musicPaused,
+  repeatMode,
+  palette,
+  onUpload,
+  onSelect,
+  onTogglePlayPause,
+  onPrev,
+  onNext,
+  onCycleRepeat,
+  onDelete,
+}: LofiPlaylistSectionProps) {
+  const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
+    audioEngine.getMusicProgress(),
+  );
+
+  useEffect(() => {
+    return audioEngine.subscribeMusicProgress(setProgress);
+  }, []);
+
+  const activeTrack =
+    playlist.find((t) => t.id === activeTrackId) ?? playlist[0] ?? null;
+  const musicActive = isPlaying && !musicPaused && Boolean(activeTrack);
+  const repeatInfo = REPEAT_LABELS[repeatMode];
+  const RepeatIcon = repeatInfo.icon;
+  const duration = progress.durationSec ?? activeTrack?.durationSec ?? 0;
+
+  return (
+    <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: palette.border }}>
+      <div className="flex items-center justify-between">
+        <span className="text-xs" style={{ color: palette.muted }}>
+          Lo-Fi 歌单队列（{playlist.length} 首）
+        </span>
+        <button
+          type="button"
+          onClick={onUpload}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:bg-black/5 transition-colors"
+          style={{ borderColor: palette.border }}
+        >
+          <Upload className="w-3 h-3" />
+          导入曲目
+        </button>
+      </div>
+
+      {activeTrack && (
+        <div
+          className="rounded-xl border p-3 space-y-2"
+          style={{ backgroundColor: palette.bg, borderColor: palette.border }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border"
+              style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+            >
+              <Disc3
+                className={`w-4 h-4 ${musicActive ? 'cs-spin-slow' : ''}`}
+                style={{ color: palette.accent }}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <MarqueeText
+                text={activeTrack.title}
+                className="text-xs font-medium tracking-wide"
+              />
+              <div className="text-[10px] truncate mt-0.5" style={{ color: palette.muted }}>
+                {activeTrack.subtitle}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <input
+              type="range"
+              min={0}
+              max={duration > 0 ? duration : 100}
+              step={1}
+              disabled={duration <= 0}
+              value={duration > 0 ? Math.min(duration, progress.currentSec) : 0}
+              onChange={(e) => audioEngine.seekMusic(Number(e.target.value))}
+              className="w-full h-1 rounded-lg cursor-pointer"
+              style={{ accentColor: palette.accent }}
+              aria-label="播放进度"
+            />
+            <div
+              className="flex items-center justify-between font-mono text-[10px] tabular-nums"
+              style={{ color: palette.muted }}
+            >
+              <span>{formatTrackTime(progress.currentSec)}</span>
+              <span>{duration > 0 ? formatTrackTime(duration) : '--:--'}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-0.5">
+            <button
+              type="button"
+              onClick={onCycleRepeat}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] hover:bg-black/5 transition-colors"
+              style={{ color: repeatMode === 'list' ? palette.muted : palette.accent }}
+              title={`切换播放模式（当前：${repeatInfo.label}）`}
+            >
+              <RepeatIcon className="w-3.5 h-3.5" />
+              <span>{repeatInfo.label}</span>
+            </button>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onPrev}
+                className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/5 transition-all"
+                title="上一首"
+                aria-label="上一首"
+              >
+                <SkipBack className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onTogglePlayPause}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-white transition-opacity hover:opacity-90"
+                style={{ backgroundColor: palette.accent }}
+                title={musicActive ? '暂停音乐' : '播放音乐'}
+                aria-label={musicActive ? '暂停音乐' : '播放音乐'}
+              >
+                {musicActive ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 ml-0.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onNext}
+                className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/5 transition-all"
+                title="下一首"
+                aria-label="下一首"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+        {playlist.map((track) => {
+          const active = track.id === activeTrack?.id;
+          const customMeta =
+            track.kind === 'custom'
+              ? customAssets.find((a) => a.id === track.assetId)
+              : undefined;
+          return (
+            <div
+              key={track.id}
+              className="flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors"
+              style={{
+                borderColor: active ? palette.accent : palette.border,
+                backgroundColor: active ? palette.bg : 'transparent',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(track.id)}
+                className="flex-1 min-w-0 flex items-center gap-2 text-left"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: active ? palette.accent : `${palette.muted}55`,
+                  }}
+                />
+                <span className="truncate flex-1">{track.title}</span>
+                <span
+                  className="text-[10px] shrink-0 px-1.5 py-0.5 rounded"
+                  style={{
+                    backgroundColor: `${palette.border}66`,
+                    color: palette.muted,
+                  }}
+                >
+                  {track.kind === 'builtin' ? '内置' : '本地'}
+                </span>
+              </button>
+              {customMeta && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(customMeta)}
+                  className="p-0.5 opacity-60 hover:opacity-100"
+                  title="移除音频"
+                  aria-label={`移除 ${track.title}`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

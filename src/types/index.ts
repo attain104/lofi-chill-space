@@ -9,6 +9,12 @@ export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 
 export type AmbienceTrackType = 'ambient' | 'music' | 'speech';
 export type AmbiencePresetId = 'none' | 'rain' | 'forest' | 'fireplace' | 'night-wind';
+export type BuiltinLofiTrackId =
+  | 'warm-rhodes'
+  | 'rainy-jazz'
+  | 'midnight-tape'
+  | 'morning-matcha';
+export type MusicRepeatMode = 'list' | 'single' | 'shuffle';
 export type BuiltinBackgroundId =
   | 'none'
   | 'misty-hills'
@@ -70,7 +76,12 @@ export interface AmbienceSettings {
   builtinImageId: BuiltinBackgroundId;
   customImageAssetId: string | null;
   customAmbientAssetId: string | null;
+  /** Legacy single custom music ID; kept for backward compatibility */
   customMusicAssetId: string | null;
+  /** Active track ID in the unified Lo-Fi playlist ('builtin:<id>' or custom asset ID) */
+  musicTrackId: string | null;
+  musicRepeatMode: MusicRepeatMode;
+  musicPaused: boolean;
   ambientVolume: number;
   musicVolume: number;
   /** Reserved for companion voice / story narration track */
