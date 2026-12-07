@@ -15,7 +15,14 @@ import type {
   SpaceTheme,
   TimerMode,
 } from '../types';
-import { CompanionDeskSvg, type CompanionPose } from './CompanionDeskSvg';
+
+type VisualPose = 'focus' | 'break' | 'doze';
+
+const POSE_ART: Record<VisualPose, string> = {
+  focus: '/art/companion/desk-focus.webp',
+  break: '/art/companion/desk-break.webp',
+  doze: '/art/companion/desk-doze.webp',
+};
 
 interface CompanionStageProps {
   visible: boolean;
@@ -47,6 +54,7 @@ function resolveLampLit(
     theme === 'dusk' ||
     theme === 'night' ||
     sceneId === 'starlit-horizon' ||
+    sceneId === 'hearth-cabin' ||
     hour >= 19 ||
     hour < 6
   );
@@ -68,7 +76,6 @@ export function CompanionStage({
   onToggleLamp,
   onBreakReply,
 }: CompanionStageProps) {
-  const [pageTurning, setPageTurning] = useState(false);
   const [activeBubble, setActiveBubble] = useState<CompanionDialogue | null>(null);
   const [replyText, setReplyText] = useState<string | null>(null);
   const [bubbleSticky, setBubbleSticky] = useState(false);
@@ -76,7 +83,6 @@ export function CompanionStage({
   const lastTopicIdRef = useRef<string | null>(null);
   const prevBreakActiveRef = useRef(false);
   const rewardedThisBreakRef = useRef(false);
-  const pageTurnTimeoutRef = useRef<number | null>(null);
   const bubbleAutoHideRef = useRef<number | null>(null);
 
   const isBreakActive =
@@ -85,15 +91,7 @@ export function CompanionStage({
     (timerStatus === 'running' || timerStatus === 'paused');
 
   const isDoze = isIdle && timerStatus !== 'running' && !isBreakActive;
-
-  const pose: CompanionPose = isBreakActive
-    ? 'break'
-    : isDoze
-      ? 'doze'
-      : pageTurning
-        ? 'page_turn'
-        : 'focus';
-
+  const pose: VisualPose = isBreakActive ? 'break' : isDoze ? 'doze' : 'focus';
   const lampLit = resolveLampLit(deskLampMode, theme, sceneId);
 
   const clearAutoHide = useCallback(() => {
@@ -119,28 +117,6 @@ export function CompanionStage({
     },
     [clearAutoHide],
   );
-
-  // Trigger page turn briefly
-  const triggerPageTurn = useCallback(() => {
-    if (isBreakActive || isDoze) return;
-    if (pageTurnTimeoutRef.current !== null) {
-      window.clearTimeout(pageTurnTimeoutRef.current);
-    }
-    setPageTurning(true);
-    pageTurnTimeoutRef.current = window.setTimeout(() => {
-      setPageTurning(false);
-      pageTurnTimeoutRef.current = null;
-    }, 3200);
-  }, [isBreakActive, isDoze]);
-
-  // Ambient periodic page turning every ~52s during focus
-  useEffect(() => {
-    if (!visible || isBreakActive || isDoze) return;
-    const id = window.setInterval(() => {
-      triggerPageTurn();
-    }, 52_000);
-    return () => window.clearInterval(id);
-  }, [visible, isBreakActive, isDoze, triggerPageTurn]);
 
   // Automatically pop a warm break dialogue when entering Pomodoro break phase
   useEffect(() => {
@@ -169,9 +145,6 @@ export function CompanionStage({
   useEffect(() => {
     return () => {
       clearAutoHide();
-      if (pageTurnTimeoutRef.current !== null) {
-        window.clearTimeout(pageTurnTimeoutRef.current);
-      }
     };
   }, [clearAutoHide]);
 
@@ -193,7 +166,6 @@ export function CompanionStage({
 
   const handleChooseReply = (choice: DialogueChoice) => {
     if (!choice.reply) {
-      // "换个话题聊聊"
       handleOpenChat();
       return;
     }
@@ -211,19 +183,30 @@ export function CompanionStage({
 
   if (!visible) return null;
 
+  const companionFilter =
+    theme === 'night'
+      ? lampLit
+        ? 'brightness(0.88) saturate(0.95) drop-shadow(0 8px 24px rgba(0,0,0,0.45))'
+        : 'brightness(0.76) saturate(0.88) drop-shadow(0 8px 24px rgba(0,0,0,0.5))'
+      : theme === 'dusk'
+        ? lampLit
+          ? 'brightness(0.96) drop-shadow(0 8px 22px rgba(0,0,0,0.35))'
+          : 'brightness(0.86) drop-shadow(0 8px 22px rgba(0,0,0,0.4))'
+        : 'drop-shadow(0 6px 18px rgba(35,28,22,0.2))';
+
   return (
     <section
       aria-label="窗前陪伴舞台"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-[10] pointer-events-none flex flex-col items-center w-[min(82vw,340px)] lg:w-[min(86vw,460px)]"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-[10] pointer-events-none flex flex-col items-center w-[min(62vw,480px)] lg:w-[min(64vw,690px)]"
     >
       {/* Light Dialogue Bubble (Break topics, chats & whispers) */}
       {activeBubble && (
         <div
           role="status"
           aria-live="polite"
-          className="cs-panel-enter pointer-events-auto relative mb-[-14px] w-full max-w-[20.5rem] rounded-2xl border px-4 py-3 text-xs shadow-lg backdrop-blur-xl"
+          className="cs-panel-enter pointer-events-auto relative mb-[-3.2rem] sm:mb-[-4.2rem] z-20 w-full max-w-[20.5rem] rounded-2xl border px-4 py-3 text-xs shadow-xl backdrop-blur-xl"
           style={{
-            backgroundColor: `${palette.surface}f0`,
+            backgroundColor: `${palette.surface}f2`,
             borderColor: isBreakActive ? palette.accent : palette.border,
             color: palette.ink,
           }}
@@ -304,19 +287,80 @@ export function CompanionStage({
         </div>
       )}
 
-      {/* Layered Character + Desk Stage */}
-      <div className="w-full max-h-[44vh] flex items-end justify-center">
-        <CompanionDeskSvg
-          pose={pose}
-          lampLit={lampLit}
-          musicPlaying={musicPlaying}
-          palette={palette}
-          onCompanionClick={handleOpenChat}
-          onLampClick={() => onToggleLamp(!lampLit)}
-          onNotebookClick={() => {
-            triggerPageTurn();
-            handleOpenChat();
+      {/* Ghibli Layered Desk + Companion Stage */}
+      <div className="relative w-full aspect-[1024/571] max-h-[54vh] select-none">
+        {/* Warm Desk Lamp Radial Light Halo */}
+        <div
+          aria-hidden="true"
+          className="absolute left-[10%] top-[24%] w-[44%] h-[68%] rounded-full pointer-events-none transition-opacity duration-700"
+          style={{
+            opacity: lampLit ? 1 : 0,
+            background:
+              'radial-gradient(circle at 46% 52%, rgba(255, 224, 152, 0.42) 0%, rgba(240, 178, 92, 0.16) 44%, transparent 72%)',
+            mixBlendMode: 'screen',
           }}
+        />
+
+        {/* Subtle music floating notes when Lo-Fi plays */}
+        {musicPlaying && (
+          <div aria-hidden="true" className="pointer-events-none">
+            <span
+              className="cs-note-float absolute left-[63%] top-[22%] text-sm font-medium"
+              style={{ color: palette.accent, animationDelay: '0s' }}
+            >
+              ♪
+            </span>
+            <span
+              className="cs-note-float absolute left-[66%] top-[27%] text-xs font-medium"
+              style={{ color: palette.accent, animationDelay: '1.8s' }}
+            >
+              ♫
+            </span>
+          </div>
+        )}
+
+        {/* Crossfading Studio Ghibli Poses */}
+        <div
+          className="relative w-full h-full cs-breathe"
+          style={{ filter: companionFilter, transition: 'filter 500ms ease' }}
+        >
+          {(['focus', 'break', 'doze'] as VisualPose[]).map((key) => (
+            <img
+              key={key}
+              src={POSE_ART[key]}
+              alt={key === pose ? '书桌前的陪伴伙伴小屿' : ''}
+              aria-hidden={key !== pose}
+              draggable={false}
+              className={`absolute inset-0 w-full h-full object-contain object-bottom transition-opacity duration-500 ${
+                key === pose ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Interactive Hit Regions */}
+        <button
+          type="button"
+          onClick={() => onToggleLamp(!lampLit)}
+          title={lampLit ? '点击关闭台灯' : '点击打开台灯'}
+          aria-label={lampLit ? '关闭书桌台灯' : '打开书桌台灯'}
+          className="pointer-events-auto absolute left-[18%] top-[44%] w-[16%] h-[42%] rounded-2xl cursor-pointer bg-transparent hover:bg-amber-200/5 transition-colors focus:outline-none"
+        />
+
+        <button
+          type="button"
+          onClick={handleOpenChat}
+          title="和小屿聊两句"
+          aria-label="和小屿聊两句"
+          className="pointer-events-auto absolute left-[36%] top-[22%] w-[28%] h-[61%] rounded-3xl cursor-pointer bg-transparent focus:outline-none"
+        />
+
+        <button
+          type="button"
+          onClick={handleOpenChat}
+          title="翻一页笔记"
+          aria-label="翻一页笔记"
+          className="pointer-events-auto absolute left-[38%] top-[83%] w-[24%] h-[11%] rounded-xl cursor-pointer bg-transparent focus:outline-none"
         />
       </div>
     </section>

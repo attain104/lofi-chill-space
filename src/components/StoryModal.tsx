@@ -421,22 +421,59 @@ function StoryChapterReader({
         ? '温柔微笑'
         : '窗边沉思';
 
+  const chapterBg =
+    chapter.order === 1
+      ? '/art/scenes/window-rain.webp'
+      : chapter.order === 2
+        ? '/art/scenes/sakura-dusk.webp'
+        : chapter.order === 3
+          ? '/art/scenes/starlit-horizon.webp'
+          : chapter.order === 4
+            ? '/art/scenes/hearth-cabin.webp'
+            : '/art/scenes/misty-hills.webp';
+
+  const portraitSrc =
+    currentLine.mood === 'tea' || currentLine.mood === 'smile'
+      ? '/art/companion/desk-break.webp'
+      : '/art/companion/desk-focus.webp';
+
   return (
     <div className="flex-1 flex flex-col justify-between p-5 gap-4 overflow-y-auto">
       {/* Atmospheric ADV Stage Banner */}
       <div
-        className="relative rounded-2xl border p-5 flex flex-col justify-between min-h-[10rem] overflow-hidden"
+        className="relative rounded-2xl border p-5 flex flex-col justify-between min-h-[12.5rem] overflow-hidden"
         style={{
           borderColor: palette.border,
-          background: `linear-gradient(135deg, ${palette.bg}, ${palette.accent}18)`,
+          backgroundColor: palette.bg,
         }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="text-[11px] font-mono" style={{ color: palette.accent }}>
+        <img
+          src={chapterBg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background: `linear-gradient(110deg, ${palette.surface}e6 0%, ${palette.surface}99 55%, ${palette.surface}40 100%)`,
+          }}
+        />
+        {currentLine.speaker === '小屿' && (
+          <img
+            src={portraitSrc}
+            alt="小屿"
+            className="pointer-events-none hidden sm:block absolute right-2 bottom-0 h-[118%] w-auto object-contain object-bottom opacity-95 drop-shadow-md"
+          />
+        )}
+
+        <div className="relative z-10 flex items-center justify-between gap-2">
+          <div className="space-y-0.5 max-w-md">
+            <div className="text-[11px] font-mono font-medium" style={{ color: palette.accent }}>
               CHAPTER 0{chapter.order} · {moodLabel}
             </div>
-            <div className="text-xs" style={{ color: palette.muted }}>
+            <div className="text-xs" style={{ color: palette.ink }}>
               {chapter.subtitle}
             </div>
           </div>
@@ -444,10 +481,11 @@ function StoryChapterReader({
           <button
             type="button"
             onClick={() => setNarrationEnabled((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-colors hover:bg-black/5"
+            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] backdrop-blur-md transition-colors hover:bg-black/5"
             style={{
+              backgroundColor: `${palette.surface}cc`,
               borderColor: narrationEnabled ? palette.accent : palette.border,
-              color: narrationEnabled ? palette.accent : palette.muted,
+              color: narrationEnabled ? palette.accent : palette.ink,
             }}
             title="开启后将压低背景 Lo-Fi 音量并尝试系统语音朗读"
           >
@@ -456,9 +494,9 @@ function StoryChapterReader({
           </button>
         </div>
 
-        <div className="mt-6 flex items-center justify-between text-[11px]" style={{ color: palette.muted }}>
+        <div className="relative z-10 mt-8 flex items-center gap-3 text-[11px]" style={{ color: palette.muted }}>
           <span>进度 {lineIndex + 1} / {timeline.length}</span>
-          {alreadyRead && <span>已完成初次阅读</span>}
+          {alreadyRead && <span>· 已完成初次阅读</span>}
         </div>
       </div>
 

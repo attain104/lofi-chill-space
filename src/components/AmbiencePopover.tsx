@@ -51,12 +51,12 @@ const BUILTIN_BACKGROUNDS: Array<{
   thumb?: string;
 }> = [
   { id: 'none', label: '纯色静室' },
-  { id: 'window-rain', label: '窗畔细雨', thumb: '/backgrounds/window-rain.svg' },
-  { id: 'misty-hills', label: '薄雾远山', thumb: '/backgrounds/misty-hills.svg' },
-  { id: 'bamboo-courtyard', label: '静竹庭院', thumb: '/backgrounds/bamboo-courtyard.svg' },
-  { id: 'starlit-horizon', label: '暮夜星野', thumb: '/backgrounds/starlit-horizon.svg' },
-  { id: 'sakura-dusk', label: '樱吹暮色', thumb: '/backgrounds/sakura-dusk.svg' },
-  { id: 'hearth-cabin', label: '冬夜暖炉', thumb: '/backgrounds/hearth-cabin.svg' },
+  { id: 'window-rain', label: '窗畔细雨', thumb: '/art/scenes/window-rain.webp' },
+  { id: 'misty-hills', label: '薄雾远山', thumb: '/art/scenes/misty-hills.webp' },
+  { id: 'bamboo-courtyard', label: '静竹庭院', thumb: '/art/scenes/bamboo-courtyard.webp' },
+  { id: 'starlit-horizon', label: '暮夜星野', thumb: '/art/scenes/starlit-horizon.webp' },
+  { id: 'sakura-dusk', label: '樱吹暮色', thumb: '/art/scenes/sakura-dusk.webp' },
+  { id: 'hearth-cabin', label: '冬夜暖炉', thumb: '/art/scenes/hearth-cabin.webp' },
 ];
 
 export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {

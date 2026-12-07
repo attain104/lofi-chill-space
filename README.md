@@ -50,7 +50,11 @@
 
 ```text
 D:\lofi-chill-space
-├── public/backgrounds/              # 窗景缩略预览 SVG 资源
+├── public/
+│   ├── art/
+│   │   ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
+│   │   └── companion/               # 书桌伙伴「小屿」3 套透明分层姿态插画（伏案/捧杯/打盹）
+│   └── backgrounds/                 # 早期备用窗景 SVG 资源
 ├── src/
 │   ├── config/
 │   │   ├── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
@@ -83,11 +87,9 @@ D:\lofi-chill-space
 │   ├── hooks/
 │   │   └── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
 │   └── components/
-│       ├── AmbienceLayer.tsx        # 全屏无遮挡窗景视差舞台 + 柔和光晕
-│       ├── CompanionStage.tsx       # 中央书桌陪伴舞台、状态机与小憩轻对话气泡
-│       ├── CompanionDeskSvg.tsx     # 分层 SVG 角色书桌演出（伏案/翻页/捧杯小憩/打盹/台灯暖光）
-│       ├── AmbientScenes.tsx        # 多层视差动态窗景 SVG（细雨窗格、星夜、远山、竹院）
-│       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/萤火微尘/星轨连线与点击涟漪粒子
+│       ├── AmbienceLayer.tsx        # 全屏吉卜力窗景视差舞台 + 木质窗框纵深 + 主题氛围光影
+│       ├── CompanionStage.tsx       # 中央吉卜力书桌陪伴舞台、姿态差分切换、台灯暖光与小憩对话气泡
+│       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/落叶/樱花/飘雪/星轨与点击涟漪粒子
 │       ├── SpaceHudBar.tsx          # 顶部「协作通话连线中」状态胶囊与边缘控制栏
 │       ├── CornerClock.tsx          # 角落环形番茄钟快捷卡片与磨砂时钟
 │       ├── AmbiencePopover.tsx      # 声景白噪音、Lo-Fi 音量与窗外风景控制面板
