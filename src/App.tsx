@@ -4,6 +4,7 @@ import { AmbienceLayer } from './components/AmbienceLayer';
 import { AmbiencePopover } from './components/AmbiencePopover';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
+import { ProductivityDrawer, type ProductivityTab } from './components/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { TimerPopover } from './components/TimerPopover';
@@ -17,7 +18,12 @@ import { computeFocusAnalytics, type FocusAnalytics } from './engines/analyticsE
 import { audioEngine } from './engines/audioEngine';
 import { sessionTracker } from './engines/sessionTracker';
 import { useIdleState } from './hooks/useIdleState';
-import { useAmbienceStore, useSpaceStore, useTimerStore } from './store';
+import {
+  useAmbienceStore,
+  useProductivityStore,
+  useSpaceStore,
+  useTimerStore,
+} from './store';
 import type { SpaceTheme } from './types';
 
 const THEME_ORDER: SpaceTheme[] = ['dusk', 'night', 'paper', 'sage'];
@@ -46,12 +52,23 @@ export default function App() {
   const ambienceSettings = useAmbienceStore((s) => s.settings);
   const toggleAmbiencePlaying = useAmbienceStore((s) => s.togglePlaying);
 
+  const loadProductivity = useProductivityStore((s) => s.load);
+  const creditFocus = useProductivityStore((s) => s.creditFocus);
+  const activeTodoTitle = useProductivityStore((s) =>
+    s.activeTodoId ? (s.todos.find((t) => t.id === s.activeTodoId)?.title ?? null) : null,
+  );
+  const openTodoCount = useProductivityStore(
+    (s) => s.todos.filter((t) => !t.completed).length,
+  );
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [insightsOpen, setInsightsOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [ambienceOpen, setAmbienceOpen] = useState(false);
+  const [productivityOpen, setProductivityOpen] = useState(false);
+  const [productivityTab, setProductivityTab] = useState<ProductivityTab>('todos');
 
   const [analytics, setAnalytics] = useState<FocusAnalytics | null>(null);
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
@@ -80,13 +97,24 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement
+      ) {
+        activeEl.blur();
+        return;
+      }
+      if (insightsOpen || timerOpen || ambienceOpen) {
         closeAllPanels();
+      } else {
+        setProductivityOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeAllPanels]);
+  }, [closeAllPanels, insightsOpen, timerOpen, ambienceOpen]);
 
   // Initialize IndexedDB & start companion session
   useEffect(() => {
@@ -94,6 +122,8 @@ export default function App() {
     async function init() {
       try {
         await db.open();
+        if (!active) return;
+        await loadProductivity();
         if (!active) return;
         sessionTracker.startSession(timerMode, ambienceSettings.builtinImageId);
       } catch (err) {
@@ -193,14 +223,56 @@ export default function App() {
     };
   }, []);
 
-  // Drive 1s Pomodoro / Stopwatch tick
+  // Drive 1s Pomodoro / Stopwatch tick (and credit focus time to the active To-Do)
   useEffect(() => {
     if (timerStatus !== 'running') return;
     const id = window.setInterval(() => {
+      const t = useTimerStore.getState();
+      const isFocusing =
+        t.status === 'running' &&
+        (t.settings.mode === 'stopwatch' ||
+          (t.settings.mode === 'pomodoro' && t.phase === 'focus'));
+      if (isFocusing) creditFocus(1);
       tickTimer();
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerStatus, tickTimer]);
+  }, [timerStatus, tickTimer, creditFocus]);
+
+  // Pomodoro completion → credit a 🍅 to the active To-Do; flush focus time when timer stops
+  useEffect(() => {
+    return useTimerStore.subscribe((state, prev) => {
+      const productivity = useProductivityStore.getState();
+      if (
+        prev.status === 'running' &&
+        state.status === 'completed' &&
+        state.phase === 'focus' &&
+        state.settings.mode === 'pomodoro'
+      ) {
+        void productivity.creditPomodoro();
+      }
+      if (prev.status === 'running' && state.status !== 'running') {
+        void productivity.flushFocus();
+      }
+    });
+  }, []);
+
+  // Persist pending To-Do focus time & memo drafts when leaving / hiding the page
+  useEffect(() => {
+    const flushAll = () => {
+      const productivity = useProductivityStore.getState();
+      void productivity.flushFocus();
+      void productivity.flushMemos();
+    };
+    const onVisibility = () => {
+      if (document.hidden) flushAll();
+    };
+    window.addEventListener('beforeunload', flushAll);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', flushAll);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const refreshInsights = useCallback(async () => {
     const persistedSessions = await listAllSessions();
@@ -350,6 +422,12 @@ export default function App() {
           void refreshInsights();
           setInsightsOpen(true);
         }}
+        productivityOpen={productivityOpen}
+        openTodoCount={openTodoCount}
+        onToggleProductivity={() => {
+          closeAllPanels();
+          setProductivityOpen((v) => !v);
+        }}
       />
 
       <CornerClock
@@ -367,12 +445,28 @@ export default function App() {
             : '00:00'
         }
         activeTimerLabel={activeTimerLabel}
+        focusTaskTitle={timerMode !== 'passive' ? activeTodoTitle : null}
         onQuickToggleTimer={handleQuickToggleTimer}
         onOpenTimerPanel={() => {
           closeAllPanels();
           setTimerOpen(true);
         }}
+        onOpenFocusTask={() => {
+          closeAllPanels();
+          setProductivityTab('todos');
+          setProductivityOpen(true);
+        }}
       />
+
+      {productivityOpen && (
+        <ProductivityDrawer
+          palette={palette}
+          isIdle={isIdle}
+          tab={productivityTab}
+          onTabChange={setProductivityTab}
+          onClose={() => setProductivityOpen(false)}
+        />
+      )}
 
       {ambienceOpen && (
         <AmbiencePopover palette={palette} onClose={() => setAmbienceOpen(false)} />

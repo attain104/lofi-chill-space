@@ -1,8 +1,18 @@
-import { useEffect, useState } from 'react';
-import { Bell, Pause, Play, RotateCcw, Sparkles, Timer, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bell,
+  Crosshair,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Timer,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import { sessionTracker, type SessionSnapshot } from '../engines/sessionTracker';
-import { useTimerStore } from '../store';
+import { useProductivityStore, useTimerStore } from '../store';
 import type { ReminderStyle, TimerMode } from '../types';
 
 interface TimerPopoverProps {
@@ -35,6 +45,11 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
   const pauseTimer = useTimerStore((s) => s.pauseTimer);
   const resumeTimer = useTimerStore((s) => s.resumeTimer);
   const resetTimer = useTimerStore((s) => s.resetTimer);
+
+  const todos = useProductivityStore((s) => s.todos);
+  const activeTodoId = useProductivityStore((s) => s.activeTodoId);
+  const setActiveTodo = useProductivityStore((s) => s.setActiveTodo);
+  const openTodos = useMemo(() => todos.filter((t) => !t.completed), [todos]);
 
   const [sessionSnap, setSessionSnap] = useState<SessionSnapshot>(() =>
     sessionTracker.getSnapshot(),
@@ -102,6 +117,37 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
         <p className="text-[11px] mb-4" style={{ color: palette.muted }}>
           {MODE_OPTIONS.find((m) => m.id === settings.mode)?.desc}
         </p>
+
+        {settings.mode !== 'passive' && (
+          <label
+            className="flex items-center gap-2 rounded-xl border px-3 py-2 mb-3 text-xs"
+            style={{
+              borderColor: activeTodoId ? palette.accent : palette.border,
+              backgroundColor: palette.bg,
+            }}
+          >
+            <Crosshair className="w-3.5 h-3.5 shrink-0" style={{ color: palette.accent }} />
+            <span className="shrink-0 text-[11px]" style={{ color: palette.muted }}>
+              专注于
+            </span>
+            <select
+              value={activeTodoId ?? ''}
+              onChange={(e) => void setActiveTodo(e.target.value || null)}
+              className="min-w-0 flex-1 truncate bg-transparent text-xs outline-none"
+              style={{ color: palette.ink }}
+              aria-label="选择当前专注任务"
+            >
+              <option value="" style={{ backgroundColor: palette.surface }}>
+                {openTodos.length > 0 ? '不绑定任务' : '暂无待办（在「待办与便签」中添加）'}
+              </option>
+              {openTodos.map((t) => (
+                <option key={t.id} value={t.id} style={{ backgroundColor: palette.surface }}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {settings.mode !== 'passive' && (
           <div

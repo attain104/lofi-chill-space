@@ -25,8 +25,8 @@
 
 ### 2. 四角模块化生产力工具箱
 - **番茄钟与正计时器（已就绪）**：支持番茄工作法（专注 ↔ 小憩循环）、自由正计时与静默陪伴三种节律；支持非阻塞边缘呼吸光晕提醒或弹窗提醒。
-- **待办事项清单 To-Do List（待开发，数据库表已预留）**：右侧轻量抽屉/挂件，规划每日待办任务，支持将番茄钟专注时长关联到具体任务。
-- **随手便签 / 备忘录 Memo（待开发，数据库表已预留）**：快速记录工作学习中的灵感、草稿或琐事，支持置顶与本地实时保存。
+- **待办事项清单 To-Do List（已就绪）**：右侧玻璃态抽屉，回车快速添加、双击重命名、勾选完成与「已完成」折叠区；点击准星即可将任务设为「当前专注任务」，番茄钟专注阶段 / 正计时期间每秒累计专注时长并记入该任务，完成一轮番茄额外记 🍅；角落时钟同步显示当前任务。
+- **随手便签 / 备忘录 Memo（已就绪）**：快速记录灵感、草稿或琐事，支持置顶、自动增高输入框与 450ms 防抖本地实时保存（切后台 / 关闭页面时强制落盘）。
 - **打卡日历与类 Steam 成就陈列馆（已就绪）**：左侧/弹窗查看每日共度时长、近 14 日趋势、当月打卡日历热力点阵，以及常规里程碑与深夜/心流隐藏彩蛋成就。
 
 ### 3. 高自由度 Lo-Fi 音乐与自然环境混音
@@ -55,12 +55,14 @@ D:\lofi-chill-space
 │   ├── config/
 │   │   └── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
 │   ├── types/
-│   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer + 预留 Todo / Memo / CompanionProgress）
+│   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo + 预留 CompanionProgress）
 │   ├── db/
 │   │   ├── database.ts              # ChillSpaceDB (Dexie v1)：含 sessions, ambienceAssets, achievements 及预留的 todos, memos, companion 表
 │   │   ├── sessionsRepo.ts          # 专注陪伴会话持久化读写
 │   │   ├── ambienceRepo.ts          # 自定义音频与壁纸 Blob 本地存储
-│   │   └── achievementsRepo.ts      # 成就进度持久化
+│   │   ├── achievementsRepo.ts      # 成就进度持久化
+│   │   ├── todosRepo.ts             # 待办增删改 + 专注时长 / 番茄数原子累加
+│   │   └── memosRepo.ts             # 便签持久化
 │   ├── engines/                     # 与 React 完全解耦的纯 TypeScript 核心引擎
 │   │   ├── audioEngine.ts           # Web Audio 三轨混音器（合成白噪音 + Lo-Fi 音乐轨 + 语音轨 Audio Ducking + 柔和呼吸提示）
 │   │   ├── chime.ts                 # 零外部音频资源的泛音颂钵轻提示音合成器
@@ -70,7 +72,8 @@ D:\lofi-chill-space
 │   ├── store/
 │   │   ├── useSpaceStore.ts         # 空间外观、角落时钟位置与空闲淡出设置
 │   │   ├── useAmbienceStore.ts      # 声景预设、窗景切换与混音推子状态持久化
-│   │   └── useTimerStore.ts         # 番茄钟（专注/小憩状态机）与正计时状态管理
+│   │   ├── useTimerStore.ts         # 番茄钟（专注/小憩状态机）与正计时状态管理
+│   │   └── useProductivityStore.ts  # 待办 / 便签状态、当前专注任务绑定与专注时长批量落盘
 │   ├── hooks/
 │   │   └── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
 │   └── components/
@@ -83,6 +86,7 @@ D:\lofi-chill-space
 │       ├── TimerPopover.tsx         # 番茄钟/正计时参数与提醒强度面板
 │       ├── ReminderOverlay.tsx      # 柔和边缘光晕胶囊 / 弹窗休息提醒
 │       ├── InsightsModal.tsx        # 陪伴打卡日历与成就陈列馆弹窗
+│       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签」玻璃态抽屉
 │       └── AchievementToast.tsx     # 右下/左下角成就解锁通知卡片
 └── package.json
 ```
@@ -91,9 +95,9 @@ D:\lofi-chill-space
 
 ## 四、后续迭代路线图（Roadmap）
 
-1. **Milestone 1：右侧生产力挂件（To-Do & Memo）**
-   - 实现 `todosRepo.ts` 与 `memosRepo.ts`（`ChillSpaceDB` 表结构已就绪）。
-   - 新增右侧可折叠的「待办清单 + 随手便签」玻璃态面板，支持番茄钟绑定当前专注的 To-Do 项。
+1. **Milestone 1：右侧生产力挂件（To-Do & Memo）✅ 已完成**
+   - `todosRepo.ts` / `memosRepo.ts` + `useProductivityStore`；右侧可折叠「待办清单 + 随手便签」玻璃态抽屉。
+   - 番茄钟 / 正计时可绑定当前专注的 To-Do 项（抽屉准星或计时面板「专注于」下拉），会话记录同步写入 `linkedTodoId`。
 2. **Milestone 2：内置 Lo-Fi 音乐播放器升级**
    - 在 `audioEngine.ts` 音乐轨基础上扩展歌单队列（播放/暂停、上一首/下一首、单曲循环/随机播放、曲目名滚动显示）。
 3. **Milestone 3：陪伴角色演出层与休息互动**

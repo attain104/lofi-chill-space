@@ -91,13 +91,16 @@ export interface AchievementRecord {
 }
 
 /**
- * Reserved schema for upcoming Productivity Toolbox (To-Do & Memo)
+ * Productivity Toolbox (To-Do & Memo)
  */
 export interface TodoItem {
   id: string;
   title: string;
   completed: boolean;
+  /** Accumulated focus seconds credited while this item was the active focus task */
   focusSec: number;
+  /** Completed Pomodoro focus rounds credited to this item */
+  pomodoros?: number;
   createdAt: number;
   completedAt?: number;
 }
@@ -106,6 +109,7 @@ export interface MemoNote {
   id: string;
   content: string;
   pinned: boolean;
+  createdAt?: number;
   updatedAt: number;
 }
 

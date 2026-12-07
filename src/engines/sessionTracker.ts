@@ -30,6 +30,7 @@ export class SessionTracker {
   private current: FocusSession | null = null;
   private currentMode: SessionTrackingMode = 'pomodoro';
   private currentSceneId: BuiltinBackgroundId = 'window-rain';
+  private currentLinkedTodoId: string | undefined = undefined;
   private isActiveTimerRunning = false;
   private lastActivityAt = 0;
   private lastFlushedAt: number | null = null;
@@ -91,6 +92,16 @@ export class SessionTracker {
     this.currentSceneId = sceneId;
     if (this.current) {
       this.current.sceneId = sceneId;
+      this.dirty = true;
+      this.emit();
+    }
+  }
+
+  /** Links the active session (and future sessions) to a To-Do item. */
+  setLinkedTodoId(todoId: string | null): void {
+    this.currentLinkedTodoId = todoId ?? undefined;
+    if (this.current) {
+      this.current.linkedTodoId = this.currentLinkedTodoId;
       this.dirty = true;
       this.emit();
     }
@@ -203,6 +214,7 @@ export class SessionTracker {
       trackingMode: this.currentMode,
       completedGoal: false,
       sceneId: this.currentSceneId,
+      linkedTodoId: this.currentLinkedTodoId,
     };
 
     this.startTimers();

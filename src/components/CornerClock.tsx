@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Pause, Play, SlidersHorizontal } from 'lucide-react';
+import { Clock, Crosshair, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import type { CornerPosition, TimerMode } from '../types';
 
@@ -14,8 +14,10 @@ interface CornerClockProps {
   timerProgressRatio: number;
   standbyLabel: string;
   activeTimerLabel: string | null;
+  focusTaskTitle?: string | null;
   onQuickToggleTimer?: () => void;
   onOpenTimerPanel?: () => void;
+  onOpenFocusTask?: () => void;
 }
 
 function formatClockTime(date: Date): string {
@@ -42,8 +44,10 @@ export function CornerClock({
   timerProgressRatio,
   standbyLabel,
   activeTimerLabel,
+  focusTaskTitle,
   onQuickToggleTimer,
   onOpenTimerPanel,
+  onOpenFocusTask,
 }: CornerClockProps) {
   const [timeText, setTimeText] = useState(() => formatClockTime(new Date()));
 
@@ -88,6 +92,25 @@ export function CornerClock({
         position.includes('right') ? 'items-end' : 'items-start'
       } ${POSITION_CLASSES[position]}`}
     >
+      {showActiveTimerBadge && focusTaskTitle && (
+        <button
+          type="button"
+          onClick={onOpenFocusTask}
+          className={`inline-flex max-w-[15rem] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] backdrop-blur-md shadow-sm transition-opacity duration-700 ${
+            isIdle ? 'opacity-55 hover:opacity-95' : 'opacity-90 hover:opacity-100'
+          }`}
+          style={{
+            backgroundColor: `${palette.surface}d8`,
+            borderColor: palette.border,
+            color: palette.ink,
+          }}
+          title={`当前专注任务：${focusTaskTitle}`}
+        >
+          <Crosshair className="w-3 h-3 shrink-0" style={{ color: palette.accent }} />
+          <span className="truncate">{focusTaskTitle}</span>
+        </button>
+      )}
+
       {showActiveTimerBadge && (
         <div
           className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 backdrop-blur-xl shadow-md transition-all duration-500 ${

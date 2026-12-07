@@ -1,4 +1,12 @@
-import { CalendarDays, Headphones, Music, Palette, Radio, Timer } from 'lucide-react';
+import {
+  CalendarDays,
+  Headphones,
+  ListTodo,
+  Music,
+  Palette,
+  Radio,
+  Timer,
+} from 'lucide-react';
 import { SPACE_THEMES, type ThemePalette } from '../config/themes';
 import type { SpaceTheme, TimerMode } from '../types';
 
@@ -15,6 +23,9 @@ interface SpaceHudBarProps {
   onToggleAmbience: () => void;
   onToggleTimer: () => void;
   onOpenInsights: () => void;
+  productivityOpen: boolean;
+  openTodoCount: number;
+  onToggleProductivity: () => void;
 }
 
 export function SpaceHudBar({
@@ -30,6 +41,9 @@ export function SpaceHudBar({
   onToggleAmbience,
   onToggleTimer,
   onOpenInsights,
+  productivityOpen,
+  openTodoCount,
+  onToggleProductivity,
 }: SpaceHudBarProps) {
   const visibilityClass = isIdle
     ? 'opacity-0 pointer-events-none hover:opacity-100 hover:pointer-events-auto'
@@ -119,6 +133,30 @@ export function SpaceHudBar({
             <span className="hidden md:inline">{SPACE_THEMES[theme].label}</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onToggleProductivity}
+          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] backdrop-blur-xl shadow-sm transition-all hover:shadow"
+          style={{
+            backgroundColor: productivityOpen ? `${palette.accent}22` : `${palette.surface}d8`,
+            borderColor: productivityOpen ? palette.accent : palette.border,
+            color: palette.ink,
+          }}
+          title="待办清单与随手便签"
+          aria-pressed={productivityOpen}
+        >
+          <ListTodo className="w-4 h-4" style={{ color: palette.accent }} />
+          <span className="hidden lg:inline">待办与便签</span>
+          {openTodoCount > 0 && (
+            <span
+              className="font-mono text-[10px] tabular-nums rounded-full px-1.5 leading-4"
+              style={{ backgroundColor: `${palette.accent}2a`, color: palette.ink }}
+            >
+              {openTodoCount}
+            </span>
+          )}
+        </button>
 
         <button
           type="button"
