@@ -36,6 +36,11 @@ import {
   useTimerStore,
 } from './store';
 import type { SpaceTheme } from './types';
+import {
+  isDesktopRuntime,
+  setCompactWindowMode,
+  setWindowAlwaysOnTop,
+} from './utils/desktopWindow';
 
 const THEME_ORDER: SpaceTheme[] = ['dusk', 'night', 'paper', 'sage'];
 
@@ -96,7 +101,10 @@ export default function App() {
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
   const [toastQueue, setToastQueue] = useState<EvaluatedAchievement[]>([]);
   const [companionWhisper, setCompanionWhisper] = useState<CompanionDialogue | null>(null);
+  const [windowPinned, setWindowPinned] = useState(false);
+  const [windowCompact, setWindowCompact] = useState(false);
   const lastEvaluatedFlushRef = useRef<number | null>(null);
+  const isDesktop = useMemo(() => isDesktopRuntime(), []);
 
   const unreadStoryCount = useMemo(() => {
     const read = new Set(bondProgress.readChapters ?? []);
@@ -558,6 +566,19 @@ export default function App() {
           closeAllPanels();
           setStoryChapterId(null);
           setStoryOpen(true);
+        }}
+        isDesktop={isDesktop}
+        windowPinned={windowPinned}
+        windowCompact={windowCompact}
+        onToggleWindowPin={() => {
+          const next = !windowPinned;
+          setWindowPinned(next);
+          void setWindowAlwaysOnTop(next);
+        }}
+        onToggleWindowCompact={() => {
+          const next = !windowCompact;
+          setWindowCompact(next);
+          void setCompactWindowMode(next);
         }}
       />
 

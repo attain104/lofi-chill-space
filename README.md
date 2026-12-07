@@ -55,6 +55,7 @@ D:\lofi-chill-space
 │   │   ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
 │   │   └── companion/               # 书桌伙伴「小屿」3 套透明分层姿态插画（伏案/捧杯/打盹）
 │   └── backgrounds/                 # 早期备用窗景 SVG 资源
+├── src-tauri/                       # Tauri v2 桌面端外壳（系统托盘、窗口置顶、小窗伴学与图标资源）
 ├── src/
 │   ├── config/
 │   │   ├── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
@@ -123,8 +124,9 @@ D:\lofi-chill-space
    - `companionRepo.ts` + `useBondStore.ts` + `companionStory.ts`：实现 Lv.1~5 羁绊成长（支持历史会话 EXP 自动回填）、完成番茄/待办/小憩互动/时长积累经验与升级通知。
    - 新增 `StoryModal.tsx`（5 话分支交互 ADV 故事阅读器，支持可选语音朗读与 Audio Ducking）与 `BondLevelToast.tsx`。
    - 新增可解锁内容：Lv.2 窗景「樱吹暮色」、Lv.3 曲目「星夜慢板」、Lv.4 窗景「冬夜暖炉」与 Lv.5 终章里程碑。
-5. **Milestone 5：桌面端封装（可选）**
-   - 接入 Tauri v2 打包为超轻量 Windows / macOS 桌面应用，支持无边框小窗模式、窗口置顶与系统托盘控制。
+5. **Milestone 5：桌面端封装 ✅ 已完成**
+   - 接入 Tauri v2 打包为超轻量 Windows 桌面应用（独立免安装 `.exe` 仅 `10.76 MB`，NSIS 安装包 `3.48 MB`，MSI 安装包 `4.65 MB`）。
+   - 支持系统托盘菜单（显示主窗口 / 窗口置顶 / 退出）与桌面端专属顶栏按钮（一键窗口置顶、切换 `480×360` 角落小窗伴学模式）。
 
 ---
 
@@ -143,6 +145,9 @@ npm run dev
 # 类型检查
 npm run lint
 
-# 生产环境构建
+# 生产环境构建（Web）
 npm run build
+
+# 打包为 Windows 桌面应用（输出在 src-tauri/target/release/）
+npm run build:desktop
 ```

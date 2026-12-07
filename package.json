@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "build:desktop": "tauri build"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "dexie": "^4.0.11",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -17,6 +20,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

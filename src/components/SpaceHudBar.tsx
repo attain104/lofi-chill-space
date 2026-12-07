@@ -3,8 +3,12 @@ import {
   CalendarDays,
   Headphones,
   ListTodo,
+  Maximize2,
+  Minimize2,
   Music,
   Palette,
+  Pin,
+  PinOff,
   Timer,
   UserRound,
 } from 'lucide-react';
@@ -34,6 +38,11 @@ interface SpaceHudBarProps {
   bondLevel: number;
   unreadStoryCount: number;
   onOpenStory: () => void;
+  isDesktop?: boolean;
+  windowPinned?: boolean;
+  windowCompact?: boolean;
+  onToggleWindowPin?: () => void;
+  onToggleWindowCompact?: () => void;
 }
 
 export function SpaceHudBar({
@@ -59,6 +68,11 @@ export function SpaceHudBar({
   bondLevel,
   unreadStoryCount,
   onOpenStory,
+  isDesktop = false,
+  windowPinned = false,
+  windowCompact = false,
+  onToggleWindowPin,
+  onToggleWindowCompact,
 }: SpaceHudBarProps) {
   const visibilityClass = isIdle
     ? 'opacity-0 pointer-events-none hover:opacity-100 hover:pointer-events-auto'
@@ -287,6 +301,42 @@ export function SpaceHudBar({
           <CalendarDays className="w-3.5 h-3.5" style={{ color: palette.accent }} />
           <span className="hidden xl:inline font-serif tracking-wider">日历与成就</span>
         </DockTab>
+
+        {isDesktop && (
+          <>
+            <span
+              aria-hidden="true"
+              className="h-4 w-px mx-0.5 opacity-55"
+              style={{ backgroundColor: palette.border }}
+            />
+            <DockTab
+              active={windowPinned}
+              palette={palette}
+              onClick={() => onToggleWindowPin?.()}
+              title={windowPinned ? '取消窗口置顶' : '窗口置顶'}
+              ariaPressed={windowPinned}
+            >
+              {windowPinned ? (
+                <PinOff className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              ) : (
+                <Pin className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              )}
+            </DockTab>
+            <DockTab
+              active={windowCompact}
+              palette={palette}
+              onClick={() => onToggleWindowCompact?.()}
+              title={windowCompact ? '恢复标准视窗' : '切换角落小窗伴学'}
+              ariaPressed={windowCompact}
+            >
+              {windowCompact ? (
+                <Maximize2 className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              ) : (
+                <Minimize2 className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              )}
+            </DockTab>
+          </>
+        )}
       </nav>
     </header>
   );
