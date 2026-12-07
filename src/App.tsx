@@ -522,6 +522,8 @@ export default function App() {
         timerStatus={timerStatus}
         timerLabel={activeTimerLabel}
         ambienceActive={ambienceSettings.isPlaying}
+        ambienceOpen={ambienceOpen}
+        timerOpen={timerOpen}
         palette={palette}
         onQuickToggleAudio={toggleAmbiencePlaying}
         onCycleTheme={handleCycleTheme}

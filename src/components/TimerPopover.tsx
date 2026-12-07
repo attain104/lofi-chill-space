@@ -68,7 +68,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
       <div
         role="dialog"
         aria-label="番茄钟与专注节律"
-        className="cs-panel-enter fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 shadow-xl backdrop-blur-xl"
+        className="cs-panel-enter cs-washi-card fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 backdrop-blur-xl"
         style={{
           backgroundColor: `${palette.surface}f2`,
           borderColor: palette.border,
@@ -78,7 +78,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Timer className="w-4 h-4" style={{ color: palette.accent }} />
-            <h2 className="text-sm font-medium tracking-wide">番茄钟与陪伴节律</h2>
+            <h2 className="font-serif text-[15px] font-medium tracking-wider">番茄钟与陪伴节律</h2>
           </div>
           <button
             type="button"
@@ -163,7 +163,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
                       : '小憩放松阶段'
                     : '正向计时'}
                 </div>
-                <div className="font-mono text-2xl font-medium tabular-nums tracking-tight mt-0.5">
+                <div className="font-serif text-[26px] font-medium tabular-nums tracking-tight mt-0.5">
                   {formatMMSS(displaySec)}
                 </div>
               </div>
@@ -173,7 +173,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
                   <button
                     type="button"
                     onClick={startTimer}
-                    className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                    className="cs-brass-btn inline-flex items-center gap-1 rounded-xl px-3 py-1.5 font-serif text-xs font-medium text-white"
                     style={{ backgroundColor: palette.accent }}
                   >
                     <Play className="w-3.5 h-3.5" />

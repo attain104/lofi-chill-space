@@ -169,7 +169,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
       <div
         role="dialog"
         aria-label="Lo-Fi 混音与窗外风景"
-        className="cs-panel-enter fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-13rem)] overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop-blur-xl"
+        className="cs-panel-enter cs-washi-card fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-13rem)] overflow-y-auto rounded-2xl border p-5 backdrop-blur-xl"
         style={{
           backgroundColor: `${palette.surface}f2`,
           borderColor: palette.border,
@@ -179,13 +179,13 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Music className="w-4 h-4" style={{ color: palette.accent }} />
-            <h2 className="text-sm font-medium tracking-wide">Lo-Fi 声景与窗外</h2>
+            <h2 className="font-serif text-[15px] font-medium tracking-wider">Lo-Fi 声景与窗外</h2>
           </div>
 
           <button
             type="button"
             onClick={togglePlaying}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90"
+            className="cs-brass-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-serif text-xs font-medium text-white"
             style={{ backgroundColor: palette.accent }}
           >
             {settings.isPlaying ? (
@@ -246,8 +246,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
               step={0.05}
               value={settings.ambientVolume}
               onChange={(e) => updateSettings({ ambientVolume: Number(e.target.value) })}
-              className="w-full h-1.5 rounded-lg cursor-pointer"
-              style={{ accentColor: palette.accent }}
+              className="cs-range w-full"
             />
           </label>
 
@@ -265,8 +264,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
               step={0.05}
               value={settings.musicVolume}
               onChange={(e) => updateSettings({ musicVolume: Number(e.target.value) })}
-              className="w-full h-1.5 rounded-lg cursor-pointer"
-              style={{ accentColor: palette.accent }}
+              className="cs-range w-full"
             />
           </label>
         </div>
@@ -455,8 +453,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
                   step={0.05}
                   value={settings.backgroundOpacity}
                   onChange={(e) => updateSettings({ backgroundOpacity: Number(e.target.value) })}
-                  className="w-full h-1.5 rounded-lg cursor-pointer"
-                  style={{ accentColor: palette.accent }}
+                  className="cs-range w-full"
                 />
               </label>
 
@@ -472,8 +469,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
                   step={2}
                   value={settings.backgroundBlur}
                   onChange={(e) => updateSettings({ backgroundBlur: Number(e.target.value) })}
-                  className="w-full h-1.5 rounded-lg cursor-pointer"
-                  style={{ accentColor: palette.accent }}
+                  className="cs-range w-full"
                 />
               </label>
 
@@ -681,7 +677,7 @@ function LofiPlaylistSection({
             <div className="min-w-0 flex-1">
               <MarqueeText
                 text={activeTrack.title}
-                className="text-xs font-medium tracking-wide"
+                className="font-serif text-[13px] font-medium tracking-wide"
               />
               <div className="text-[10px] truncate mt-0.5" style={{ color: palette.muted }}>
                 {activeTrack.subtitle}
@@ -698,8 +694,7 @@ function LofiPlaylistSection({
               disabled={duration <= 0}
               value={duration > 0 ? Math.min(duration, progress.currentSec) : 0}
               onChange={(e) => audioEngine.seekMusic(Number(e.target.value))}
-              className="w-full h-1 rounded-lg cursor-pointer"
-              style={{ accentColor: palette.accent }}
+              className="cs-range w-full"
               aria-label="播放进度"
             />
             <div
@@ -736,7 +731,7 @@ function LofiPlaylistSection({
               <button
                 type="button"
                 onClick={onTogglePlayPause}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-white transition-opacity hover:opacity-90"
+                className="cs-brass-btn flex h-7 w-7 items-center justify-center rounded-full text-white"
                 style={{ backgroundColor: palette.accent }}
                 title={musicActive ? '暂停音乐' : '播放音乐'}
                 aria-label={musicActive ? '暂停音乐' : '播放音乐'}

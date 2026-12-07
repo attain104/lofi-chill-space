@@ -58,7 +58,7 @@ export function AchievementToast({ achievement, palette, onDismiss }: Achievemen
     <aside
       role="status"
       aria-live="polite"
-      className="fixed bottom-12 left-6 z-40 w-72 rounded-2xl border p-3.5 shadow-xl backdrop-blur-md flex items-start gap-3 transition-all duration-500"
+      className="cs-washi-card fixed bottom-24 left-6 z-40 w-72 rounded-2xl border p-3.5 backdrop-blur-md flex items-start gap-3 transition-all duration-500"
       style={{
         backgroundColor: `${palette.surface}f2`,
         borderColor: palette.accent,

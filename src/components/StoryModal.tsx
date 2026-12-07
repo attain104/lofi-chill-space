@@ -68,7 +68,7 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-sm"
     >
       <div
-        className="cs-panel-enter w-full max-w-3xl max-h-[86vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        className="cs-panel-enter cs-washi-card w-full max-w-3xl max-h-[86vh] rounded-2xl border flex flex-col overflow-hidden"
         style={{
           backgroundColor: palette.surface,
           borderColor: palette.border,
@@ -94,7 +94,7 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
             ) : (
               <BookHeart className="w-4 h-4 shrink-0" style={{ color: palette.accent }} />
             )}
-            <h2 className="text-sm font-medium truncate">
+            <h2 className="font-serif text-[15px] font-medium tracking-wider truncate">
               {activeChapter ? activeChapter.title : '羁绊与 Lo-Fi 故事集'}
             </h2>
           </div>
@@ -546,7 +546,9 @@ function StoryChapterReader({
           </span>
         </div>
 
-        <p className="text-sm leading-relaxed min-h-[3.5rem]">{visibleText}</p>
+        <p className="font-serif text-[15px] leading-[1.82] tracking-[0.02em] min-h-[3.8rem]">
+          {visibleText}
+        </p>
 
         <div className="mt-3 flex items-center justify-between pt-2 border-t" style={{ borderColor: palette.border }}>
           <button

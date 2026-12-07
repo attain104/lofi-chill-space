@@ -4,8 +4,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        serif: ['"Newsreader"', '"Noto Serif SC"', 'Georgia', 'serif'],
-        sans: ['"Inter"', '"Noto Sans SC"', 'system-ui', 'sans-serif'],
+        serif: ['"Newsreader"', '"Shippori Mincho"', '"Noto Serif SC"', 'Georgia', 'serif'],
+        sans: ['"Noto Sans SC"', '"Inter"', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
     },

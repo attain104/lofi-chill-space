@@ -67,7 +67,7 @@ export function ProductivityDrawer({
     <aside
       role="complementary"
       aria-label="待办清单与随手便签"
-      className={`cs-panel-enter fixed top-16 right-6 z-[25] flex w-80 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border shadow-xl backdrop-blur-xl transition-opacity duration-700 select-text ${
+      className={`cs-panel-enter cs-washi-card fixed top-16 right-6 z-[25] flex w-80 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border backdrop-blur-xl transition-opacity duration-700 select-text ${
         isIdle ? 'opacity-0 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
       style={{
@@ -99,7 +99,7 @@ export function ProductivityDrawer({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onTabChange(item.id)}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-serif tracking-wide transition-colors"
                 style={{
                   backgroundColor: active ? palette.surface : 'transparent',
                   color: active ? palette.ink : palette.muted,

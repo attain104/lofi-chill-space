@@ -24,8 +24,8 @@
   }
 
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
 
   ::-webkit-scrollbar-track {
@@ -42,10 +42,110 @@
   }
 }
 
+/* =========================================================================
+   Handcrafted Washi Stationery & Sculpted Brass Surface Language
+   ========================================================================= */
+
+.cs-washi-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 240, 0.13),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 14px 36px -10px rgba(8, 6, 4, 0.45);
+  background-image: radial-gradient(
+    120% 100% at 15% 0%,
+    rgba(255, 246, 228, 0.055) 0%,
+    transparent 65%
+  );
+}
+
+.cs-craft-dock {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 240, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 10px 28px -8px rgba(8, 6, 4, 0.38);
+}
+
+.cs-brass-btn {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0) 48%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 3px 10px -2px rgba(0, 0, 0, 0.32);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.cs-brass-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+}
+
+.cs-brass-btn:active {
+  transform: translateY(0.5px) scale(0.96);
+}
+
+.cs-tactile-press {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    opacity 160ms ease;
+}
+
+.cs-tactile-press:active {
+  transform: scale(0.97);
+}
+
+/* Custom sculpted analog range slider */
+input[type='range'].cs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(145, 134, 120, 0.24);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+
+input[type='range'].cs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--cs-accent, #c69c6d);
+  border: 2px solid rgba(255, 250, 240, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 140ms ease;
+}
+
+input[type='range'].cs-range::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+input[type='range'].cs-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--cs-accent, #c69c6d);
+  border: 2px solid rgba(255, 250, 240, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* =========================================================================
+   Living Ghibli Cinema & Micro-Animations
+   ========================================================================= */
+
 @keyframes csFadeUp {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
+    transform: translateY(7px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -54,76 +154,132 @@
 }
 
 .cs-panel-enter {
-  animation: csFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: csFadeUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes csMistDrift {
-  0%,
-  100% {
-    transform: translateX(-2.5%) translateY(0);
-  }
-  50% {
-    transform: translateX(2.5%) translateY(-6px);
-  }
-}
-
-@keyframes csSway {
-  0%,
-  100% {
-    transform: rotate(-1.6deg);
-  }
-  50% {
-    transform: rotate(1.8deg);
-  }
-}
-
-@keyframes csRainFall {
+@keyframes csCinemaDrift {
   0% {
-    transform: translate3d(0, -14%, 0);
-    opacity: 0;
+    transform: scale(1.055) translate3d(-0.4%, -0.2%, 0);
   }
-  15% {
-    opacity: 0.75;
+  33% {
+    transform: scale(1.082) translate3d(0.45%, -0.45%, 0);
   }
-  85% {
-    opacity: 0.75;
+  66% {
+    transform: scale(1.072) translate3d(0.15%, 0.35%, 0);
   }
   100% {
-    transform: translate3d(-36px, 28%, 0);
-    opacity: 0;
+    transform: scale(1.055) translate3d(-0.4%, -0.2%, 0);
   }
 }
 
-@keyframes csTwinkle {
+.cs-cinema-drift {
+  animation: csCinemaDrift 34s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes csWarmShimmer {
   0%,
   100% {
-    opacity: 0.22;
-    transform: scale(0.9);
+    opacity: 0.72;
   }
   50% {
-    opacity: 0.9;
-    transform: scale(1.2);
+    opacity: 1;
   }
 }
 
-.cs-mist-drift {
-  animation: csMistDrift 22s ease-in-out infinite;
+.cs-warm-shimmer {
+  animation: csWarmShimmer 6.5s ease-in-out infinite;
 }
 
-.cs-sway-slow {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: csSway 9s ease-in-out infinite;
+@keyframes csSunbeamSway {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: translateX(-1.5%) rotate(-0.6deg);
+  }
+  50% {
+    opacity: 0.96;
+    transform: translateX(1.5%) rotate(0.6deg);
+  }
 }
 
-.cs-rain-streak {
-  animation: csRainFall 3.8s linear infinite;
+.cs-sunbeam-sway {
+  animation: csSunbeamSway 14s ease-in-out infinite;
 }
 
-.cs-star-twinkle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: csTwinkle 5.5s ease-in-out infinite;
+@keyframes csHearthFlicker {
+  0%,
+  100% {
+    opacity: 0.76;
+  }
+  25% {
+    opacity: 0.96;
+  }
+  52% {
+    opacity: 0.82;
+  }
+  78% {
+    opacity: 1;
+  }
+}
+
+.cs-hearth-flicker {
+  animation: csHearthFlicker 4.4s ease-in-out infinite;
+}
+
+@keyframes csLampFlicker {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.018);
+  }
+  75% {
+    opacity: 0.95;
+    transform: scale(0.994);
+  }
+}
+
+.cs-lamp-flicker {
+  animation: csLampFlicker 5.2s ease-in-out infinite;
+}
+
+@keyframes csBreathe {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+.cs-breathe {
+  animation: csBreathe 4.8s ease-in-out infinite;
+}
+
+@keyframes csCompanionSway {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2.2px) rotate(0.38deg);
+  }
+  50% {
+    transform: translateY(-0.6px) rotate(0deg);
+  }
+  75% {
+    transform: translateY(-2.4px) rotate(-0.35deg);
+  }
+}
+
+.cs-companion-sway {
+  transform-origin: 50% 95%;
+  animation: csCompanionSway 4.4s ease-in-out infinite;
 }
 
 @keyframes csMarqueeBounce {
@@ -155,115 +311,7 @@
 }
 
 .cs-spin-slow {
-  animation: csSpinSlow 10s linear infinite;
-}
-
-@keyframes csBreathe {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-2.5px);
-  }
-}
-
-.cs-breathe {
-  animation: csBreathe 4.6s ease-in-out infinite;
-}
-
-@keyframes csHeadNod {
-  0%,
-  100% {
-    transform: rotate(0deg) translateY(0px);
-  }
-  50% {
-    transform: rotate(1.3deg) translateY(1.2px);
-  }
-}
-
-.cs-head-nod {
-  transform-box: fill-box;
-  transform-origin: bottom center;
-  animation: csHeadNod 1.85s ease-in-out infinite;
-}
-
-@keyframes csPenWrite {
-  0%,
-  100% {
-    transform: translate(0px, 0px) rotate(0deg);
-  }
-  25% {
-    transform: translate(4px, -1.5px) rotate(-3deg);
-  }
-  55% {
-    transform: translate(8px, 0.5px) rotate(2deg);
-  }
-  80% {
-    transform: translate(2px, -1px) rotate(-1.5deg);
-  }
-}
-
-.cs-pen-write {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: csPenWrite 3.2s ease-in-out infinite;
-}
-
-@keyframes csPageFlip {
-  0% {
-    transform: scaleX(1) skewY(0deg);
-    opacity: 0.95;
-  }
-  45% {
-    transform: scaleX(0.25) skewY(-8deg);
-    opacity: 0.85;
-  }
-  100% {
-    transform: scaleX(-0.9) skewY(2deg);
-    opacity: 0.35;
-  }
-}
-
-.cs-page-flip {
-  transform-box: fill-box;
-  transform-origin: left center;
-  animation: csPageFlip 1.6s ease-in-out infinite alternate;
-}
-
-@keyframes csSteamRise {
-  0% {
-    transform: translateY(4px) scale(0.92);
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.55;
-  }
-  100% {
-    transform: translateY(-16px) scale(1.12);
-    opacity: 0;
-  }
-}
-
-.cs-steam {
-  animation: csSteamRise 3.8s ease-out infinite;
-}
-
-@keyframes csEyeBlink {
-  0%,
-  92%,
-  100% {
-    transform: scaleY(1);
-  }
-  96% {
-    transform: scaleY(0.12);
-  }
-}
-
-.cs-eye-blink {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: csEyeBlink 5.4s ease-in-out infinite;
+  animation: csSpinSlow 9s linear infinite;
 }
 
 @keyframes csNoteFloat {
@@ -272,10 +320,10 @@
     opacity: 0;
   }
   25% {
-    opacity: 0.72;
+    opacity: 0.78;
   }
   100% {
-    transform: translateY(-20px) scale(1.05);
+    transform: translateY(-22px) scale(1.06);
     opacity: 0;
   }
 }
@@ -284,21 +332,49 @@
   animation: csNoteFloat 4.2s ease-out infinite;
 }
 
+@keyframes csEqDance {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cs-eq-bar {
+  transform-origin: bottom;
+  animation: csEqDance 0.95s ease-in-out infinite;
+}
+
+@keyframes csColonPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.32;
+  }
+}
+
+.cs-colon-pulse {
+  animation: csColonPulse 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-panel-enter,
-  .cs-mist-drift,
-  .cs-sway-slow,
-  .cs-rain-streak,
-  .cs-star-twinkle,
+  .cs-cinema-drift,
+  .cs-warm-shimmer,
+  .cs-sunbeam-sway,
+  .cs-hearth-flicker,
+  .cs-lamp-flicker,
+  .cs-breathe,
+  .cs-companion-sway,
   .cs-marquee-active,
   .cs-spin-slow,
-  .cs-breathe,
-  .cs-head-nod,
-  .cs-pen-write,
-  .cs-page-flip,
-  .cs-steam,
-  .cs-eye-blink,
-  .cs-note-float {
+  .cs-note-float,
+  .cs-eq-bar,
+  .cs-colon-pulse {
     animation: none !important;
   }
 }

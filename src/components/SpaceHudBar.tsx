@@ -5,7 +5,6 @@ import {
   ListTodo,
   Music,
   Palette,
-  Radio,
   Timer,
   UserRound,
 } from 'lucide-react';
@@ -19,6 +18,8 @@ interface SpaceHudBarProps {
   timerStatus: 'idle' | 'running' | 'paused' | 'completed';
   timerLabel: string | null;
   ambienceActive: boolean;
+  ambienceOpen?: boolean;
+  timerOpen?: boolean;
   palette: ThemePalette;
   onQuickToggleAudio: () => void;
   onCycleTheme: () => void;
@@ -42,6 +43,8 @@ export function SpaceHudBar({
   timerStatus,
   timerLabel,
   ambienceActive,
+  ambienceOpen = false,
+  timerOpen = false,
   palette,
   onQuickToggleAudio,
   onCycleTheme,
@@ -63,42 +66,99 @@ export function SpaceHudBar({
 
   const timerRunning = timerStatus === 'running';
   const timerHighlighted = timerMode !== 'passive' && timerStatus !== 'idle';
+  const liveActive = timerRunning || ambienceActive;
 
   return (
     <header
       className={`fixed top-0 left-0 right-0 z-20 flex items-center justify-between gap-3 px-5 py-4 transition-opacity duration-700 ${visibilityClass}`}
     >
-      {/* Left: "Co-working Call" status pill inspired by Chill with You: Lo-Fi Story */}
+      {/* Left: Editorial Co-working Studio Call-Sign Plaque */}
       <div
-        className="inline-flex items-center gap-2.5 rounded-full border px-4 py-2 text-[13px] backdrop-blur-xl shadow-sm"
+        className="cs-craft-dock inline-flex items-center gap-3 rounded-2xl border px-3.5 py-2 backdrop-blur-xl"
         style={{
-          backgroundColor: `${palette.surface}d8`,
+          backgroundColor: `${palette.surface}e0`,
           borderColor: palette.border,
           color: palette.ink,
         }}
       >
-        <Radio
-          className={`w-4 h-4 shrink-0 ${timerRunning || ambienceActive ? 'animate-pulse' : ''}`}
-          style={{ color: palette.accent }}
+        {/* Live Amber Beacon + Serif Title */}
+        <div className="flex items-center gap-2.5">
+          <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+            {liveActive && (
+              <span
+                className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-55"
+                style={{ backgroundColor: palette.accent }}
+              />
+            )}
+            <span
+              className="relative inline-flex h-2 w-2 rounded-full"
+              style={{
+                backgroundColor: liveActive ? palette.accent : palette.muted,
+              }}
+            />
+          </span>
+          <div className="leading-none">
+            <div className="font-serif text-[13.5px] font-medium tracking-[0.06em]">
+              协作通话连线中
+            </div>
+            <div
+              className="hidden sm:block font-mono text-[9px] uppercase tracking-[0.16em] mt-0.5"
+              style={{ color: palette.muted }}
+            >
+              {liveActive ? 'ON AIR · STUDIO ROOM' : 'STANDBY · QUIET ROOM'}
+            </div>
+          </div>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="h-5 w-px opacity-60"
+          style={{ backgroundColor: palette.border }}
         />
-        <span className="font-medium tracking-wide">协作通话连线中</span>
-        <span className="opacity-40">·</span>
+
+        {/* Soundscape Quick Switch with Analog Equalizer Bars */}
         <button
           type="button"
           onClick={onQuickToggleAudio}
-          className="inline-flex items-center gap-1.5 text-xs hover:opacity-85 transition-opacity"
-          style={{ color: ambienceActive ? palette.accent : palette.muted }}
+          className="cs-tactile-press inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-xs hover:bg-black/5"
+          style={{
+            color: ambienceActive ? palette.accent : palette.muted,
+            backgroundColor: ambienceActive ? `${palette.accent}15` : 'transparent',
+          }}
           title={ambienceActive ? '点击暂停环境音与 Lo-Fi' : '点击开启环境音与 Lo-Fi'}
         >
-          <Headphones className="w-3.5 h-3.5" />
-          <span>{ambienceActive ? '声景播放中' : '点击开启声景'}</span>
+          {ambienceActive ? (
+            <span aria-hidden="true" className="inline-flex items-end gap-[2px] h-3 w-3.5 justify-center">
+              <span
+                className="w-[2px] h-full rounded-full cs-eq-bar"
+                style={{ backgroundColor: palette.accent, animationDelay: '0s' }}
+              />
+              <span
+                className="w-[2px] h-full rounded-full cs-eq-bar"
+                style={{ backgroundColor: palette.accent, animationDelay: '0.22s' }}
+              />
+              <span
+                className="w-[2px] h-full rounded-full cs-eq-bar"
+                style={{ backgroundColor: palette.accent, animationDelay: '0.45s' }}
+              />
+            </span>
+          ) : (
+            <Headphones className="w-3.5 h-3.5" />
+          )}
+          <span className="font-serif tracking-wide">
+            {ambienceActive ? '声景播放中' : '开启声景'}
+          </span>
         </button>
-        <span className="opacity-40">·</span>
+
+        {/* Companion Presence Toggle */}
         <button
           type="button"
           onClick={onToggleCompanion}
-          className="inline-flex items-center gap-1 text-xs hover:opacity-85 transition-opacity"
-          style={{ color: companionVisible ? palette.ink : palette.muted }}
+          className="cs-tactile-press inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs hover:bg-black/5"
+          style={{
+            color: companionVisible ? palette.ink : palette.muted,
+            backgroundColor: companionVisible ? `${palette.accent}12` : 'transparent',
+          }}
           title={companionVisible ? '暂时收起书桌伙伴小屿' : '请小屿回到书桌前'}
           aria-pressed={companionVisible}
           aria-label={companionVisible ? '隐藏桌面伙伴小屿' : '显示桌面伙伴小屿'}
@@ -107,128 +167,166 @@ export function SpaceHudBar({
             className="w-3.5 h-3.5"
             style={{ color: companionVisible ? palette.accent : undefined }}
           />
-          <span className="hidden xl:inline">{companionVisible ? '小屿在席' : '仅赏窗景'}</span>
+          <span className="hidden xl:inline font-serif tracking-wide">
+            {companionVisible ? '小屿在席' : '仅赏窗景'}
+          </span>
         </button>
       </div>
 
-      {/* Right: Edge HUD controls */}
-      <div className="flex items-center gap-2">
-        <div
-          className="inline-flex items-center rounded-full border backdrop-blur-xl shadow-sm overflow-hidden divide-x"
-          style={{
-            backgroundColor: `${palette.surface}d8`,
-            borderColor: timerHighlighted ? palette.accent : palette.border,
-            color: palette.ink,
-          }}
+      {/* Right: Sculpted Studio Keycap Dock */}
+      <nav
+        aria-label="空间工具栏"
+        className="cs-craft-dock inline-flex items-center gap-1 rounded-2xl border p-1 backdrop-blur-xl"
+        style={{
+          backgroundColor: `${palette.surface}e0`,
+          borderColor: palette.border,
+          color: palette.ink,
+        }}
+      >
+        <DockTab
+          active={ambienceOpen}
+          palette={palette}
+          onClick={onToggleAmbience}
+          title="Lo-Fi 混音与窗外风景"
         >
-          <button
-            type="button"
-            onClick={onToggleAmbience}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] transition-colors hover:bg-black/5"
-            style={{ borderColor: palette.border }}
-            title="Lo-Fi 混音与窗外风景"
-          >
-            <Music className="w-4 h-4" style={{ color: palette.accent }} />
-            <span className="hidden sm:inline">声景与窗外</span>
-          </button>
+          <Music className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          <span className="hidden sm:inline font-serif tracking-wider">声景与窗外</span>
+        </DockTab>
 
-          <button
-            type="button"
-            onClick={onToggleTimer}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] transition-colors hover:bg-black/5"
-            style={{
-              borderColor: palette.border,
-              backgroundColor: timerHighlighted ? `${palette.accent}18` : 'transparent',
-            }}
-            title="番茄钟与专注节律"
-          >
-            <Timer className="w-4 h-4" style={{ color: palette.accent }} />
-            {timerLabel ? (
-              <span className="font-mono text-xs font-medium tabular-nums">{timerLabel}</span>
-            ) : (
-              <span className="hidden sm:inline">番茄钟</span>
-            )}
-          </button>
+        <DockTab
+          active={timerOpen || timerHighlighted}
+          palette={palette}
+          onClick={onToggleTimer}
+          title="番茄钟与专注节律"
+        >
+          <Timer className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          {timerLabel ? (
+            <span className="font-mono text-xs font-medium tabular-nums tracking-tight">
+              {timerLabel}
+            </span>
+          ) : (
+            <span className="hidden sm:inline font-serif tracking-wider">番茄钟</span>
+          )}
+        </DockTab>
 
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] transition-colors hover:bg-black/5"
-            style={{ borderColor: palette.border }}
-            title="切换室内光影色温"
-          >
-            <Palette className="w-4 h-4" style={{ color: palette.accent }} />
-            <span className="hidden md:inline">{SPACE_THEMES[theme].label}</span>
-          </button>
-        </div>
+        <DockTab
+          active={false}
+          palette={palette}
+          onClick={onCycleTheme}
+          title="切换室内光影色温"
+        >
+          <Palette className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          <span className="hidden md:inline font-serif tracking-wider">
+            {SPACE_THEMES[theme].label}
+          </span>
+        </DockTab>
 
-        <button
-          type="button"
+        <span
+          aria-hidden="true"
+          className="h-4 w-px mx-0.5 opacity-55"
+          style={{ backgroundColor: palette.border }}
+        />
+
+        <DockTab
+          active={productivityOpen}
+          palette={palette}
           onClick={onToggleProductivity}
-          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] backdrop-blur-xl shadow-sm transition-all hover:shadow"
-          style={{
-            backgroundColor: productivityOpen ? `${palette.accent}22` : `${palette.surface}d8`,
-            borderColor: productivityOpen ? palette.accent : palette.border,
-            color: palette.ink,
-          }}
           title="待办清单与随手便签"
-          aria-pressed={productivityOpen}
+          ariaPressed={productivityOpen}
         >
-          <ListTodo className="w-4 h-4" style={{ color: palette.accent }} />
-          <span className="hidden lg:inline">待办与便签</span>
+          <ListTodo className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          <span className="hidden lg:inline font-serif tracking-wider">待办与便签</span>
           {openTodoCount > 0 && (
             <span
-              className="font-mono text-[10px] tabular-nums rounded-full px-1.5 leading-4"
-              style={{ backgroundColor: `${palette.accent}2a`, color: palette.ink }}
+              className="font-mono text-[10px] tabular-nums rounded-md px-1.5 leading-4"
+              style={{ backgroundColor: `${palette.accent}28`, color: palette.ink }}
             >
               {openTodoCount}
             </span>
           )}
-        </button>
+        </DockTab>
 
+        {/* Wax-Seal Bookmark Tab for Bond & Story */}
         <button
           type="button"
           onClick={onOpenStory}
-          className="relative inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] backdrop-blur-xl shadow-sm transition-all hover:shadow"
+          className="cs-tactile-press relative inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12.5px]"
           style={{
-            backgroundColor: `${palette.surface}d8`,
-            borderColor: unreadStoryCount > 0 ? palette.accent : palette.border,
+            backgroundColor: `${palette.accent}1c`,
+            borderColor: unreadStoryCount > 0 ? palette.accent : `${palette.accent}55`,
             color: palette.ink,
           }}
           title="羁绊等级与 Lo-Fi 故事章节"
         >
-          <BookHeart className="w-4 h-4" style={{ color: palette.accent }} />
-          <span className="hidden lg:inline">羁绊故事</span>
+          <BookHeart className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          <span className="hidden lg:inline font-serif tracking-wider">羁绊故事</span>
           <span
-            className="font-mono text-[10px] tabular-nums rounded-full px-1.5 leading-4"
-            style={{ backgroundColor: `${palette.accent}24`, color: palette.ink }}
+            className="font-serif italic text-[11px] font-medium px-1"
+            style={{ color: palette.accent }}
           >
             Lv.{bondLevel}
           </span>
           {unreadStoryCount > 0 && (
             <span
-              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
-              style={{ backgroundColor: palette.accent }}
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2"
+              style={{
+                backgroundColor: palette.accent,
+                boxShadow: `0 0 8px ${palette.accent}`,
+              }}
               aria-label={`${unreadStoryCount} 话未读故事`}
             />
           )}
         </button>
 
-        <button
-          type="button"
+        <DockTab
+          active={false}
+          palette={palette}
           onClick={onOpenInsights}
-          className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] backdrop-blur-xl shadow-sm transition-all hover:shadow"
-          style={{
-            backgroundColor: `${palette.surface}d8`,
-            borderColor: palette.border,
-            color: palette.ink,
-          }}
           title="陪伴打卡日历与成就陈列馆"
         >
-          <CalendarDays className="w-4 h-4" style={{ color: palette.accent }} />
-          <span className="hidden lg:inline">日历与成就</span>
-        </button>
-      </div>
+          <CalendarDays className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+          <span className="hidden xl:inline font-serif tracking-wider">日历与成就</span>
+        </DockTab>
+      </nav>
     </header>
+  );
+}
+
+function DockTab({
+  active,
+  palette,
+  onClick,
+  title,
+  ariaPressed,
+  children,
+}: {
+  active: boolean;
+  palette: ThemePalette;
+  onClick: () => void;
+  title: string;
+  ariaPressed?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-pressed={ariaPressed}
+      className="cs-tactile-press relative inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[12.5px] hover:bg-black/5"
+      style={{
+        backgroundColor: active ? `${palette.accent}1f` : 'transparent',
+        boxShadow: active ? `inset 0 0 0 1px ${palette.accent}66` : undefined,
+      }}
+    >
+      {children}
+      {active && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-3.5 h-[2px] rounded-full"
+          style={{ backgroundColor: palette.accent }}
+        />
+      )}
+    </button>
   );
 }
