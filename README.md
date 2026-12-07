@@ -35,10 +35,10 @@
   - **Lo-Fi 音乐轨（已就绪）**：独立音量控制与内置 4 首纯 Web Audio 合成 Lo-Fi 轻律动（黄昏电钢、雨窗爵士、深夜磁带、晨雾清茶），支持批量导入本地音频组成统一歌单队列，提供播放/暂停、上一首/下一首、列表循环/单曲循环/随机播放、进度拖拽与曲目名跑马灯滚动显示。
   - **语音叙事轨与自动闪避（Audio Ducking，底层已就绪）**：当陪伴角色开口对话或播放有声故事时，自动平滑压低背景 Lo-Fi 与环境白噪音，对话结束后柔和恢复。
 
-### 4. 「现实专注 → 羁绊成长与故事解锁」闭环（核心玩法，待开发）
-- **机制即叙事**：不设惩罚机制；每次通过番茄钟完成专注或进入小憩，获得陪伴时长与羁绊经验（Bond EXP）。
-- **休息间隙轻互动**：在番茄钟休息时段可与陪伴角色闲聊，听取日常心事、创作灵感或温暖鼓励。
-- **渐进式内容解锁**：随着陪伴等级提升，逐步解锁新的有声/文字故事章节（ADV 轻视觉小说体验）、新窗外景色与新 Lo-Fi 乐曲。
+### 4. 「现实专注 → 羁绊成长与故事解锁」闭环（核心玩法，已就绪）
+- **机制即叙事**：不设惩罚机制；每次完成番茄钟/目标（+15~38 EXP）、累计陪伴时长（+1 EXP/分）、完成待办（+8 EXP）或小憩闲聊（+5 EXP），都会沉淀为羁绊经验（Bond EXP）。
+- **休息间隙轻互动**：在番茄钟休息时段可与小屿闲聊，听取日常心事、创作灵感或温暖鼓励并回应话题。
+- **渐进式内容解锁**：Lv.1~Lv.5 逐步解锁 5 话 ADV 轻视觉小说故事章节（支持逐字打字机、分支回应与可选系统语音朗读 + Audio Ducking 压低伴奏）、2 套新窗景（Lv.2「樱吹暮色」、Lv.4「冬夜暖炉」）与 Lv.3 限定 Lo-Fi 乐曲「星夜慢板」。
 
 ---
 
@@ -54,17 +54,19 @@ D:\lofi-chill-space
 ├── src/
 │   ├── config/
 │   │   ├── themes.ts                # 四套室内色温主题（黄昏暖灯 / 深夜星窗 / 晴昼暖纸 / 雨后雾竹）
-│   │   ├── lofiTracks.ts            # 内置 4 首 Lo-Fi 轻律动曲目配置与歌单队列构建器
-│   │   └── companionDialogues.ts    # 伙伴「小屿」小憩对话树、日常话题与情景鼓励语库
+│   │   ├── lofiTracks.ts            # 内置 5 首 Lo-Fi 轻律动曲目配置（含 Lv.3 解锁曲）与歌单构建器
+│   │   ├── companionDialogues.ts    # 伙伴「小屿」小憩对话树、日常话题与情景鼓励语库
+│   │   └── companionStory.ts        # 羁绊等级 Lv.1~5 成长曲线、解锁奖励与 5 话 ADV 故事脚本
 │   ├── types/
-│   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo + 预留 CompanionProgress）
+│   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo / CompanionProgress）
 │   ├── db/
-│   │   ├── database.ts              # ChillSpaceDB (Dexie v1)：含 sessions, ambienceAssets, achievements 及预留的 todos, memos, companion 表
+│   │   ├── database.ts              # ChillSpaceDB (Dexie v1)：含 sessions, ambienceAssets, achievements, todos, memos, companion 表
 │   │   ├── sessionsRepo.ts          # 专注陪伴会话持久化读写
 │   │   ├── ambienceRepo.ts          # 自定义音频与壁纸 Blob 本地存储
 │   │   ├── achievementsRepo.ts      # 成就进度持久化
 │   │   ├── todosRepo.ts             # 待办增删改 + 专注时长 / 番茄数原子累加
-│   │   └── memosRepo.ts             # 便签持久化
+│   │   ├── memosRepo.ts             # 便签持久化
+│   │   └── companionRepo.ts         # 羁绊等级、经验与章节阅读进度持久化
 │   ├── engines/                     # 与 React 完全解耦的纯 TypeScript 核心引擎
 │   │   ├── audioEngine.ts           # Web Audio 三轨混音器（合成白噪音 + 内置/本地 Lo-Fi 歌单轨 + 语音轨 Audio Ducking + 柔和呼吸提示）
 │   │   ├── lofiSynth.ts             # 纯 Web Audio 前瞻调度 Lo-Fi 电钢/磁带和弦合成器
@@ -76,7 +78,8 @@ D:\lofi-chill-space
 │   │   ├── useSpaceStore.ts         # 空间外观、角落时钟位置与空闲淡出设置
 │   │   ├── useAmbienceStore.ts      # 声景预设、窗景切换与混音推子状态持久化
 │   │   ├── useTimerStore.ts         # 番茄钟（专注/小憩状态机）与正计时状态管理
-│   │   └── useProductivityStore.ts  # 待办 / 便签状态、当前专注任务绑定与专注时长批量落盘
+│   │   ├── useProductivityStore.ts  # 待办 / 便签状态、当前专注任务绑定与专注时长批量落盘
+│   │   └── useBondStore.ts          # 羁绊等级、EXP 累加（含历史回填）、解锁项与升级提示队列
 │   ├── hooks/
 │   │   └── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
 │   └── components/
@@ -94,6 +97,8 @@ D:\lofi-chill-space
 │       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签」玻璃态抽屉
 │       ├── MiniMusicPlayer.tsx      # 边缘轻量 Lo-Fi 音乐播放器胶囊（含跑马灯、切歌、循环模式）
 │       ├── MarqueeText.tsx          # 溢出自动平缓滚动曲目名组件
+│       ├── StoryModal.tsx           # 羁绊等级总览与 5 话 ADV 轻视觉小说故事阅读器
+│       ├── BondLevelToast.tsx       # 羁绊升级与新内容解锁通知卡片
 │       └── AchievementToast.tsx     # 右下/左下角成就解锁通知卡片
 └── package.json
 ```
@@ -112,8 +117,10 @@ D:\lofi-chill-space
 3. **Milestone 3：陪伴角色演出层与休息互动 ✅ 已完成**
    - `CompanionDeskSvg.tsx` + `CompanionStage.tsx`：中央书桌伙伴「小屿」分层 SVG 舞台，支持专注伏案、定时/点击翻页、小憩捧杯喝茶、空闲打盹与可点击黄铜台灯暖光，并支持顶栏一键收起/恢复伙伴。
    - `companionDialogues.ts`：番茄钟进入 `break` 小憩阶段自动弹出日常话题气泡与可交互回复选项，同时支持点击闲聊、开启专注与完成待办时的轻量鼓励气泡。
-4. **Milestone 4：羁绊等级与 Lo-Fi 故事章节系统**
-   - 实现 `companion` 表成长逻辑：完成番茄钟结算羁绊经验值 → 升级解锁有声/文字故事章节与新窗外风景。
+4. **Milestone 4：羁绊等级与 Lo-Fi 故事章节系统 ✅ 已完成**
+   - `companionRepo.ts` + `useBondStore.ts` + `companionStory.ts`：实现 Lv.1~5 羁绊成长（支持历史会话 EXP 自动回填）、完成番茄/待办/小憩互动/时长积累经验与升级通知。
+   - 新增 `StoryModal.tsx`（5 话分支交互 ADV 故事阅读器，支持可选语音朗读与 Audio Ducking）与 `BondLevelToast.tsx`。
+   - 新增可解锁内容：Lv.2 窗景「樱吹暮色」、Lv.3 曲目「星夜慢板」、Lv.4 窗景「冬夜暖炉」与 Lv.5 终章里程碑。
 5. **Milestone 5：桌面端封装（可选）**
    - 接入 Tauri v2 打包为超轻量 Windows / macOS 桌面应用，支持无边框小窗模式、窗口置顶与系统托盘控制。
 

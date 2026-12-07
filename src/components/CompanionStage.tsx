@@ -32,6 +32,7 @@ interface CompanionStageProps {
   /** External ephemeral dialogue (e.g., focus start or To-Do completion) */
   whisperEvent: CompanionDialogue | null;
   onToggleLamp: (nextLit: boolean) => void;
+  onBreakReply?: () => void;
 }
 
 function resolveLampLit(
@@ -65,6 +66,7 @@ export function CompanionStage({
   timerPhase,
   whisperEvent,
   onToggleLamp,
+  onBreakReply,
 }: CompanionStageProps) {
   const [pageTurning, setPageTurning] = useState(false);
   const [activeBubble, setActiveBubble] = useState<CompanionDialogue | null>(null);
@@ -73,6 +75,7 @@ export function CompanionStage({
 
   const lastTopicIdRef = useRef<string | null>(null);
   const prevBreakActiveRef = useRef(false);
+  const rewardedThisBreakRef = useRef(false);
   const pageTurnTimeoutRef = useRef<number | null>(null);
   const bubbleAutoHideRef = useRef<number | null>(null);
 
@@ -146,9 +149,11 @@ export function CompanionStage({
     prevBreakActiveRef.current = isBreakActive;
 
     if (!wasBreak && isBreakActive) {
+      rewardedThisBreakRef.current = false;
       const topic = pickBreakDialogue(lastTopicIdRef.current);
       showBubble(topic, true);
     } else if (wasBreak && !isBreakActive) {
+      rewardedThisBreakRef.current = false;
       clearAutoHide();
       setActiveBubble(null);
       setReplyText(null);
@@ -193,6 +198,10 @@ export function CompanionStage({
       return;
     }
     setReplyText(choice.reply);
+    if (isBreakActive && !rewardedThisBreakRef.current) {
+      rewardedThisBreakRef.current = true;
+      onBreakReply?.();
+    }
     clearAutoHide();
     bubbleAutoHideRef.current = window.setTimeout(() => {
       setActiveBubble(null);

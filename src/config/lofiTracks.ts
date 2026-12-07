@@ -16,6 +16,8 @@ export interface BuiltinLofiTrack {
   /** Gentle pentatonic / lyrical melody offsets (MIDI) per 8th-note step, null = rest */
   melody: Array<number | null>;
   waveform: 'rhodes' | 'pad' | 'pluck';
+  /** Optional minimum Bond Level required to unlock */
+  unlockLevel?: number;
 }
 
 export interface MusicTrackItem {
@@ -26,6 +28,7 @@ export interface MusicTrackItem {
   durationSec: number | null;
   builtinId?: BuiltinLofiTrackId;
   assetId?: string;
+  unlockLevel?: number;
 }
 
 export const BUILTIN_LOFI_TRACKS: BuiltinLofiTrack[] = [
@@ -121,6 +124,30 @@ export const BUILTIN_LOFI_TRACKS: BuiltinLofiTrack[] = [
       69, null, null, 66, null, null, null, null,
     ],
   },
+  {
+    id: 'starlit-ballad',
+    trackId: `${BUILTIN_TRACK_PREFIX}starlit-ballad`,
+    title: '星夜慢板 · Starlit Ballad',
+    subtitle: '58 BPM · 羁绊 Lv.3 限定星空夜曲',
+    bpm: 58,
+    durationSec: 190,
+    cutoffHz: 920,
+    waveform: 'pad',
+    unlockLevel: 3,
+    // Am9 -> Fmaj9 -> Cmaj9 -> Em7
+    chords: [
+      [45, 52, 55, 59, 64],
+      [41, 53, 57, 60, 67],
+      [48, 55, 59, 62, 64],
+      [40, 52, 55, 59, 62],
+    ],
+    melody: [
+      76, null, null, 74, 72, null, null, null,
+      71, null, 72, null, 74, null, null, null,
+      79, null, null, 76, 74, null, 72, null,
+      71, null, null, null, 67, null, null, null,
+    ],
+  },
 ];
 
 export function isBuiltinTrackId(trackId: string | null | undefined): boolean {
@@ -147,6 +174,7 @@ export function buildMusicPlaylist(customAssets: AmbienceAssetMeta[]): MusicTrac
     subtitle: t.subtitle,
     durationSec: t.durationSec,
     builtinId: t.id,
+    unlockLevel: t.unlockLevel,
   }));
 
   const customs: MusicTrackItem[] = customAssets

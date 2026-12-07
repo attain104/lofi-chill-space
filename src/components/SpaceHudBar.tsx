@@ -1,4 +1,5 @@
 import {
+  BookHeart,
   CalendarDays,
   Headphones,
   ListTodo,
@@ -29,6 +30,9 @@ interface SpaceHudBarProps {
   onToggleProductivity: () => void;
   companionVisible: boolean;
   onToggleCompanion: () => void;
+  bondLevel: number;
+  unreadStoryCount: number;
+  onOpenStory: () => void;
 }
 
 export function SpaceHudBar({
@@ -49,6 +53,9 @@ export function SpaceHudBar({
   onToggleProductivity,
   companionVisible,
   onToggleCompanion,
+  bondLevel,
+  unreadStoryCount,
+  onOpenStory,
 }: SpaceHudBarProps) {
   const visibilityClass = isIdle
     ? 'opacity-0 pointer-events-none hover:opacity-100 hover:pointer-events-auto'
@@ -176,6 +183,34 @@ export function SpaceHudBar({
             >
               {openTodoCount}
             </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenStory}
+          className="relative inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] backdrop-blur-xl shadow-sm transition-all hover:shadow"
+          style={{
+            backgroundColor: `${palette.surface}d8`,
+            borderColor: unreadStoryCount > 0 ? palette.accent : palette.border,
+            color: palette.ink,
+          }}
+          title="羁绊等级与 Lo-Fi 故事章节"
+        >
+          <BookHeart className="w-4 h-4" style={{ color: palette.accent }} />
+          <span className="hidden lg:inline">羁绊故事</span>
+          <span
+            className="font-mono text-[10px] tabular-nums rounded-full px-1.5 leading-4"
+            style={{ backgroundColor: `${palette.accent}24`, color: palette.ink }}
+          >
+            Lv.{bondLevel}
+          </span>
+          {unreadStoryCount > 0 && (
+            <span
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: palette.accent }}
+              aria-label={`${unreadStoryCount} 话未读故事`}
+            />
           )}
         </button>
 

@@ -80,10 +80,15 @@ export function AmbientParticlesCanvas({
         y: Math.random() * height,
         vx: (Math.random() - 0.5) * 0.35,
         vy:
-          sceneId === 'bamboo-courtyard'
+          sceneId === 'bamboo-courtyard' ||
+          sceneId === 'sakura-dusk' ||
+          sceneId === 'hearth-cabin'
             ? 0.25 + Math.random() * 0.35
             : -0.15 - Math.random() * 0.25,
-        size: sceneId === 'starlit-horizon' ? 1.2 + Math.random() * 2.2 : 2 + Math.random() * 3.5,
+        size:
+          sceneId === 'starlit-horizon' || sceneId === 'hearth-cabin'
+            ? 1.4 + Math.random() * 2.2
+            : 2 + Math.random() * 3.5,
         alpha: 0.22 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
       };
@@ -179,7 +184,7 @@ export function AmbientParticlesCanvas({
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(p.x - 4, p.y + p.size);
           ctx.stroke();
-        } else if (sceneId === 'bamboo-courtyard') {
+        } else if (sceneId === 'bamboo-courtyard' || sceneId === 'sakura-dusk') {
           p.vx *= 0.985;
           p.vy = Math.min(0.65, p.vy * 0.99 + 0.005);
           p.x += p.vx + Math.sin(tick * 1.4 + p.phase) * 0.35;
@@ -192,11 +197,25 @@ export function AmbientParticlesCanvas({
           ctx.translate(p.x, p.y);
           ctx.rotate(tick * 0.8 + p.phase);
           ctx.globalAlpha = p.alpha * opacity;
-          ctx.fillStyle = '#557a5e';
+          ctx.fillStyle = sceneId === 'sakura-dusk' ? '#f5b8c8' : '#557a5e';
           ctx.beginPath();
-          ctx.ellipse(0, 0, p.size * 1.9, p.size * 0.55, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, p.size * 1.9, p.size * 0.65, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        } else if (sceneId === 'hearth-cabin') {
+          p.vx *= 0.985;
+          p.vy = Math.min(0.7, p.vy * 0.99 + 0.004);
+          p.x += p.vx + Math.sin(tick * 0.9 + p.phase) * 0.28;
+          p.y += p.vy;
+          if (p.y > height + 15) {
+            p.y = -15;
+            p.x = Math.random() * width;
+          }
+          ctx.globalAlpha = p.alpha * opacity;
+          ctx.fillStyle = '#eef4fc';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
         } else if (sceneId === 'starlit-horizon') {
           p.vx *= 0.98;
           p.vy *= 0.98;

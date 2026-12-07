@@ -5,6 +5,7 @@ import {
   Flame,
   Image as ImageIcon,
   ListOrdered,
+  Lock,
   Music,
   Pause,
   Play,
@@ -17,11 +18,12 @@ import {
   Upload,
   Wind,
 } from 'lucide-react';
+import { SCENE_UNLOCK_LEVELS } from '../config/companionStory';
 import { buildMusicPlaylist } from '../config/lofiTracks';
 import type { ThemePalette } from '../config/themes';
 import { deleteAmbienceAsset, listAmbienceAssetMetas, saveAmbienceAsset } from '../db';
 import { audioEngine, type MusicProgressSnapshot } from '../engines/audioEngine';
-import { useAmbienceStore } from '../store';
+import { useAmbienceStore, useBondStore } from '../store';
 import type {
   AmbienceAssetMeta,
   AmbiencePresetId,
@@ -53,11 +55,14 @@ const BUILTIN_BACKGROUNDS: Array<{
   { id: 'misty-hills', label: '薄雾远山', thumb: '/backgrounds/misty-hills.svg' },
   { id: 'bamboo-courtyard', label: '静竹庭院', thumb: '/backgrounds/bamboo-courtyard.svg' },
   { id: 'starlit-horizon', label: '暮夜星野', thumb: '/backgrounds/starlit-horizon.svg' },
+  { id: 'sakura-dusk', label: '樱吹暮色', thumb: '/backgrounds/sakura-dusk.svg' },
+  { id: 'hearth-cabin', label: '冬夜暖炉', thumb: '/backgrounds/hearth-cabin.svg' },
 ];
 
 export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
   const settings = useAmbienceStore((s) => s.settings);
   const customMusicTracks = useAmbienceStore((s) => s.customMusicTracks);
+  const bondLevel = useBondStore((s) => s.progress.bondLevel);
   const updateSettings = useAmbienceStore((s) => s.updateSettings);
   const setPreset = useAmbienceStore((s) => s.setPreset);
   const togglePlaying = useAmbienceStore((s) => s.togglePlaying);
@@ -164,7 +169,7 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
       <div
         role="dialog"
         aria-label="Lo-Fi 混音与窗外风景"
-        className="cs-panel-enter fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop-blur-xl"
+        className="cs-panel-enter fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-13rem)] overflow-y-auto rounded-2xl border p-5 shadow-xl backdrop-blur-xl"
         style={{
           backgroundColor: `${palette.surface}f2`,
           borderColor: palette.border,
@@ -349,31 +354,42 @@ export function AmbiencePopover({ palette, onClose }: AmbiencePopoverProps) {
             </button>
           </div>
 
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             {BUILTIN_BACKGROUNDS.map((bg) => {
+              const reqLevel = SCENE_UNLOCK_LEVELS[bg.id] ?? 1;
+              const locked = bondLevel < reqLevel;
               const selected = !settings.customImageAssetId && activeBuiltin === bg.id;
               return (
                 <button
                   key={bg.id}
                   type="button"
-                  onClick={() =>
-                    updateSettings({ builtinImageId: bg.id, customImageAssetId: null })
-                  }
-                  className="group flex flex-col items-center gap-1 text-[10px]"
-                  title={bg.label}
+                  disabled={locked}
+                  onClick={() => {
+                    if (locked) return;
+                    updateSettings({ builtinImageId: bg.id, customImageAssetId: null });
+                  }}
+                  className="group flex flex-col items-center gap-1 text-[10px] disabled:cursor-not-allowed"
+                  title={locked ? `${bg.label} · 羁绊 Lv.${reqLevel} 解锁` : bg.label}
                 >
                   <div
-                    className="w-full h-9 rounded-lg border overflow-hidden flex items-center justify-center transition-all"
+                    className="relative w-full h-9 rounded-lg border overflow-hidden flex items-center justify-center transition-all"
                     style={{
                       borderColor: selected ? palette.accent : palette.border,
                       backgroundColor: palette.bg,
                       boxShadow: selected ? `0 0 0 1px ${palette.accent}` : undefined,
+                      opacity: locked ? 0.55 : 1,
                     }}
                   >
                     {bg.thumb ? (
                       <img src={bg.thumb} alt={bg.label} className="w-full h-full object-cover" />
                     ) : (
                       <span className="opacity-45">纯</span>
+                    )}
+                    {locked && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[9px] font-mono text-white gap-0.5">
+                        <Lock className="w-2.5 h-2.5" />
+                        Lv.{reqLevel}
+                      </span>
                     )}
                   </div>
                   <span
@@ -614,6 +630,7 @@ function LofiPlaylistSection({
   onCycleRepeat,
   onDelete,
 }: LofiPlaylistSectionProps) {
+  const bondLevel = useBondStore((s) => s.progress.bondLevel);
   const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
     audioEngine.getMusicProgress(),
   );
@@ -746,6 +763,7 @@ function LofiPlaylistSection({
 
       <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
         {playlist.map((track) => {
+          const locked = Boolean(track.unlockLevel && bondLevel < track.unlockLevel);
           const active = track.id === activeTrack?.id;
           const customMeta =
             track.kind === 'custom'
@@ -758,12 +776,17 @@ function LofiPlaylistSection({
               style={{
                 borderColor: active ? palette.accent : palette.border,
                 backgroundColor: active ? palette.bg : 'transparent',
+                opacity: locked ? 0.58 : 1,
               }}
             >
               <button
                 type="button"
-                onClick={() => onSelect(track.id)}
-                className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                disabled={locked}
+                onClick={() => {
+                  if (!locked) onSelect(track.id);
+                }}
+                className="flex-1 min-w-0 flex items-center gap-2 text-left disabled:cursor-not-allowed"
+                title={locked ? `羁绊 Lv.${track.unlockLevel} 解锁` : track.title}
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -773,13 +796,22 @@ function LofiPlaylistSection({
                 />
                 <span className="truncate flex-1">{track.title}</span>
                 <span
-                  className="text-[10px] shrink-0 px-1.5 py-0.5 rounded"
+                  className="inline-flex items-center gap-0.5 text-[10px] shrink-0 px-1.5 py-0.5 rounded"
                   style={{
                     backgroundColor: `${palette.border}66`,
                     color: palette.muted,
                   }}
                 >
-                  {track.kind === 'builtin' ? '内置' : '本地'}
+                  {locked ? (
+                    <>
+                      <Lock className="w-2.5 h-2.5" />
+                      Lv.{track.unlockLevel}
+                    </>
+                  ) : track.kind === 'builtin' ? (
+                    '内置'
+                  ) : (
+                    '本地'
+                  )}
                 </span>
               </button>
               {customMeta && (

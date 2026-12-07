@@ -53,6 +53,8 @@ const SCENE_LABELS: Record<BuiltinBackgroundId, string> = {
   'window-rain': '窗畔细雨',
   'bamboo-courtyard': '静竹庭院',
   'starlit-horizon': '暮夜星野',
+  'sakura-dusk': '樱吹暮色',
+  'hearth-cabin': '冬夜暖炉',
 };
 
 function toLocalDateStr(d: Date): string {

@@ -218,6 +218,133 @@ export function AmbientScenes({ sceneId, accentColor }: AmbientScenesProps) {
     );
   }
 
+  if (sceneId === 'sakura-dusk') {
+    return (
+      <svg
+        viewBox="0 0 1600 1000"
+        preserveAspectRatio="xMidYMid slice"
+        className="w-full h-full"
+      >
+        <defs>
+          <linearGradient id="isd-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#5b4460" stopOpacity="0.82" />
+            <stop offset="52%" stopColor="#b97f85" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#eecab0" stopOpacity="0.28" />
+          </linearGradient>
+          <radialGradient id="isd-sun" cx="70%" cy="42%" r="36%">
+            <stop offset="0%" stopColor="#ffe5be" stopOpacity="0.64" />
+            <stop offset="55%" stopColor={accentColor} stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#ffe5be" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        <rect width="1600" height="1000" fill="url(#isd-sky)" />
+
+        <g style={parallaxStyle(8)}>
+          <rect width="1600" height="1000" fill="url(#isd-sun)" />
+          <circle cx="1120" cy="420" r="88" fill="#ffe8c8" fillOpacity="0.48" />
+        </g>
+
+        <g style={parallaxStyle(16)}>
+          <path
+            d="M-60,695 C320,625 740,725 1660,645 L1660,1060 L-60,1060 Z"
+            fill="#483546"
+            fillOpacity="0.44"
+          />
+          <path
+            d="M-60,810 C420,760 940,840 1660,785 L1660,1060 L-60,1060 Z"
+            fill="#322331"
+            fillOpacity="0.52"
+          />
+        </g>
+
+        <g style={parallaxStyle(28)}>
+          <g className="cs-sway-slow">
+            <path
+              d="M-30,175 Q250,205 510,120"
+              stroke="#3b2835"
+              strokeWidth="16"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.72"
+            />
+            <path
+              d="M210,175 Q310,235 425,220"
+              stroke="#3b2835"
+              strokeWidth="9"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.66"
+            />
+            <g fill="#f6c4cf" fillOpacity="0.7">
+              <circle cx="135" cy="180" r="46" />
+              <circle cx="220" cy="145" r="56" />
+              <circle cx="315" cy="175" r="44" />
+              <circle cx="405" cy="135" r="40" />
+              <circle cx="485" cy="118" r="34" />
+              <circle cx="385" cy="222" r="32" />
+            </g>
+          </g>
+        </g>
+      </svg>
+    );
+  }
+
+  if (sceneId === 'hearth-cabin') {
+    return (
+      <svg
+        viewBox="0 0 1600 1000"
+        preserveAspectRatio="xMidYMid slice"
+        className="w-full h-full"
+      >
+        <defs>
+          <linearGradient id="ihc-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#182233" stopOpacity="0.92" />
+            <stop offset="65%" stopColor="#2c3a52" stopOpacity="0.64" />
+            <stop offset="100%" stopColor="#424e63" stopOpacity="0.32" />
+          </linearGradient>
+          <radialGradient id="ihc-hearth" cx="50%" cy="92%" r="48%">
+            <stop offset="0%" stopColor="#f49e4b" stopOpacity="0.56" />
+            <stop offset="50%" stopColor="#c76832" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#c76832" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        <rect width="1600" height="1000" fill="url(#ihc-sky)" />
+
+        <g style={parallaxStyle(10)}>
+          <circle cx="1220" cy="210" r="44" fill="#e6eef8" fillOpacity="0.34" />
+          <path
+            d="M-60,720 C360,655 780,735 1660,675 L1660,1060 L-60,1060 Z"
+            fill="#d0dae6"
+            fillOpacity="0.28"
+          />
+        </g>
+
+        <g style={parallaxStyle(18)} fill="#1d2838" fillOpacity="0.56">
+          <polygon points="340,710 385,540 430,710" />
+          <polygon points="410,720 465,510 520,720" />
+          <polygon points="1080,715 1135,515 1190,715" />
+          <polygon points="1165,710 1215,555 1265,710" />
+        </g>
+
+        <g
+          style={parallaxStyle(28)}
+          stroke="#3b291d"
+          strokeOpacity="0.48"
+          strokeWidth="28"
+          fill="none"
+        >
+          <rect x="240" y="70" width="1120" height="750" rx="18" />
+          <line x1="800" y1="70" x2="800" y2="820" />
+          <line x1="240" y1="440" x2="1360" y2="440" />
+        </g>
+
+        <rect width="1600" height="1000" fill="url(#ihc-hearth)" />
+      </svg>
+    );
+  }
+
   const stars = [
     { cx: 520, cy: 140, r: 2.5, delay: '0s' },
     { cx: 680, cy: 220, r: 2, delay: '1.1s' },

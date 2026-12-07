@@ -12,6 +12,7 @@ import type {
   AmbienceSettings,
   MusicRepeatMode,
 } from '../types';
+import { useBondStore } from './useBondStore';
 
 const DEFAULT_BUILTIN_TRACK_ID = BUILTIN_LOFI_TRACKS[0]?.trackId ?? 'builtin:warm-rhodes';
 const REPEAT_ORDER: MusicRepeatMode[] = ['list', 'single', 'shuffle'];
@@ -106,7 +107,10 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
 
       nextMusicTrack: (fromAutoEnd = false) => {
         const { settings, customMusicTracks } = get();
-        const playlist = buildMusicPlaylist(customMusicTracks);
+        const bondLevel = useBondStore.getState().progress.bondLevel;
+        const playlist = buildMusicPlaylist(customMusicTracks).filter(
+          (t) => !t.unlockLevel || bondLevel >= t.unlockLevel,
+        );
         if (playlist.length === 0) return;
 
         const currentIdx = Math.max(
@@ -139,7 +143,10 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
 
       prevMusicTrack: () => {
         const { settings, customMusicTracks } = get();
-        const playlist = buildMusicPlaylist(customMusicTracks);
+        const bondLevel = useBondStore.getState().progress.bondLevel;
+        const playlist = buildMusicPlaylist(customMusicTracks).filter(
+          (t) => !t.unlockLevel || bondLevel >= t.unlockLevel,
+        );
         if (playlist.length === 0) return;
 
         const currentIdx = Math.max(

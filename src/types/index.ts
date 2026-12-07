@@ -14,14 +14,17 @@ export type BuiltinLofiTrackId =
   | 'warm-rhodes'
   | 'rainy-jazz'
   | 'midnight-tape'
-  | 'morning-matcha';
+  | 'morning-matcha'
+  | 'starlit-ballad';
 export type MusicRepeatMode = 'list' | 'single' | 'shuffle';
 export type BuiltinBackgroundId =
   | 'none'
   | 'misty-hills'
   | 'window-rain'
   | 'bamboo-courtyard'
-  | 'starlit-horizon';
+  | 'starlit-horizon'
+  | 'sakura-dusk'
+  | 'hearth-cabin';
 export type AmbienceAssetKind = 'image' | 'audio';
 
 export interface FocusSession {
@@ -128,7 +131,7 @@ export interface MemoNote {
 }
 
 /**
- * Reserved schema for Companion Bond & Lo-Fi Story Progression
+ * Companion Bond & Lo-Fi Story Progression
  */
 export interface CompanionProgress {
   id: 'default';
@@ -137,5 +140,9 @@ export interface CompanionProgress {
   completedPomodoros: number;
   unlockedScenes: string[];
   unlockedChapters: string[];
+  unlockedTracks?: string[];
+  readChapters?: string[];
+  /** Synced total focus minutes already converted to EXP (for idempotent backfill) */
+  syncedFocusMinutes?: number;
   updatedAt: number;
 }

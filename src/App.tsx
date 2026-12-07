@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
 import { AmbiencePopover } from './components/AmbiencePopover';
+import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
@@ -9,6 +10,7 @@ import { MiniMusicPlayer } from './components/MiniMusicPlayer';
 import { ProductivityDrawer, type ProductivityTab } from './components/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
+import { StoryModal } from './components/StoryModal';
 import { TimerPopover } from './components/TimerPopover';
 import {
   buildFocusStartDialogue,
@@ -28,6 +30,7 @@ import { sessionTracker } from './engines/sessionTracker';
 import { useIdleState } from './hooks/useIdleState';
 import {
   useAmbienceStore,
+  useBondStore,
   useProductivityStore,
   useSpaceStore,
   useTimerStore,
@@ -71,10 +74,19 @@ export default function App() {
     (s) => s.todos.filter((t) => !t.completed).length,
   );
 
+  const bondProgress = useBondStore((s) => s.progress);
+  const loadBond = useBondStore((s) => s.load);
+  const grantBondExp = useBondStore((s) => s.grantExp);
+  const syncFocusMinutes = useBondStore((s) => s.syncFocusMinutes);
+  const levelUpQueue = useBondStore((s) => s.levelUpQueue);
+  const dismissLevelUp = useBondStore((s) => s.dismissLevelUp);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [insightsOpen, setInsightsOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [storyChapterId, setStoryChapterId] = useState<string | null>(null);
   const [timerOpen, setTimerOpen] = useState(false);
   const [ambienceOpen, setAmbienceOpen] = useState(false);
   const [productivityOpen, setProductivityOpen] = useState(false);
@@ -86,14 +98,20 @@ export default function App() {
   const [companionWhisper, setCompanionWhisper] = useState<CompanionDialogue | null>(null);
   const lastEvaluatedFlushRef = useRef<number | null>(null);
 
+  const unreadStoryCount = useMemo(() => {
+    const read = new Set(bondProgress.readChapters ?? []);
+    return bondProgress.unlockedChapters.filter((id) => !read.has(id)).length;
+  }, [bondProgress.unlockedChapters, bondProgress.readChapters]);
+
   const palette = SPACE_THEMES[spaceSettings.theme];
   const isIdle = useIdleState(
     spaceSettings.idleFadeSeconds,
-    insightsOpen || timerOpen || ambienceOpen,
+    insightsOpen || storyOpen || timerOpen || ambienceOpen,
   );
 
   const closeAllPanels = useCallback(() => {
     setInsightsOpen(false);
+    setStoryOpen(false);
     setTimerOpen(false);
     setAmbienceOpen(false);
   }, []);
@@ -117,7 +135,7 @@ export default function App() {
         activeEl.blur();
         return;
       }
-      if (insightsOpen || timerOpen || ambienceOpen) {
+      if (insightsOpen || storyOpen || timerOpen || ambienceOpen) {
         closeAllPanels();
       } else {
         setProductivityOpen(false);
@@ -125,7 +143,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeAllPanels, insightsOpen, timerOpen, ambienceOpen]);
+  }, [closeAllPanels, insightsOpen, storyOpen, timerOpen, ambienceOpen]);
 
   // Initialize IndexedDB & start companion session
   useEffect(() => {
@@ -134,7 +152,13 @@ export default function App() {
       try {
         await db.open();
         if (!active) return;
-        await Promise.all([loadProductivity(), refreshMusicTracks()]);
+        const existingSessions = await listAllSessions();
+        if (!active) return;
+        await Promise.all([
+          loadProductivity(),
+          refreshMusicTracks(),
+          loadBond(existingSessions),
+        ]);
         if (!active) return;
         sessionTracker.startSession(timerMode, ambienceSettings.builtinImageId);
       } catch (err) {
@@ -298,14 +322,23 @@ export default function App() {
         state.settings.mode === 'pomodoro'
       ) {
         void productivity.creditPomodoro();
+        const expGain = Math.max(15, Math.round(state.settings.pomodoroMinutes * 1.5));
+        void grantBondExp(expGain, { isPomodoro: true });
+      }
+      if (
+        state.settings.mode === 'stopwatch' &&
+        !prev.goalTriggered &&
+        state.goalTriggered
+      ) {
+        void grantBondExp(25, { isPomodoro: true });
       }
       if (prev.status === 'running' && state.status !== 'running') {
         void productivity.flushFocus();
       }
     });
-  }, []);
+  }, [grantBondExp]);
 
-  // Companion cheer when completing a To-Do item
+  // Companion cheer & small EXP reward when completing a To-Do item
   useEffect(() => {
     return useProductivityStore.subscribe((state, prev) => {
       if (!prev.loaded || !state.loaded) return;
@@ -316,9 +349,10 @@ export default function App() {
       });
       if (newlyDone) {
         setCompanionWhisper(buildTodoDoneDialogue(newlyDone.title));
+        void grantBondExp(8);
       }
     });
-  }, []);
+  }, [grantBondExp]);
 
   // Persist pending To-Do focus time & memo drafts when leaving / hiding the page
   useEffect(() => {
@@ -359,10 +393,11 @@ export default function App() {
 
     setAnalytics(nextAnalytics);
     setAchievements(evaluated);
+    void syncFocusMinutes(nextAnalytics.totalDurationSec);
     if (newlyUnlocked.length > 0) {
       setToastQueue((prev) => [...prev, ...newlyUnlocked]);
     }
-  }, []);
+  }, [syncFocusMinutes]);
 
   useEffect(() => {
     return sessionTracker.subscribe((snap) => {
@@ -477,6 +512,7 @@ export default function App() {
         onToggleLamp={(nextLit) =>
           updateSpaceSettings({ deskLampMode: nextLit ? 'on' : 'off' })
         }
+        onBreakReply={() => void grantBondExp(5)}
       />
 
       <SpaceHudBar
@@ -514,6 +550,13 @@ export default function App() {
         onToggleCompanion={() =>
           updateSpaceSettings({ companionVisible: !spaceSettings.companionVisible })
         }
+        bondLevel={bondProgress.bondLevel}
+        unreadStoryCount={unreadStoryCount}
+        onOpenStory={() => {
+          closeAllPanels();
+          setStoryChapterId(null);
+          setStoryOpen(true);
+        }}
       />
 
       <CornerClock
@@ -578,6 +621,28 @@ export default function App() {
           onClose={() => setInsightsOpen(false)}
         />
       )}
+
+      {storyOpen && (
+        <StoryModal
+          palette={palette}
+          initialChapterId={storyChapterId}
+          onClose={() => {
+            setStoryOpen(false);
+            setStoryChapterId(null);
+          }}
+        />
+      )}
+
+      <BondLevelToast
+        notice={levelUpQueue[0] ?? null}
+        palette={palette}
+        onReadChapter={(chapterId) => {
+          closeAllPanels();
+          setStoryChapterId(chapterId ?? null);
+          setStoryOpen(true);
+        }}
+        onDismiss={dismissLevelUp}
+      />
 
       <AchievementToast
         achievement={toastQueue[0] ?? null}
