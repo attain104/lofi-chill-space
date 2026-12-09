@@ -113,9 +113,11 @@ export interface RigManifest {
     base: string;
     sclera: string;
     irises: string;
+    eyeRim: string;
     eyeHalf: string;
     eyeClosed: string;
     eyeHappy: string;
+    mouthMid: string;
     mouthHappy: string;
     mouthTalk: string;
     mouthSurprised: string;

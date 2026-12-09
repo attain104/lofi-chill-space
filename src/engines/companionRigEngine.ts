@@ -26,10 +26,10 @@ export const XIAOYU_RIG_MANIFEST: RigManifest = {
     mugBreakRim: { x: 672, y: 576 },
   },
   eyeSocketRadii: {
-    rx: 19,
-    ry: 13,
-    maxGazeX: 5.5,
-    maxGazeY: 3.6,
+    rx: 20,
+    ry: 15,
+    maxGazeX: 5.2,
+    maxGazeY: 2.6,
   },
   staticLayers: {
     roomDesk: '/art/rig/room-desk.webp',
@@ -47,9 +47,11 @@ export const XIAOYU_RIG_MANIFEST: RigManifest = {
     base: '/art/rig/head-base.webp',
     sclera: '/art/rig/head-sclera.webp',
     irises: '/art/rig/eyes-irises.webp',
+    eyeRim: '/art/rig/head-eye-rim.webp',
     eyeHalf: '/art/rig/patch-eye-half.webp',
     eyeClosed: '/art/rig/patch-eye-closed.webp',
     eyeHappy: '/art/rig/patch-eye-happy.webp',
+    mouthMid: '/art/rig/patch-mouth-mid.webp',
     mouthHappy: '/art/rig/patch-mouth-happy.webp',
     mouthTalk: '/art/rig/patch-mouth-talk.webp',
     mouthSurprised: '/art/rig/patch-mouth-surprised.webp',
@@ -157,9 +159,11 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
     manifest.head.base,
     manifest.head.sclera,
     manifest.head.irises,
+    manifest.head.eyeRim,
     manifest.head.eyeHalf,
     manifest.head.eyeClosed,
     manifest.head.eyeHappy,
+    manifest.head.mouthMid,
     manifest.head.mouthHappy,
     manifest.head.mouthTalk,
     manifest.head.mouthSurprised,
@@ -263,6 +267,12 @@ export class CompanionRigEngine {
   private steamSpawnAcc = 0;
   private dustMotes: DustMote[];
 
+  // Natural multi-vowel speech lip-sync state machine (zero alpha ghosting!)
+  private talkVowel: 'closed' | 'mid' | 'e' | 'a' | 'o' = 'closed';
+  private talkStepTimer = 0;
+  private talkBurstRemaining = 0;
+  private wasTalking = false;
+
   // One-shot reaction impulses (nod, hop, head-tilt)
   private motionType: 'none' | 'nod' | 'tilt' | 'hop' | 'breeze' = 'none';
   private motionAge = 0;
@@ -323,6 +333,62 @@ export class CompanionRigEngine {
       this.pendingDoubleBlink = Math.random() < 0.22;
     }
     return 1;
+  }
+
+  /**
+   * Natural anime speech cadence: organic 2-5 syllable word bursts cycling across
+   * opaque vowel shapes ('mid' / 'e' / 'a' / 'o') separated by short breath pauses.
+   * Never uses translucent cross-fading over the closed line (prevents double-lip ghosting).
+   */
+  private stepLipSync(dt: number, active: boolean): number {
+    if (!active) {
+      this.wasTalking = false;
+      this.talkVowel = 'closed';
+      this.talkStepTimer = 0;
+      this.talkBurstRemaining = 0;
+      return 0;
+    }
+
+    if (!this.wasTalking) {
+      this.wasTalking = true;
+      this.talkBurstRemaining = 3 + Math.floor(Math.random() * 3);
+      this.talkVowel = 'mid';
+      this.talkStepTimer = 0.095;
+    }
+
+    this.talkStepTimer -= dt;
+    if (this.talkStepTimer <= 0) {
+      if (this.talkBurstRemaining <= 0) {
+        // Brief natural breath pause between phrases
+        this.talkVowel = 'closed';
+        this.talkBurstRemaining = 2 + Math.floor(Math.random() * 4);
+        this.talkStepTimer = 0.14 + Math.random() * 0.11;
+      } else {
+        this.talkBurstRemaining -= 1;
+        // Alternate open vowel with softer closing/mid transition for crisp anime rhythm
+        if (this.talkVowel === 'a' || this.talkVowel === 'e' || this.talkVowel === 'o') {
+          this.talkVowel = Math.random() < 0.58 ? 'mid' : 'closed';
+          this.talkStepTimer = 0.085 + Math.random() * 0.045;
+        } else {
+          const r = Math.random();
+          this.talkVowel = r < 0.44 ? 'a' : r < 0.78 ? 'e' : 'o';
+          this.talkStepTimer = 0.11 + Math.random() * 0.06;
+        }
+      }
+    }
+
+    switch (this.talkVowel) {
+      case 'a':
+        return 0.92;
+      case 'e':
+        return 0.62;
+      case 'o':
+        return 0.45;
+      case 'mid':
+        return 0.28;
+      default:
+        return 0;
+    }
   }
 
   stepAndRender(
@@ -432,15 +498,8 @@ export class CompanionRigEngine {
               : 0.14;
       target.blush = clamp(target.blush + state.reactionBoost * 0.5, 0, 1);
 
-      // Soft mouth animation when dialogue bubble is speaking
-      if (state.speaking) {
-        const syllable =
-          Math.max(0, Math.sin(this.time * 13.5)) * 0.65 +
-          Math.max(0, Math.sin(this.time * 8.2 + 1.1)) * 0.35;
-        target.mouthOpen = clamp(syllable, 0, 1);
-      } else {
-        target.mouthOpen = 0;
-      }
+      // Natural multi-vowel lip-sync when dialogue bubble is speaking
+      target.mouthOpen = this.stepLipSync(dt, state.speaking);
     } else if (dbg) {
       // Optional mouse tracking & auto-talk while in Debug Viewer
       if (dbg.mouseTracking && state.pointerActive) {
@@ -451,10 +510,9 @@ export class CompanionRigEngine {
         target.gazeY = clamp(target.gazeY + state.pointerY * 0.65, -1, 1);
       }
       if (dbg.autoTalk) {
-        const syllable =
-          Math.max(0, Math.sin(this.time * 13.0)) * 0.68 +
-          Math.max(0, Math.sin(this.time * 7.8 + 0.9)) * 0.32;
-        target.mouthOpen = clamp(syllable, 0, 1);
+        target.mouthOpen = this.stepLipSync(dt, true);
+      } else {
+        this.stepLipSync(dt, false);
       }
     }
 
@@ -668,27 +726,31 @@ export class CompanionRigEngine {
       drawImg(hasGazeSplit && vis.eyesPupils ? this.manifest.head.sclera : this.manifest.head.base);
     }
 
-    // Feature-depth 2.5D parallax group (eyes, pupils, blush, mouth shift further than skull contour!)
-    const featParallaxX = this.cur.headX * 5.8;
-    const featParallaxY = this.cur.headY * 4.4;
-
+    // 0px-locked facial feature group (MUST stay at exact 0px offset relative to head-sclera so
+    // eye sockets, eye-rim masks, blink patches, and mouth patches NEVER drift or double-up when turning!)
+    // True 2.5D depth parallax is carried by backHair (-8px), head skew, glasses (+2.5px), sideLocks (+7.8px), and bangs (+9px).
     ctx.save();
-    ctx.translate(featParallaxX, featParallaxY);
 
-    // Real 60fps clipped pupil gaze tracking
+    // Real 60fps Live2D 3-layer eye stack: clean sclera -> shifted full iris -> exact hand-drawn eye-rim mask
     if (vis.eyesPupils && hasGazeSplit) {
       const { rx, ry, maxGazeX, maxGazeY } = this.manifest.eyeSocketRadii;
       const gx = this.cur.gazeX * maxGazeX;
       const gy = this.cur.gazeY * maxGazeY;
+      const hasEyeRim = assets.images.has(this.manifest.head.eyeRim);
 
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(pivots.leftEye.x, pivots.leftEye.y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.ellipse(pivots.rightEye.x, pivots.rightEye.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(pivots.leftEye.x, pivots.leftEye.y + 4, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(pivots.rightEye.x, pivots.rightEye.y + 4, rx, ry, 0, 0, Math.PI * 2);
       ctx.clip();
       ctx.translate(gx, gy);
       drawImg(this.manifest.head.irises);
       ctx.restore();
+
+      // Overlay exact almond eyelashes & lower-eyelid rim ON TOP of moved irises (zero spillover!)
+      if (hasEyeRim) {
+        drawImg(this.manifest.head.eyeRim);
+      }
     }
 
     // Procedural soft rosy cheek blush (scales smoothly with blush param)
@@ -721,11 +783,30 @@ export class CompanionRigEngine {
         }
       }
 
-      // Mouth overlay priority: Surprised -> Talking -> Happy smile -> Base gentle smile
-      if (state.expression === 'surprised' && assets.images.has(this.manifest.head.mouthSurprised)) {
+      // Crisp 100%-opaque mouth overlay (ZERO translucent double-lip ghosting!)
+      const activelyTalking = (!manualMode && state.speaking) || Boolean(manualMode && dbg?.autoTalk);
+      if (activelyTalking) {
+        if (this.talkVowel === 'a' && assets.images.has(this.manifest.head.mouthTalk)) {
+          drawImg(this.manifest.head.mouthTalk, 1);
+        } else if (this.talkVowel === 'e' && assets.images.has(this.manifest.head.mouthHappy)) {
+          drawImg(this.manifest.head.mouthHappy, 1);
+        } else if (this.talkVowel === 'o' && assets.images.has(this.manifest.head.mouthSurprised)) {
+          drawImg(this.manifest.head.mouthSurprised, 1);
+        } else if (this.talkVowel === 'mid' && assets.images.has(this.manifest.head.mouthMid)) {
+          drawImg(this.manifest.head.mouthMid, 1);
+        }
+        // 'closed' shows the clean gentle smile on head-base directly
+      } else if (state.expression === 'surprised' && assets.images.has(this.manifest.head.mouthSurprised)) {
         drawImg(this.manifest.head.mouthSurprised, 1);
-      } else if (this.cur.mouthOpen > 0.2 && assets.images.has(this.manifest.head.mouthTalk)) {
-        drawImg(this.manifest.head.mouthTalk, clamp((this.cur.mouthOpen - 0.15) / 0.55, 0, 1));
+      } else if (this.cur.mouthOpen > 0.14) {
+        // Manual debug slider steps cleanly across 4 crisp opaque shapes
+        if (this.cur.mouthOpen >= 0.72 && assets.images.has(this.manifest.head.mouthTalk)) {
+          drawImg(this.manifest.head.mouthTalk, 1);
+        } else if (this.cur.mouthOpen >= 0.42 && assets.images.has(this.manifest.head.mouthHappy)) {
+          drawImg(this.manifest.head.mouthHappy, 1);
+        } else if (assets.images.has(this.manifest.head.mouthMid)) {
+          drawImg(this.manifest.head.mouthMid, 1);
+        }
       } else if (state.expression === 'happy' && assets.images.has(this.manifest.head.mouthHappy)) {
         drawImg(this.manifest.head.mouthHappy, 1);
       }
