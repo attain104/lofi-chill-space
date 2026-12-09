@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
+  Loader2,
   Lock,
   Sparkles,
   Volume2,
@@ -21,8 +22,8 @@ import {
   type StoryLine,
 } from '../config/companionStory';
 import type { ThemePalette } from '../config/themes';
-import { audioEngine } from '../engines/audioEngine';
-import { useBondStore } from '../store';
+import { voiceEngine, type VoiceRuntimeState } from '../engines/voiceEngine';
+import { useBondStore, useSpaceStore } from '../store';
 
 interface StoryModalProps {
   palette: ThemePalette;
@@ -304,10 +305,16 @@ function StoryChapterReader({
   onComplete,
   onBackToList,
 }: StoryChapterReaderProps) {
+  const voiceSettings = useSpaceStore((s) => s.settings.voice);
   const [lineIndex, setLineIndex] = useState(0);
   const [injectedLines, setInjectedLines] = useState<StoryLine[]>([]);
   const [revealedChars, setRevealedChars] = useState(0);
-  const [narrationEnabled, setNarrationEnabled] = useState(false);
+  const [narrationEnabled, setNarrationEnabled] = useState(
+    () => voiceSettings.enabled && voiceSettings.provider !== 'off',
+  );
+  const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
+
+  useEffect(() => voiceEngine.subscribe(setVoiceRuntime), []);
 
   const timeline = useMemo(() => {
     if (injectedLines.length === 0) return chapter.lines;
@@ -342,41 +349,37 @@ function StoryChapterReader({
     return () => window.clearTimeout(id);
   }, [revealedChars, currentLine.text]);
 
-  // Optional Web Speech narration with Audio Ducking
+  // AI Voice narration with local cache + smooth Audio Ducking
   useEffect(() => {
-    const synth =
-      typeof window !== 'undefined' && 'speechSynthesis' in window
-        ? window.speechSynthesis
-        : null;
-
-    if (!narrationEnabled || !synth) {
-      audioEngine.setDucking(false);
+    if (!narrationEnabled) {
+      voiceEngine.stop();
       return;
     }
 
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(currentLine.text);
-    utter.lang = 'zh-CN';
-    utter.rate = 0.96;
-    utter.onstart = () => audioEngine.setDucking(true);
-    utter.onend = () => audioEngine.setDucking(false);
-    utter.onerror = () => audioEngine.setDucking(false);
-    audioEngine.setDucking(true);
-    synth.speak(utter);
+    const effectiveVoice = {
+      ...voiceSettings,
+      enabled: true,
+      provider: voiceSettings.provider === 'off' ? ('edge' as const) : voiceSettings.provider,
+      rate:
+        currentLine.speaker === '旁白'
+          ? Math.max(0.75, Number((voiceSettings.rate - 0.03).toFixed(2)))
+          : voiceSettings.rate,
+    };
+
+    void voiceEngine.speak(currentLine.text, effectiveVoice, {
+      force: true,
+      allowBrowserFallback: true,
+    });
 
     return () => {
-      synth.cancel();
-      audioEngine.setDucking(false);
+      voiceEngine.stop();
     };
-  }, [narrationEnabled, currentLine.text]);
+  }, [narrationEnabled, currentLine.text, currentLine.speaker, voiceSettings]);
 
-  // Ensure Audio Ducking resets on unmount
+  // Ensure AI speech & Audio Ducking always reset cleanly on unmount
   useEffect(() => {
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      audioEngine.setDucking(false);
+      voiceEngine.stop();
     };
   }, []);
 
@@ -487,10 +490,20 @@ function StoryChapterReader({
               borderColor: narrationEnabled ? palette.accent : palette.border,
               color: narrationEnabled ? palette.accent : palette.ink,
             }}
-            title="开启后将压低背景 Lo-Fi 音量并尝试系统语音朗读"
+            title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
           >
-            {narrationEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            {narrationEnabled ? '朗读闪避中' : '轻声朗读'}
+            {narrationEnabled && voiceRuntime.loading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : narrationEnabled ? (
+              <Volume2 className="w-3.5 h-3.5" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5" />
+            )}
+            {narrationEnabled
+              ? voiceRuntime.loading
+                ? '合成语音中...'
+                : 'AI 朗读中'
+              : 'AI 轻声朗读'}
           </button>
         </div>
 

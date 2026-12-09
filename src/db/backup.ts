@@ -66,7 +66,15 @@ export async function exportLocalBackup(preferences?: {
     },
     preferences: preferences
       ? {
-          spaceSettings: preferences.spaceSettings,
+          spaceSettings: preferences.spaceSettings
+            ? {
+                ...preferences.spaceSettings,
+                // Never export private TTS API keys into plain-text backup JSON
+                voice: preferences.spaceSettings.voice
+                  ? { ...preferences.spaceSettings.voice, customApiKey: '' }
+                  : undefined,
+              }
+            : undefined,
           timerSettings: preferences.timerSettings,
         }
       : undefined,

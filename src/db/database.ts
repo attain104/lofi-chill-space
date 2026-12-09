@@ -7,6 +7,7 @@ import type {
   FocusSession,
   MemoNote,
   TodoItem,
+  VoiceCacheEntry,
 } from '../types';
 
 export class ChillSpaceDatabase extends Dexie {
@@ -17,6 +18,7 @@ export class ChillSpaceDatabase extends Dexie {
   memos!: EntityTable<MemoNote, 'id'>;
   companion!: EntityTable<CompanionProgress, 'id'>;
   diaries!: EntityTable<DiaryEntry, 'date'>;
+  voiceCache!: EntityTable<VoiceCacheEntry, 'key'>;
 
   constructor() {
     super('ChillSpaceDB');
@@ -38,6 +40,17 @@ export class ChillSpaceDatabase extends Dexie {
       memos: 'id, pinned, updatedAt',
       companion: 'id',
       diaries: 'date, mood, updatedAt',
+    });
+
+    this.version(3).stores({
+      sessions: 'sessionId, date, startTime, endTime, trackingMode',
+      ambienceAssets: 'id, kind, track, createdAt',
+      achievements: 'id, unlockedAt',
+      todos: 'id, completed, createdAt',
+      memos: 'id, pinned, updatedAt',
+      companion: 'id',
+      diaries: 'date, mood, updatedAt',
+      voiceCache: 'key, createdAt',
     });
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { audioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
   XIAOYU_RIG_MANIFEST,
@@ -169,6 +170,7 @@ export function CompanionRigCanvas({
       }
 
       const s = stateRef.current;
+      const speechLevel = audioEngine.getSpeechLevel();
       engine.stepAndRender(
         ctx,
         assets,
@@ -180,6 +182,7 @@ export function CompanionRigCanvas({
           lampLit: s.lampLit,
           musicPlaying: s.musicPlaying,
           speaking: s.speaking,
+          speechLevel,
           pointerX: pointerRef.current.x,
           pointerY: pointerRef.current.y,
           pointerActive: pointerRef.current.active,

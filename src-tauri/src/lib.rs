@@ -1,3 +1,5 @@
+mod tts;
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
@@ -66,7 +68,12 @@ fn set_always_on_top(app: AppHandle, pinned: bool) -> Result<bool, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(PinState::default())
-        .invoke_handler(tauri::generate_handler![get_always_on_top, set_always_on_top])
+        .invoke_handler(tauri::generate_handler![
+            get_always_on_top,
+            set_always_on_top,
+            tts::synthesize_edge_tts,
+            tts::synthesize_http_tts
+        ])
         .setup(|app| {
             let show_item = MenuItemBuilder::with_id("show", "显示主窗口").build(app)?;
             let pin_item = CheckMenuItemBuilder::with_id("pin", "窗口置顶")

@@ -1,7 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
-import type { SpaceSettings } from '../types';
+import type { SpaceSettings, VoiceSettings } from '../types';
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  enabled: true,
+  provider: 'edge',
+  edgeVoice: 'zh-CN-XiaoyiNeural',
+  rate: 0.98,
+  autoSpeakBubbles: true,
+  customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
+  customApiKey: '',
+  customModel: 'FunAudioLLM/CosyVoice2-0.5B',
+  customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+  customBodyTemplate: '',
+};
 
 export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   theme: 'dusk',
@@ -13,11 +26,13 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   idleFadeSeconds: 6,
   companionVisible: true,
   deskLampMode: 'auto',
+  voice: DEFAULT_VOICE_SETTINGS,
 };
 
 interface SpaceStoreState {
   settings: SpaceSettings;
   updateSettings: (partial: Partial<SpaceSettings>) => void;
+  updateVoiceSettings: (partial: Partial<VoiceSettings>) => void;
   resetSettings: () => void;
 }
 
@@ -27,7 +42,26 @@ export const useSpaceStore = create<SpaceStoreState>()(
       settings: DEFAULT_SPACE_SETTINGS,
       updateSettings: (partial) =>
         set((state) => ({
-          settings: { ...state.settings, ...partial },
+          settings: {
+            ...state.settings,
+            ...partial,
+            voice: partial.voice
+              ? {
+                  ...state.settings.voice,
+                  ...partial.voice,
+                  // Preserve existing local API key if an imported backup redacted it
+                  customApiKey:
+                    partial.voice.customApiKey || state.settings.voice.customApiKey,
+                }
+              : state.settings.voice,
+          },
+        })),
+      updateVoiceSettings: (partial) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            voice: { ...state.settings.voice, ...partial },
+          },
         })),
       resetSettings: () => set({ settings: DEFAULT_SPACE_SETTINGS }),
     }),
@@ -47,6 +81,10 @@ export const useSpaceStore = create<SpaceStoreState>()(
             ...DEFAULT_SPACE_SETTINGS,
             ...persistedSettings,
             weatherCity: mergedCity,
+            voice: {
+              ...DEFAULT_VOICE_SETTINGS,
+              ...(persistedSettings.voice ?? {}),
+            },
           },
         };
       },

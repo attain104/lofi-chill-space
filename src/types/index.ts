@@ -9,6 +9,32 @@ export type WeatherCondition = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 export type DeskLampMode = 'auto' | 'on' | 'off';
+export type VoiceProvider = 'edge' | 'openai' | 'custom-get' | 'custom-post' | 'browser' | 'off';
+
+export interface VoiceSettings {
+  enabled: boolean;
+  provider: VoiceProvider;
+  /** Microsoft Edge Neural voice short name (e.g. 'zh-CN-XiaoyiNeural') */
+  edgeVoice: string;
+  /** Speech speed multiplier (0.75 .. 1.35) */
+  rate: number;
+  /** Automatically speak companion chat / reminder bubbles */
+  autoSpeakBubbles: boolean;
+  /** OpenAI-compatible or local custom TTS endpoint URL */
+  customEndpoint: string;
+  customApiKey: string;
+  customModel: string;
+  customVoice: string;
+  /** Optional JSON body template with {{text}} for custom-post (e.g. GPT-SoVITS) */
+  customBodyTemplate: string;
+}
+
+export interface VoiceCacheEntry {
+  key: string;
+  mimeType: string;
+  blob: Blob;
+  createdAt: number;
+}
 
 export type AmbienceTrackType = 'ambient' | 'music' | 'speech';
 export type AmbiencePresetId = 'none' | 'rain' | 'forest' | 'fireplace' | 'night-wind';
@@ -55,6 +81,7 @@ export interface SpaceSettings {
   idleFadeSeconds: number;
   companionVisible: boolean;
   deskLampMode: DeskLampMode;
+  voice: VoiceSettings;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';

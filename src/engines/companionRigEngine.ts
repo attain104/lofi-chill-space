@@ -113,6 +113,8 @@ export interface CompanionRuntimeState {
   lampLit: boolean;
   musicPlaying: boolean;
   speaking: boolean;
+  /** Instantaneous Web Audio speech RMS amplitude (0..1) when AI voice plays, or null */
+  speechLevel?: number | null;
   /** Normalized pointer position (-1..+1 relative to viewport center) */
   pointerX: number;
   pointerY: number;
@@ -272,6 +274,9 @@ export class CompanionRigEngine {
   private talkStepTimer = 0;
   private talkBurstRemaining = 0;
   private wasTalking = false;
+  private smoothedSpeechLevel = 0;
+  private audioLipHoldTimer = 0;
+  private audioMidAlt = false;
 
   // One-shot reaction impulses (nod, hop, head-tilt)
   private motionType: 'none' | 'nod' | 'tilt' | 'hop' | 'breeze' = 'none';
@@ -333,6 +338,60 @@ export class CompanionRigEngine {
       this.pendingDoubleBlink = Math.random() < 0.22;
     }
     return 1;
+  }
+
+  /**
+   * Real-time waveform-driven lip-sync driven by Web Audio AnalyserNode RMS level (0..1).
+   * Uses fast attack + smooth release + ~65ms debounce so Xiaoyu's 100%-opaque mouth
+   * patches track actual AI voice syllables naturally without 60Hz jitter or double-lip ghosting.
+   */
+  private stepAudioDrivenLipSync(dt: number, rawLevel: number): number {
+    this.wasTalking = false;
+    const clamped = clamp(rawLevel, 0, 1);
+    const rate = clamped > this.smoothedSpeechLevel ? 24 : 13;
+    this.smoothedSpeechLevel = lerp(this.smoothedSpeechLevel, clamped, 1 - Math.exp(-rate * dt));
+
+    this.audioLipHoldTimer = Math.max(0, this.audioLipHoldTimer - dt);
+    const lvl = this.smoothedSpeechLevel;
+
+    let desired: 'closed' | 'mid' | 'e' | 'a' | 'o';
+    if (lvl < 0.045) {
+      desired = 'closed';
+    } else if (lvl < 0.16) {
+      desired = 'mid';
+    } else if (lvl < 0.34) {
+      desired = this.audioMidAlt ? 'o' : 'e';
+    } else {
+      desired = 'a';
+    }
+
+    if (desired !== this.talkVowel) {
+      // Allow crisp closure on silence quickly; debounce active vowel flips (~65ms)
+      const readyToSwitch =
+        this.audioLipHoldTimer <= 0 ||
+        (desired === 'closed' && this.audioLipHoldTimer < 0.025);
+      if (readyToSwitch) {
+        if ((desired === 'e' || desired === 'o') && this.talkVowel !== 'e' && this.talkVowel !== 'o') {
+          this.audioMidAlt = !this.audioMidAlt;
+          desired = this.audioMidAlt ? 'o' : 'e';
+        }
+        this.talkVowel = desired;
+        this.audioLipHoldTimer = desired === 'closed' ? 0.045 : 0.065;
+      }
+    }
+
+    switch (this.talkVowel) {
+      case 'a':
+        return 0.92;
+      case 'e':
+        return 0.62;
+      case 'o':
+        return 0.45;
+      case 'mid':
+        return 0.28;
+      default:
+        return 0;
+    }
   }
 
   /**
@@ -498,8 +557,13 @@ export class CompanionRigEngine {
               : 0.14;
       target.blush = clamp(target.blush + state.reactionBoost * 0.5, 0, 1);
 
-      // Natural multi-vowel lip-sync when dialogue bubble is speaking
-      target.mouthOpen = this.stepLipSync(dt, state.speaking);
+      // Real-time AI voice waveform lip-sync when audio plays; organic procedural cadence otherwise
+      if (typeof state.speechLevel === 'number') {
+        target.mouthOpen = this.stepAudioDrivenLipSync(dt, state.speechLevel);
+      } else {
+        this.smoothedSpeechLevel = 0;
+        target.mouthOpen = this.stepLipSync(dt, state.speaking);
+      }
     } else if (dbg) {
       // Optional mouse tracking & auto-talk while in Debug Viewer
       if (dbg.mouseTracking && state.pointerActive) {
@@ -784,7 +848,10 @@ export class CompanionRigEngine {
       }
 
       // Crisp 100%-opaque mouth overlay (ZERO translucent double-lip ghosting!)
-      const activelyTalking = (!manualMode && state.speaking) || Boolean(manualMode && dbg?.autoTalk);
+      const hasLiveSpeechAudio = typeof state.speechLevel === 'number';
+      const activelyTalking =
+        (!manualMode && (state.speaking || hasLiveSpeechAudio)) ||
+        Boolean(manualMode && dbg?.autoTalk);
       if (activelyTalking) {
         if (this.talkVowel === 'a' && assets.images.has(this.manifest.head.mouthTalk)) {
           drawImg(this.manifest.head.mouthTalk, 1);

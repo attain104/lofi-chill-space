@@ -34,6 +34,13 @@ export class AudioEngine {
   private ambientGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private speechGain: GainNode | null = null;
+  private speechAnalyser: AnalyserNode | null = null;
+  private speechTimeData: Uint8Array<ArrayBuffer> | null = null;
+  private speechActive = false;
+  private speechPlaySeq = 0;
+  private speechBufferSource: AudioBufferSourceNode | null = null;
+  private speechPlaybackEl: HTMLAudioElement | null = null;
+  private speechPlaybackUrl: string | null = null;
   private duckingGain: GainNode | null = null;
 
   private ambientPlaying = false;
@@ -87,6 +94,9 @@ export class AudioEngine {
     const ambientGain = ctx.createGain();
     const musicGain = ctx.createGain();
     const speechGain = ctx.createGain();
+    const speechAnalyser = ctx.createAnalyser();
+    speechAnalyser.fftSize = 256;
+    speechAnalyser.smoothingTimeConstant = 0.35;
 
     masterGain.gain.value = 1;
     duckingGain.gain.value = this.isDucked ? this.duckingRatio : 1;
@@ -97,7 +107,8 @@ export class AudioEngine {
     ambientGain.connect(duckingGain);
     musicGain.connect(duckingGain);
     duckingGain.connect(masterGain);
-    speechGain.connect(masterGain);
+    speechGain.connect(speechAnalyser);
+    speechAnalyser.connect(masterGain);
     masterGain.connect(ctx.destination);
 
     this.ctx = ctx;
@@ -106,6 +117,8 @@ export class AudioEngine {
     this.ambientGain = ambientGain;
     this.musicGain = musicGain;
     this.speechGain = speechGain;
+    this.speechAnalyser = speechAnalyser;
+    this.speechTimeData = new Uint8Array(new ArrayBuffer(speechAnalyser.fftSize));
 
     return ctx;
   }
@@ -353,6 +366,157 @@ export class AudioEngine {
   }
 
   /**
+   * Plays an AI-synthesized voice audio Blob through the dedicated speech track,
+   * automatically applying speechVolume, smooth Audio Ducking, and live AnalyserNode
+   * amplitude metering for real-time 2.5D lip-sync!
+   */
+  async playSpeechBlob(blob: Blob, onEnded?: () => void): Promise<void> {
+    this.stopSpeech();
+    const mySeq = ++this.speechPlaySeq;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.speechGain) {
+      // Headless / jsdom fallback via HTMLAudioElement
+      const url = URL.createObjectURL(blob);
+      const el = new Audio(url);
+      el.volume = this.speechVolume;
+      this.speechPlaybackEl = el;
+      this.speechPlaybackUrl = url;
+      this.speechActive = true;
+      this.setDucking(true);
+      el.onended = () => {
+        if (this.speechPlaybackEl === el && mySeq === this.speechPlaySeq) {
+          this.stopSpeech();
+          onEnded?.();
+        }
+      };
+      el.onerror = () => {
+        if (this.speechPlaybackEl === el && mySeq === this.speechPlaySeq) {
+          this.stopSpeech();
+          onEnded?.();
+        }
+      };
+      await el.play();
+      return;
+    }
+
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (mySeq !== this.speechPlaySeq) return;
+
+    try {
+      const arrayBuf = await blob.arrayBuffer();
+      if (mySeq !== this.speechPlaySeq) return;
+      const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
+      if (mySeq !== this.speechPlaySeq) return;
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(this.speechGain);
+      this.speechBufferSource = src;
+      this.speechActive = true;
+      this.setDucking(true);
+
+      src.onended = () => {
+        if (this.speechBufferSource === src && mySeq === this.speechPlaySeq) {
+          this.speechBufferSource = null;
+          this.speechActive = false;
+          this.setDucking(false);
+          onEnded?.();
+        }
+      };
+      src.start(0);
+    } catch {
+      if (mySeq !== this.speechPlaySeq) return;
+      // Fallback to HTMLAudioElement if decodeAudioData cannot parse a container format
+      const url = URL.createObjectURL(blob);
+      const el = new Audio(url);
+      el.volume = this.speechVolume;
+      this.speechPlaybackEl = el;
+      this.speechPlaybackUrl = url;
+      this.attachSpeechElement(el);
+      this.speechActive = true;
+      this.setDucking(true);
+      el.onended = () => {
+        if (this.speechPlaybackEl === el && mySeq === this.speechPlaySeq) {
+          this.stopSpeech();
+          onEnded?.();
+        }
+      };
+      el.onerror = () => {
+        if (this.speechPlaybackEl === el && mySeq === this.speechPlaySeq) {
+          this.stopSpeech();
+          onEnded?.();
+        }
+      };
+      await el.play();
+    }
+  }
+
+  /** Stops any currently playing AI speech track and restores ambient/music ducking. */
+  stopSpeech(): void {
+    this.speechPlaySeq += 1;
+    if (this.speechBufferSource) {
+      const src = this.speechBufferSource;
+      this.speechBufferSource = null;
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.speechPlaybackEl) {
+      const el = this.speechPlaybackEl;
+      this.speechPlaybackEl = null;
+      el.onended = null;
+      el.onerror = null;
+      el.pause();
+      el.src = '';
+    }
+    if (this.speechPlaybackUrl) {
+      URL.revokeObjectURL(this.speechPlaybackUrl);
+      this.speechPlaybackUrl = null;
+    }
+    if (this.speechSource) {
+      try {
+        this.speechSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.speechSource = null;
+    }
+    if (this.speechActive) {
+      this.speechActive = false;
+      this.setDucking(false);
+    }
+  }
+
+  /**
+   * Returns instantaneous normalized speech RMS amplitude (0..1) while AI voice audio
+   * is playing, or null when no Web Audio speech buffer is active.
+   */
+  getSpeechLevel(): number | null {
+    if (!this.speechActive || !this.speechAnalyser || !this.speechTimeData) {
+      return null;
+    }
+    this.speechAnalyser.getByteTimeDomainData(this.speechTimeData);
+    let sumSq = 0;
+    const n = this.speechTimeData.length;
+    for (let i = 0; i < n; i++) {
+      const centered = (this.speechTimeData[i]! - 128) / 128;
+      sumSq += centered * centered;
+    }
+    const rms = Math.sqrt(sumSq / n);
+    // Normalize typical speech RMS (~0.02..0.22) cleanly onto 0..1
+    return clamp01(rms * 4.2);
+  }
+
+  /**
    * Smoothly lowers ambient + Lo-Fi music while companion voice is speaking.
    */
   setDucking(active: boolean, ratio?: number): void {
@@ -392,6 +556,7 @@ export class AudioEngine {
     this.stopProcedural();
     this.releaseCustomAmbient();
     this.stopMusicSources(true);
+    this.stopSpeech();
     if (this.speechSource) {
       this.speechSource.disconnect();
       this.speechSource = null;

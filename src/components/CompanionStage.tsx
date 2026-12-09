@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Coffee, Feather, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Coffee,
+  Feather,
+  Loader2,
+  RefreshCw,
+  SlidersHorizontal,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   COMPANION_NAME,
   pickBreakDialogue,
@@ -21,6 +29,8 @@ import {
   type RigHairstyleId,
   type RigPoseId,
 } from '../engines/companionRigTypes';
+import { voiceEngine, type VoiceRuntimeState } from '../engines/voiceEngine';
+import { useSpaceStore } from '../store';
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
@@ -100,6 +110,10 @@ export function CompanionStage({
   const [replyText, setReplyText] = useState<string | null>(null);
   const [bubbleSticky, setBubbleSticky] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
+  const voiceSettings = useSpaceStore((s) => s.settings.voice);
+  const voiceSettingsRef = useRef(voiceSettings);
+  voiceSettingsRef.current = voiceSettings;
 
   // Modular companion customization (persisted locally)
   const [hairstyle, setHairstyle] = useState<RigHairstyleId>(() => {
@@ -143,6 +157,9 @@ export function CompanionStage({
   const bubbleAutoHideRef = useRef<number | null>(null);
   const speakTimerRef = useRef<number | null>(null);
   const motionSeqRef = useRef<number>(1);
+
+  // Subscribe to AI voice engine runtime status (loading / speaking)
+  useEffect(() => voiceEngine.subscribe(setVoiceRuntime), []);
 
   // Preload all 0px-aligned RGBA WebP rig layers once
   useEffect(() => {
@@ -249,6 +266,67 @@ export function CompanionStage({
     }
   }, []);
 
+  const speakBubbleLine = useCallback(
+    (text: string, options: { sticky: boolean; autoHideMs: number; force?: boolean }) => {
+      const vs = voiceSettingsRef.current;
+      const shouldUseVoice =
+        Boolean(options.force) || (vs.enabled && vs.autoSpeakBubbles && vs.provider !== 'off');
+
+      if (speakTimerRef.current !== null) {
+        window.clearTimeout(speakTimerRef.current);
+        speakTimerRef.current = null;
+      }
+
+      if (shouldUseVoice) {
+        const effectiveSettings =
+          options.force && vs.provider === 'off'
+            ? { ...vs, enabled: true, provider: 'edge' as const }
+            : vs;
+
+        if (!options.sticky) {
+          clearAutoHide();
+          bubbleAutoHideRef.current = window.setTimeout(() => {
+            setActiveBubble(null);
+            setReplyText(null);
+          }, Math.max(options.autoHideMs, 14_000));
+        }
+
+        void voiceEngine
+          .speak(text, effectiveSettings, {
+            force: options.force,
+            allowBrowserFallback: true,
+            onStart: () => setSpeaking(true),
+            onEnd: () => {
+              setSpeaking(false);
+              if (!options.sticky) {
+                clearAutoHide();
+                bubbleAutoHideRef.current = window.setTimeout(() => {
+                  setActiveBubble(null);
+                  setReplyText(null);
+                }, 2800);
+              }
+            },
+          })
+          .then((res) => {
+            // If playback was blocked (e.g., before first click), still animate lips softly
+            if (!res.ok && res.source !== 'skipped') {
+              pulseSpeaking(Math.min(3400, Math.max(1600, text.length * 65)));
+            }
+          });
+        return;
+      }
+
+      pulseSpeaking(Math.min(3400, Math.max(1600, text.length * 65)));
+      if (!options.sticky) {
+        bubbleAutoHideRef.current = window.setTimeout(() => {
+          setActiveBubble(null);
+          setReplyText(null);
+        }, options.autoHideMs);
+      }
+    },
+    [clearAutoHide, pulseSpeaking],
+  );
+
   const showBubble = useCallback(
     (dialogue: CompanionDialogue, sticky: boolean, autoHideMs = 6000) => {
       clearAutoHide();
@@ -256,15 +334,9 @@ export function CompanionStage({
       setActiveBubble(dialogue);
       setReplyText(null);
       setBubbleSticky(sticky);
-      pulseSpeaking(Math.min(3400, Math.max(1600, dialogue.text.length * 65)));
-      if (!sticky) {
-        bubbleAutoHideRef.current = window.setTimeout(() => {
-          setActiveBubble(null);
-          setReplyText(null);
-        }, autoHideMs);
-      }
+      speakBubbleLine(dialogue.text, { sticky, autoHideMs });
     },
-    [clearAutoHide, pulseSpeaking],
+    [clearAutoHide, speakBubbleLine],
   );
 
   // Automatically pop a warm break dialogue when entering Pomodoro break phase
@@ -299,6 +371,7 @@ export function CompanionStage({
       if (speakTimerRef.current !== null) {
         window.clearTimeout(speakTimerRef.current);
       }
+      voiceEngine.stop();
     };
   }, [clearAutoHide]);
 
@@ -324,17 +397,13 @@ export function CompanionStage({
       return;
     }
     setReplyText(choice.reply);
-    pulseSpeaking(Math.min(3200, Math.max(1500, choice.reply.length * 65)));
     triggerMotion('nod');
     if (isBreakActive && !rewardedThisBreakRef.current) {
       rewardedThisBreakRef.current = true;
       onBreakReply?.();
     }
     clearAutoHide();
-    bubbleAutoHideRef.current = window.setTimeout(() => {
-      setActiveBubble(null);
-      setReplyText(null);
-    }, 6500);
+    speakBubbleLine(choice.reply, { sticky: false, autoHideMs: 6500 });
   };
 
   const handleHitTarget = useCallback(
@@ -448,6 +517,44 @@ export function CompanionStage({
               </div>
 
               <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const line = replyText ?? activeBubble.text;
+                    if (voiceRuntime.speaking || voiceRuntime.loading) {
+                      voiceEngine.stop();
+                      setSpeaking(false);
+                    } else {
+                      speakBubbleLine(line, {
+                        sticky: bubbleSticky,
+                        autoHideMs: 12_000,
+                        force: true,
+                      });
+                    }
+                  }}
+                  className="p-1 rounded-md transition-all hover:bg-black/5"
+                  style={{
+                    color:
+                      voiceRuntime.speaking || voiceRuntime.loading
+                        ? palette.accent
+                        : palette.ink,
+                    opacity: voiceRuntime.speaking || voiceRuntime.loading ? 1 : 0.6,
+                  }}
+                  title={
+                    voiceRuntime.loading
+                      ? '正在合成小屿语音...'
+                      : voiceRuntime.speaking
+                        ? '停止朗读'
+                        : '让小屿朗读这句'
+                  }
+                  aria-label={voiceRuntime.speaking ? '停止朗读' : '朗读这句话'}
+                >
+                  {voiceRuntime.loading ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Volume2 className="w-3 h-3" />
+                  )}
+                </button>
                 {(bubbleSticky || !activeBubble.choices) && (
                   <button
                     type="button"
@@ -463,6 +570,8 @@ export function CompanionStage({
                   type="button"
                   onClick={() => {
                     clearAutoHide();
+                    voiceEngine.stop();
+                    setSpeaking(false);
                     setActiveBubble(null);
                     setReplyText(null);
                   }}
