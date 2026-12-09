@@ -1,0 +1,162 @@
+import { db } from './database';
+import type {
+  AchievementRecord,
+  CompanionProgress,
+  DiaryEntry,
+  FocusSession,
+  MemoNote,
+  SpaceSettings,
+  TimerSettings,
+  TodoItem,
+} from '../types';
+
+export const BACKUP_APP_ID = 'lofi-chill-space';
+export const BACKUP_SCHEMA_VERSION = 1;
+
+export interface ChillSpaceBackupPayload {
+  app: typeof BACKUP_APP_ID;
+  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  exportedAt: number;
+  data: {
+    sessions: FocusSession[];
+    todos: TodoItem[];
+    memos: MemoNote[];
+    diaries: DiaryEntry[];
+    achievements: AchievementRecord[];
+    companion: CompanionProgress | null;
+  };
+  preferences?: {
+    spaceSettings?: Partial<SpaceSettings>;
+    timerSettings?: Partial<TimerSettings>;
+  };
+}
+
+export interface BackupImportSummary {
+  sessionsCount: number;
+  todosCount: number;
+  memosCount: number;
+  diariesCount: number;
+  bondLevel: number | null;
+}
+
+export async function exportLocalBackup(preferences?: {
+  spaceSettings?: SpaceSettings;
+  timerSettings?: TimerSettings;
+}): Promise<ChillSpaceBackupPayload> {
+  const [sessions, todos, memos, diaries, achievements, companion] = await Promise.all([
+    db.sessions.toArray(),
+    db.todos.toArray(),
+    db.memos.toArray(),
+    db.diaries.toArray(),
+    db.achievements.toArray(),
+    db.companion.get('default'),
+  ]);
+
+  return {
+    app: BACKUP_APP_ID,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: Date.now(),
+    data: {
+      sessions,
+      todos,
+      memos,
+      diaries,
+      achievements,
+      companion: companion ?? null,
+    },
+    preferences: preferences
+      ? {
+          spaceSettings: preferences.spaceSettings,
+          timerSettings: preferences.timerSettings,
+        }
+      : undefined,
+  };
+}
+
+export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('备份文件不是有效的 JSON 格式');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('备份文件结构无效');
+  }
+
+  const obj = parsed as Partial<ChillSpaceBackupPayload>;
+  if (obj.app !== BACKUP_APP_ID) {
+    throw new Error('这不是 Lo-Fi Chill Space 的备份文件');
+  }
+
+  const data = obj.data;
+  if (!data || typeof data !== 'object') {
+    throw new Error('备份文件缺少核心数据段');
+  }
+
+  const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+  const todos = Array.isArray(data.todos) ? data.todos : [];
+  const memos = Array.isArray(data.memos) ? data.memos : [];
+  const diaries = Array.isArray(data.diaries) ? data.diaries : [];
+  const achievements = Array.isArray(data.achievements) ? data.achievements : [];
+  const companion =
+    data.companion && typeof data.companion === 'object' && data.companion.id === 'default'
+      ? data.companion
+      : null;
+
+  return {
+    app: BACKUP_APP_ID,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+    data: {
+      sessions,
+      todos,
+      memos,
+      diaries,
+      achievements,
+      companion,
+    },
+    preferences: obj.preferences,
+  };
+}
+
+/**
+ * Restores all structured user data atomically inside a Dexie transaction.
+ * Preserves local custom audio/wallpaper Blobs (`ambienceAssets`).
+ */
+export async function importLocalBackup(
+  payload: ChillSpaceBackupPayload,
+): Promise<BackupImportSummary> {
+  const { sessions, todos, memos, diaries, achievements, companion } = payload.data;
+
+  await db.transaction(
+    'rw',
+    [db.sessions, db.todos, db.memos, db.diaries, db.achievements, db.companion],
+    async () => {
+      await Promise.all([
+        db.sessions.clear(),
+        db.todos.clear(),
+        db.memos.clear(),
+        db.diaries.clear(),
+        db.achievements.clear(),
+        db.companion.clear(),
+      ]);
+
+      if (sessions.length > 0) await db.sessions.bulkPut(sessions);
+      if (todos.length > 0) await db.todos.bulkPut(todos);
+      if (memos.length > 0) await db.memos.bulkPut(memos);
+      if (diaries.length > 0) await db.diaries.bulkPut(diaries);
+      if (achievements.length > 0) await db.achievements.bulkPut(achievements);
+      if (companion) await db.companion.put(companion);
+    },
+  );
+
+  return {
+    sessionsCount: sessions.length,
+    todosCount: todos.length,
+    memosCount: memos.length,
+    diariesCount: diaries.length,
+    bondLevel: companion?.bondLevel ?? null,
+  };
+}

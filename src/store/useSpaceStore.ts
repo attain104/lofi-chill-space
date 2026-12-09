@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
 import type { SpaceSettings } from '../types';
 
 export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   theme: 'dusk',
-  themeAutoMode: 'manual',
-  weatherCity: '',
+  themeAutoMode: 'weather',
+  weatherCity: DEFAULT_WEATHER_CITY,
   autoSceneWithWeather: true,
   clockPosition: 'bottom-right',
   clockVisible: true,
@@ -34,11 +35,18 @@ export const useSpaceStore = create<SpaceStoreState>()(
       name: 'chillspace-space-settings',
       merge: (persisted, current) => {
         const p = persisted as Partial<SpaceStoreState> | undefined;
+        const persistedSettings: Partial<SpaceSettings> = p?.settings ?? {};
+        const mergedCity =
+          typeof persistedSettings.weatherCity === 'string' &&
+          persistedSettings.weatherCity.trim().length > 0
+            ? persistedSettings.weatherCity
+            : DEFAULT_WEATHER_CITY;
         return {
           ...current,
           settings: {
             ...DEFAULT_SPACE_SETTINGS,
-            ...(p?.settings ?? {}),
+            ...persistedSettings,
+            weatherCity: mergedCity,
           },
         };
       },

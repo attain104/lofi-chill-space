@@ -24,6 +24,17 @@ export interface AutoAtmosphereRecommendation {
 const WEATHER_CACHE_KEY = 'chillspace-weather-cache-v1';
 const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
 
+export const DEFAULT_WEATHER_CITY = '上海';
+
+const BUILTIN_CITY_COORDS: Record<
+  string,
+  { name: string; latitude: number; longitude: number }
+> = {
+  上海: { name: '上海', latitude: 31.2304, longitude: 121.4737 },
+  上海市: { name: '上海', latitude: 31.2304, longitude: 121.4737 },
+  shanghai: { name: '上海', latitude: 31.2304, longitude: 121.4737 },
+};
+
 /**
  * Pure local-time theme mapping (works 100% offline):
  * - 06:00–16:59 -> paper (晴昼暖纸)
@@ -172,20 +183,28 @@ export async function fetchCityWeather(
     if (cached) return cached;
   }
 
-  const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`;
-  const geoRes = await fetch(geoUrl);
-  if (!geoRes.ok) {
-    throw new Error('天气定位服务暂不可用');
-  }
-  const geoJson = (await geoRes.json()) as {
-    results?: Array<{ name: string; latitude: number; longitude: number }>;
-  };
-  const hit = geoJson.results?.[0];
-  if (!hit) {
-    throw new Error(`未找到城市「${city}」`);
+  let location = BUILTIN_CITY_COORDS[city.toLowerCase()] ?? BUILTIN_CITY_COORDS[city];
+  if (!location) {
+    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`;
+    const geoRes = await fetch(geoUrl);
+    if (!geoRes.ok) {
+      throw new Error('天气定位服务暂不可用');
+    }
+    const geoJson = (await geoRes.json()) as {
+      results?: Array<{ name: string; latitude: number; longitude: number }>;
+    };
+    const hit = geoJson.results?.[0];
+    if (!hit) {
+      throw new Error(`未找到城市「${city}」`);
+    }
+    location = {
+      name: hit.name || city,
+      latitude: hit.latitude,
+      longitude: hit.longitude,
+    };
   }
 
-  const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+  const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&current=temperature_2m,weather_code,is_day&timezone=auto`;
   const weatherRes = await fetch(weatherUrl);
   if (!weatherRes.ok) {
     throw new Error('获取实时天气失败');
@@ -204,7 +223,7 @@ export async function fetchCityWeather(
   const mapped = mapWmoCodeToCondition(code);
 
   const snapshot: WeatherSnapshot = {
-    city: hit.name || city,
+    city: location.name,
     temperatureC: temp,
     weatherCode: code,
     condition: mapped.condition,

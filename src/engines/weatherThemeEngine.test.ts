@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_WEATHER_CITY,
+  fetchCityWeather,
   mapWmoCodeToCondition,
   resolveAtmosphereByWeather,
   resolveThemeByTime,
@@ -68,6 +70,40 @@ describe('weatherThemeEngine', () => {
       theme: 'night',
       sceneId: 'hearth-cabin',
       presetId: 'fireplace',
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it('uses built-in Shanghai coordinates directly without a geocoding request', async () => {
+    const fetchMock = vi.fn(async (_url: string) => ({
+      ok: true,
+      json: async () => ({
+        current: {
+          temperature_2m: 21.4,
+          weather_code: 61,
+          is_day: 1,
+        },
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const snap = await fetchCityWeather(DEFAULT_WEATHER_CITY, true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const requestedUrl = String(fetchMock.mock.calls[0]?.[0]);
+    expect(requestedUrl).toContain('api.open-meteo.com/v1/forecast');
+    expect(requestedUrl).toContain('latitude=31.2304');
+    expect(requestedUrl).toContain('longitude=121.4737');
+    expect(snap).toMatchObject({
+      city: '上海',
+      temperatureC: 21,
+      condition: 'rain',
+      conditionLabel: '细雨',
+      isDay: true,
     });
   });
 });

@@ -6,3 +6,4 @@ export * from './todosRepo';
 export * from './memosRepo';
 export * from './companionRepo';
 export * from './diariesRepo';
+export * from './backup';

@@ -826,6 +826,11 @@ export default function App() {
           weatherLoading={weatherLoading}
           weatherError={weatherError}
           onRefreshWeather={(city) => void syncWeatherAtmosphere(city, true)}
+          onDataRestored={async () => {
+            const sessions = await listAllSessions();
+            await Promise.all([loadProductivity(), loadBond(sessions)]);
+            await refreshInsights();
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}
