@@ -51,10 +51,9 @@
 ```text
 D:\lofi-chill-space
 ├── public/
-│   ├── art/
-│   │   ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
-│   │   └── companion/               # 书桌伙伴「小屿」3 套透明分层姿态插画（伏案/捧杯/打盹）
-│   └── backgrounds/                 # 早期备用窗景 SVG 资源
+│   └── art/
+│       ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
+│       └── companion/               # 书桌伙伴「小屿」3 套透明分层姿态 + 眨眼差分 WebP（伏案/捧杯/打盹）
 ├── src-tauri/                       # Tauri v2 桌面端外壳（系统托盘、窗口置顶、小窗伴学与图标资源）
 ├── src/
 │   ├── config/
@@ -65,40 +64,45 @@ D:\lofi-chill-space
 │   ├── types/
 │   │   └── index.ts                 # 纯净领域模型（FocusSession / Ambience / Timer / Todo / Memo / CompanionProgress）
 │   ├── db/
-│   │   ├── database.ts              # ChillSpaceDB (Dexie v1)：含 sessions, ambienceAssets, achievements, todos, memos, companion 表
+│   │   ├── database.ts              # ChillSpaceDB (Dexie v2)：含 sessions, ambienceAssets, achievements, todos, memos, diaries, companion 表
 │   │   ├── sessionsRepo.ts          # 专注陪伴会话持久化读写
 │   │   ├── ambienceRepo.ts          # 自定义音频与壁纸 Blob 本地存储
 │   │   ├── achievementsRepo.ts      # 成就进度持久化
-│   │   ├── todosRepo.ts             # 待办增删改 + 专注时长 / 番茄数原子累加
+│   │   ├── todosRepo.ts             # 待办增删改 + 专注时长 / 番茄数原子累加与归零修正
 │   │   ├── memosRepo.ts             # 便签持久化
+│   │   ├── diariesRepo.ts           # 按日期索引的窗前日记持久化
 │   │   └── companionRepo.ts         # 羁绊等级、经验与章节阅读进度持久化
 │   ├── engines/                     # 与 React 完全解耦的纯 TypeScript 核心引擎
-│   │   ├── audioEngine.ts           # Web Audio 三轨混音器（合成白噪音 + 内置/本地 Lo-Fi 歌单轨 + 语音轨 Audio Ducking + 柔和呼吸提示）
+│   │   ├── audioEngine.ts           # Web Audio 三轨独立混音器（自然白噪音轨 + Lo-Fi 音乐轨独立启停 + 语音轨 Audio Ducking）
 │   │   ├── lofiSynth.ts             # 纯 Web Audio 前瞻调度 Lo-Fi 电钢/磁带和弦合成器
 │   │   ├── chime.ts                 # 零外部音频资源的泛音颂钵轻提示音合成器
-│   │   ├── sessionTracker.ts        # 陪伴会话追踪器（30s 自动心跳存档；番茄钟运行期间切后台/其他软件办公依然持续保活计时）
+│   │   ├── sessionTracker.ts        # 陪伴会话追踪器（30s 心跳存档、专注保活与休眠超长跨度保护）
+│   │   ├── weatherThemeEngine.ts    # 本地时段 / Open-Meteo 实时天气自动色温与窗景匹配引擎
 │   │   ├── analyticsEngine.ts       # 陪伴统计引擎（今日/累计时长、月度打卡日历、14 日趋势、各窗景时长分布）
 │   │   └── achievementEngine.ts     # 类 Steam 成就评估与解锁引擎（含隐藏彩蛋成就）
 │   ├── store/
-│   │   ├── useSpaceStore.ts         # 空间外观、角落时钟位置与空闲淡出设置
-│   │   ├── useAmbienceStore.ts      # 声景预设、窗景切换与混音推子状态持久化
-│   │   ├── useTimerStore.ts         # 番茄钟（专注/小憩状态机）与正计时状态管理
-│   │   ├── useProductivityStore.ts  # 待办 / 便签状态、当前专注任务绑定与专注时长批量落盘
+│   │   ├── useSpaceStore.ts         # 空间外观、时间/天气自动主题、角落时钟位置与空闲淡出设置
+│   │   ├── useAmbienceStore.ts      # 独立双音轨播放状态、声景预设与窗景持久化
+│   │   ├── useTimerStore.ts         # 基于真实时间戳的防漂移番茄钟/正计时状态机 + 休眠/挂机保护
+│   │   ├── useProductivityStore.ts  # 待办 / 便签 / 日记状态、专注任务绑定与防抖批量落盘
 │   │   └── useBondStore.ts          # 羁绊等级、EXP 累加（含历史回填）、解锁项与升级提示队列
 │   ├── hooks/
-│   │   └── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
+│   │   ├── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
+│   │   └── useCompactViewport.ts    # 小窗 / 窄屏自动检测，驱动角落伴学紧凑布局
 │   └── components/
-│       ├── AmbienceLayer.tsx        # 全屏吉卜力窗景视差舞台 + 木质窗框纵深 + 主题氛围光影
+│       ├── AmbienceLayer.tsx        # 全屏吉卜力窗景视差舞台 + 主题氛围光影
 │       ├── CompanionStage.tsx       # 中央吉卜力书桌陪伴舞台、姿态差分切换、台灯暖光与小憩对话气泡
 │       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/落叶/樱花/飘雪/星轨与点击涟漪粒子
-│       ├── SpaceHudBar.tsx          # 顶部「协作通话连线中」状态胶囊与边缘控制栏
-│       ├── CornerClock.tsx          # 角落环形番茄钟快捷卡片与磨砂时钟
-│       ├── AmbiencePopover.tsx      # 声景白噪音、Lo-Fi 音量与窗外风景控制面板
-│       ├── TimerPopover.tsx         # 番茄钟/正计时参数与提醒强度面板
-│       ├── ReminderOverlay.tsx      # 柔和边缘光晕胶囊 / 弹窗休息提醒
-│       ├── InsightsModal.tsx        # 陪伴打卡日历与成就陈列馆弹窗
-│       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签」玻璃态抽屉
-│       ├── MiniMusicPlayer.tsx      # 边缘轻量 Lo-Fi 音乐播放器胶囊（含跑马灯、切歌、循环模式）
+│       ├── SpaceHudBar.tsx          # 精简顶部协作状态栏（小窗模式下自动收束为极简悬浮角标）
+│       ├── SpaceSettingsPopover.tsx # 空间设置面板（手/时/天气主题联动、伙伴与台灯、时钟偏好）
+│       ├── CornerClock.tsx          # 角落手绘番茄进度卡片与磨砂时钟（支持小窗防重叠紧凑态）
+│       ├── TomatoIcons.tsx          # 手绘水彩风番茄 SVG 图标与收获队列组件
+│       ├── AmbiencePopover.tsx      # 「自然声景 / Lo-Fi 音乐 / 窗外风景」三分页独立混音控制面板
+│       ├── TimerPopover.tsx         # 番茄钟/正计时参数、今日番茄收获与提醒强度面板
+│       ├── ReminderOverlay.tsx      # 柔和边缘光晕、番茄收获弹窗与正计时休眠/挂机核验弹窗
+│       ├── InsightsModal.tsx        # 陪伴打卡日历（可点击联动日记）、番茄收获篮与成就陈列馆
+│       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签 + 窗前日记」玻璃态抽屉
+│       ├── MiniMusicPlayer.tsx      # 边缘轻量 Lo-Fi 音乐播放器胶囊（支持小窗紧凑态与跑马灯）
 │       ├── MarqueeText.tsx          # 溢出自动平缓滚动曲目名组件
 │       ├── StoryModal.tsx           # 羁绊等级总览与 5 话 ADV 轻视觉小说故事阅读器
 │       ├── BondLevelToast.tsx       # 羁绊升级与新内容解锁通知卡片
@@ -118,15 +122,15 @@ D:\lofi-chill-space
    - `audioEngine.ts` 与 `useAmbienceStore.ts` 支持独立音乐播放/暂停、上一首/下一首、列表循环/单曲循环/随机播放与进度拖拽。
    - 新增边缘 `MiniMusicPlayer` 胶囊与 `AmbiencePopover` 内嵌歌单控制面板，支持曲目名溢出跑马灯滚动显示。
 3. **Milestone 3：陪伴角色演出层与休息互动 ✅ 已完成**
-   - `CompanionDeskSvg.tsx` + `CompanionStage.tsx`：中央书桌伙伴「小屿」分层 SVG 舞台，支持专注伏案、定时/点击翻页、小憩捧杯喝茶、空闲打盹与可点击黄铜台灯暖光，并支持顶栏一键收起/恢复伙伴。
+   - `CompanionStage.tsx`：中央书桌伙伴「小屿」分层 WebP 姿态舞台（专注伏案、小憩捧杯喝茶、空闲打盹、随机眨眼差分）叠加 Canvas 茶气蒸腾与台灯浮尘特效，支持点击开关黄铜台灯暖光及顶栏一键收起/恢复伙伴。
    - `companionDialogues.ts`：番茄钟进入 `break` 小憩阶段自动弹出日常话题气泡与可交互回复选项，同时支持点击闲聊、开启专注与完成待办时的轻量鼓励气泡。
 4. **Milestone 4：羁绊等级与 Lo-Fi 故事章节系统 ✅ 已完成**
    - `companionRepo.ts` + `useBondStore.ts` + `companionStory.ts`：实现 Lv.1~5 羁绊成长（支持历史会话 EXP 自动回填）、完成番茄/待办/小憩互动/时长积累经验与升级通知。
    - 新增 `StoryModal.tsx`（5 话分支交互 ADV 故事阅读器，支持可选语音朗读与 Audio Ducking）与 `BondLevelToast.tsx`。
    - 新增可解锁内容：Lv.2 窗景「樱吹暮色」、Lv.3 曲目「星夜慢板」、Lv.4 窗景「冬夜暖炉」与 Lv.5 终章里程碑。
 5. **Milestone 5：桌面端封装 ✅ 已完成**
-   - 接入 Tauri v2 打包为超轻量 Windows 桌面应用（独立免安装 `.exe` 仅 `10.76 MB`，NSIS 安装包 `3.48 MB`，MSI 安装包 `4.65 MB`）。
-   - 支持系统托盘菜单（显示主窗口 / 窗口置顶 / 退出）与桌面端专属顶栏按钮（一键窗口置顶、切换 `480×360` 角落小窗伴学模式）。
+   - 接入 Tauri v2 打包为超轻量 Windows 桌面应用（独立免安装 `.exe` 仅 `10.76 MB`，NSIS 安装包 `3.48 MB`，MSI 安装包 `4.65 MB`），并配置严格生产 CSP。
+   - 支持系统托盘菜单（显示主窗口 / 窗口置顶 / 退出）与桌面端专属顶栏按钮（窗口置顶与托盘状态双向实时同步、一键切换 `480×360` 角落小窗伴学模式）。
 
 ---
 
@@ -144,6 +148,9 @@ npm run dev
 
 # 类型检查
 npm run lint
+
+# 运行单元测试（Vitest）
+npm test
 
 # 生产环境构建（Web）
 npm run build

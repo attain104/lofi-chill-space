@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Timer,
   Volume2,
@@ -14,9 +15,11 @@ import type { ThemePalette } from '../config/themes';
 import { sessionTracker, type SessionSnapshot } from '../engines/sessionTracker';
 import { useProductivityStore, useTimerStore } from '../store';
 import type { ReminderStyle, TimerMode } from '../types';
+import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 
 interface TimerPopoverProps {
   palette: ThemePalette;
+  todayPomodoros?: number;
   onClose: () => void;
 }
 
@@ -32,7 +35,7 @@ const MODE_OPTIONS: Array<{ id: TimerMode; label: string; desc: string }> = [
   { id: 'passive', label: '静默陪伴', desc: '仅后台 30s 心跳无感记录陪伴时长' },
 ];
 
-export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
+export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopoverProps) {
   const settings = useTimerStore((s) => s.settings);
   const status = useTimerStore((s) => s.status);
   const phase = useTimerStore((s) => s.phase);
@@ -68,7 +71,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
       <div
         role="dialog"
         aria-label="番茄钟与专注节律"
-        className="cs-panel-enter cs-washi-card fixed top-16 right-6 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 backdrop-blur-xl"
+        className="cs-panel-enter cs-washi-card fixed bottom-20 right-4 sm:right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-8rem)] overflow-y-auto rounded-2xl border p-5 backdrop-blur-xl"
         style={{
           backgroundColor: `${palette.surface}f2`,
           borderColor: palette.border,
@@ -77,7 +80,11 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
       >
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <Timer className="w-4 h-4" style={{ color: palette.accent }} />
+            {settings.mode === 'pomodoro' ? (
+              <WatercolorTomatoIcon state="ripe" size={19} />
+            ) : (
+              <Timer className="w-4 h-4" style={{ color: palette.accent }} />
+            )}
             <h2 className="font-serif text-[15px] font-medium tracking-wider">番茄钟与陪伴节律</h2>
           </div>
           <button
@@ -258,7 +265,7 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
                 </label>
               </div>
             ) : (
-              <div className="pt-2 border-t text-xs" style={{ borderColor: palette.border }}>
+              <div className="pt-2 border-t text-xs space-y-2" style={{ borderColor: palette.border }}>
                 <label className="flex items-center justify-between gap-2">
                   <span className="text-[11px]" style={{ color: palette.muted }}>
                     目标提示时长（0 为不提醒）
@@ -285,6 +292,13 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
                     </span>
                   </div>
                 </label>
+                <div
+                  className="flex items-center gap-1.5 text-[10.5px]"
+                  style={{ color: palette.muted }}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: palette.accent }} />
+                  <span>已启用休眠与长时间挂机保护，防止后台误记超长时长</span>
+                </div>
               </div>
             )}
 
@@ -322,7 +336,20 @@ export function TimerPopover({ palette, onClose }: TimerPopoverProps) {
           </div>
         )}
 
-        <div className="pt-3 border-t text-[11px] space-y-1" style={{ borderColor: palette.border }}>
+        <div className="pt-3 border-t text-[11px] space-y-1.5" style={{ borderColor: palette.border }}>
+          <div className="flex items-center justify-between">
+            <span style={{ color: palette.muted }}>今日收获番茄</span>
+            <div className="inline-flex items-center gap-1.5">
+              <TomatoHarvestRow
+                count={todayPomodoros}
+                maxVisible={5}
+                size={14}
+                showEmptyPlaceholder
+                mutedColor={palette.muted}
+              />
+              <span className="font-mono tabular-nums">{todayPomodoros} 颗</span>
+            </div>
+          </div>
           <div className="flex items-center justify-between">
             <span style={{ color: palette.muted }}>本轮连线陪伴时长</span>
             <span className="font-mono tabular-nums">

@@ -19,19 +19,29 @@ export async function deleteTodos(ids: string[]): Promise<void> {
 }
 
 /**
- * Atomically credits focus seconds / pomodoro rounds to a To-Do item.
+ * Atomically credits (or trims when negative) focus seconds / pomodoro rounds on a To-Do item.
  */
 export async function creditTodoFocus(
   id: string,
   focusSec: number,
   pomodoros = 0,
 ): Promise<void> {
-  if (focusSec <= 0 && pomodoros <= 0) return;
+  if (focusSec === 0 && pomodoros === 0) return;
   await db.todos
     .where('id')
     .equals(id)
     .modify((todo) => {
-      todo.focusSec = (todo.focusSec ?? 0) + Math.max(0, focusSec);
-      todo.pomodoros = (todo.pomodoros ?? 0) + Math.max(0, pomodoros);
+      todo.focusSec = Math.max(0, (todo.focusSec ?? 0) + focusSec);
+      todo.pomodoros = Math.max(0, (todo.pomodoros ?? 0) + pomodoros);
+    });
+}
+
+export async function resetTodoFocusInDb(id: string): Promise<void> {
+  await db.todos
+    .where('id')
+    .equals(id)
+    .modify((todo) => {
+      todo.focusSec = 0;
+      todo.pomodoros = 0;
     });
 }

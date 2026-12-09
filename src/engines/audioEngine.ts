@@ -36,7 +36,8 @@ export class AudioEngine {
   private speechGain: GainNode | null = null;
   private duckingGain: GainNode | null = null;
 
-  private isPlaying = false;
+  private ambientPlaying = false;
+  private musicPlaying = false;
   private presetId: AmbiencePresetId = 'none';
   private ambientVolume = 0.45;
   private musicVolume = 0.35;
@@ -53,7 +54,6 @@ export class AudioEngine {
   // Music track state (unified built-in + custom playlist item)
   private musicSpec: MusicSourceSpec | null = null;
   private musicKey: string | null = null;
-  private musicPaused = false;
   private musicLoop = false;
   private builtinSynthHandle: LofiSynthHandle | null = null;
   private builtinOffsetSec = 0;
@@ -64,8 +64,8 @@ export class AudioEngine {
   private customMusicDurationSec: number | null = null;
 
   private speechSource: MediaElementAudioSourceNode | null = null;
-  private fadeOutTimerId: number | null = null;
-  private musicPauseTimerId: number | null = null;
+  private ambientFadeTimerId: number | null = null;
+  private musicFadeTimerId: number | null = null;
   private progressTimerId: number | null = null;
 
   private hasCustomAmbient = false;
@@ -146,36 +146,63 @@ export class AudioEngine {
     };
   }
 
-  async setPlaying(playing: boolean): Promise<void> {
-    this.isPlaying = playing;
-    if (this.fadeOutTimerId !== null) {
-      window.clearTimeout(this.fadeOutTimerId);
-      this.fadeOutTimerId = null;
+  async setAmbientPlaying(playing: boolean): Promise<void> {
+    this.ambientPlaying = playing;
+    if (this.ambientFadeTimerId !== null) {
+      window.clearTimeout(this.ambientFadeTimerId);
+      this.ambientFadeTimerId = null;
     }
 
     if (!playing) {
-      this.fadeOutAll();
+      this.fadeOutAmbient();
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (!this.ambientPlaying) return;
+
+    this.syncAmbientSource();
+    this.applyTrackGain(this.ambientGain, this.ambientVolume, 0.45);
+  }
+
+  async setMusicPlaying(playing: boolean): Promise<void> {
+    this.musicPlaying = playing;
+    if (this.musicFadeTimerId !== null) {
+      window.clearTimeout(this.musicFadeTimerId);
+      this.musicFadeTimerId = null;
+    }
+
+    if (!playing) {
+      this.fadeOutMusic();
       this.stopProgressLoop();
       return;
     }
 
     const ctx = this.ensureContext();
     if (!ctx) return;
-
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
+    if (!this.musicPlaying) return;
 
-    this.syncAmbientSource();
     this.syncMusicPlayback();
-    this.fadeInAll();
+    this.applyTrackGain(this.musicGain, this.musicVolume, 0.35);
     this.ensureProgressLoop();
+  }
+
+  /** Convenience master toggle kept for compatibility */
+  async setPlaying(playing: boolean): Promise<void> {
+    await Promise.all([this.setAmbientPlaying(playing), this.setMusicPlaying(playing)]);
   }
 
   setPreset(presetId: AmbiencePresetId): void {
     const changed = this.presetId !== presetId;
     this.presetId = presetId;
-    if (changed && this.isPlaying && !this.hasCustomAmbient) {
+    if (changed && this.ambientPlaying && !this.hasCustomAmbient) {
       this.syncAmbientSource();
       this.applyTrackGain(this.ambientGain, this.ambientVolume);
     }
@@ -189,13 +216,13 @@ export class AudioEngine {
   }): void {
     if (typeof volumes.ambientVolume === 'number') {
       this.ambientVolume = clamp01(volumes.ambientVolume);
-      if (this.isPlaying) {
+      if (this.ambientPlaying) {
         this.applyTrackGain(this.ambientGain, this.ambientVolume);
       }
     }
     if (typeof volumes.musicVolume === 'number') {
       this.musicVolume = clamp01(volumes.musicVolume);
-      if (this.isPlaying && !this.musicPaused) {
+      if (this.musicPlaying) {
         this.applyTrackGain(this.musicGain, this.musicVolume);
       }
     }
@@ -224,7 +251,7 @@ export class AudioEngine {
       this.customAmbientEl = audio;
     }
 
-    if (this.isPlaying) {
+    if (this.ambientPlaying) {
       this.syncAmbientSource();
       this.applyTrackGain(this.ambientGain, this.ambientVolume);
     }
@@ -267,7 +294,7 @@ export class AudioEngine {
       this.customMusicEl = audio;
     }
 
-    if (this.isPlaying && !this.musicPaused) {
+    if (this.musicPlaying) {
       this.syncMusicPlayback();
       this.applyTrackGain(this.musicGain, this.musicVolume);
       this.ensureProgressLoop();
@@ -284,35 +311,6 @@ export class AudioEngine {
       return;
     }
     this.setMusicTrack({ kind: 'custom', id: 'legacy-custom', blob });
-  }
-
-  setMusicPaused(paused: boolean): void {
-    if (this.musicPaused === paused) return;
-    this.musicPaused = paused;
-
-    if (this.musicPauseTimerId !== null) {
-      window.clearTimeout(this.musicPauseTimerId);
-      this.musicPauseTimerId = null;
-    }
-
-    if (!this.isPlaying) {
-      if (paused) this.pauseMusicSources();
-      return;
-    }
-
-    if (paused) {
-      this.applyTrackGain(this.musicGain, 0, 0.3);
-      this.musicPauseTimerId = window.setTimeout(() => {
-        this.musicPauseTimerId = null;
-        if (this.musicPaused || !this.isPlaying) {
-          this.pauseMusicSources();
-        }
-      }, 340);
-    } else {
-      this.syncMusicPlayback();
-      this.applyTrackGain(this.musicGain, this.musicVolume, 0.35);
-      this.ensureProgressLoop();
-    }
   }
 
   setMusicLoop(loop: boolean): void {
@@ -372,7 +370,7 @@ export class AudioEngine {
    * Non-verbal gentle cue: briefly dips and swells ambience when a Pomodoro cycle completes.
    */
   pulseGentleCue(): void {
-    if (!this.isPlaying || !this.ctx || !this.masterGain) return;
+    if ((!this.ambientPlaying && !this.musicPlaying) || !this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const g = this.masterGain.gain;
     g.cancelScheduledValues(now);
@@ -382,13 +380,13 @@ export class AudioEngine {
   }
 
   dispose(): void {
-    if (this.fadeOutTimerId !== null) {
-      window.clearTimeout(this.fadeOutTimerId);
-      this.fadeOutTimerId = null;
+    if (this.ambientFadeTimerId !== null) {
+      window.clearTimeout(this.ambientFadeTimerId);
+      this.ambientFadeTimerId = null;
     }
-    if (this.musicPauseTimerId !== null) {
-      window.clearTimeout(this.musicPauseTimerId);
-      this.musicPauseTimerId = null;
+    if (this.musicFadeTimerId !== null) {
+      window.clearTimeout(this.musicFadeTimerId);
+      this.musicFadeTimerId = null;
     }
     this.stopProgressLoop();
     this.stopProcedural();
@@ -430,7 +428,7 @@ export class AudioEngine {
 
   private syncMusicPlayback(): void {
     const ctx = this.ctx;
-    if (!ctx || !this.musicGain || !this.musicSpec || this.musicPaused) return;
+    if (!ctx || !this.musicGain || !this.musicSpec || !this.musicPlaying) return;
 
     if (this.musicSpec.kind === 'builtin') {
       if (!this.builtinSynthHandle) {
@@ -488,33 +486,44 @@ export class AudioEngine {
     }
   }
 
-  private fadeInAll(): void {
-    this.applyTrackGain(this.ambientGain, this.ambientVolume);
-    this.applyTrackGain(this.musicGain, this.musicPaused ? 0 : this.musicVolume);
-  }
-
-  private fadeOutAll(): void {
-    if (!this.ctx) return;
+  private fadeOutAmbient(): void {
+    if (!this.ctx) {
+      this.stopProcedural();
+      this.customAmbientEl?.pause();
+      return;
+    }
     const now = this.ctx.currentTime;
-
     if (this.ambientGain) {
       this.ambientGain.gain.cancelScheduledValues(now);
       this.ambientGain.gain.setValueAtTime(this.ambientGain.gain.value, now);
       this.ambientGain.gain.linearRampToValueAtTime(0, now + FADE_TIME_SEC);
     }
+
+    this.ambientFadeTimerId = window.setTimeout(() => {
+      this.ambientFadeTimerId = null;
+      if (this.ambientPlaying) return;
+      this.stopProcedural();
+      this.customAmbientEl?.pause();
+    }, FADE_TIME_SEC * 1000 + 80);
+  }
+
+  private fadeOutMusic(): void {
+    if (!this.ctx) {
+      this.pauseMusicSources();
+      return;
+    }
+    const now = this.ctx.currentTime;
     if (this.musicGain) {
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
-      this.musicGain.gain.linearRampToValueAtTime(0, now + FADE_TIME_SEC);
+      this.musicGain.gain.linearRampToValueAtTime(0, now + 0.35);
     }
 
-    this.fadeOutTimerId = window.setTimeout(() => {
-      this.fadeOutTimerId = null;
-      if (this.isPlaying) return;
-      this.stopProcedural();
-      this.customAmbientEl?.pause();
+    this.musicFadeTimerId = window.setTimeout(() => {
+      this.musicFadeTimerId = null;
+      if (this.musicPlaying) return;
       this.pauseMusicSources();
-    }, FADE_TIME_SEC * 1000 + 80);
+    }, 400);
   }
 
   private applyTrackGain(node: GainNode | null, value: number, fadeSec = 0.25): void {
@@ -546,7 +555,7 @@ export class AudioEngine {
   private ensureProgressLoop(): void {
     if (this.progressTimerId !== null) return;
     this.progressTimerId = window.setInterval(() => {
-      if (!this.isPlaying || this.musicPaused) return;
+      if (!this.musicPlaying) return;
       this.emitProgress();
     }, 350);
   }

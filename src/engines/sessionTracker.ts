@@ -3,6 +3,8 @@ import type { BuiltinBackgroundId, FocusSession, SessionTrackingMode } from '../
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const SILENCE_SPLIT_MS = 5 * 60 * 1000;
+/** Single heartbeat gap over 15 min indicates OS sleep/hibernation; cap session at pre-sleep timestamp. */
+export const SESSION_SLEEP_GUARD_MS = 15 * 60 * 1000;
 
 export interface SessionSnapshot {
   activeSession: FocusSession | null;
@@ -171,6 +173,11 @@ export class SessionTracker {
     if (!this.dirty && !force) return;
 
     const now = Date.now();
+    // Guard against overnight laptop sleep inflating a single session into 24h+
+    if (this.lastActivityAt > 0 && now - this.lastActivityAt >= SESSION_SLEEP_GUARD_MS) {
+      await this.sealAndFlush(this.lastActivityAt);
+      return;
+    }
     if (this.isActiveTimerRunning) {
       this.lastActivityAt = now;
     }

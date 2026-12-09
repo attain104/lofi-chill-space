@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  BOND_LEVELS,
   computeBondLevel,
   getUnlockedChaptersForLevel,
   getUnlockedScenesForLevel,
@@ -42,6 +43,23 @@ interface BondStoreState {
   syncFocusMinutes: (totalFocusSec: number) => Promise<void>;
   markChapterRead: (chapterId: string) => Promise<void>;
   dismissLevelUp: () => void;
+}
+
+function buildLevelUpNotices(prevLevel: number, nextLevel: number): BondLevelUpNotice[] {
+  if (nextLevel <= prevLevel) return [];
+  const notices: BondLevelUpNotice[] = [];
+  for (let lv = prevLevel + 1; lv <= nextLevel; lv++) {
+    const spec = BOND_LEVELS.find((item) => item.level === lv);
+    if (!spec) continue;
+    const unlockedChapter = STORY_CHAPTERS.find((c) => c.unlockLevel === lv);
+    notices.push({
+      level: spec.level,
+      title: spec.title,
+      rewardLabel: spec.rewardLabel,
+      unlockedChapterId: unlockedChapter?.id,
+    });
+  }
+  return notices;
 }
 
 function normalizeProgress(raw: CompanionProgress): CompanionProgress {
@@ -123,17 +141,7 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       };
     });
 
-    const newNotices: BondLevelUpNotice[] = [];
-    if (updated.bondLevel > prevLevel) {
-      const nextSpec = computeBondLevel(updated.bondExp);
-      const unlockedChapter = STORY_CHAPTERS.find((c) => c.unlockLevel === nextSpec.level);
-      newNotices.push({
-        level: nextSpec.level,
-        title: nextSpec.title,
-        rewardLabel: nextSpec.rewardLabel,
-        unlockedChapterId: unlockedChapter?.id,
-      });
-    }
+    const newNotices = buildLevelUpNotices(prevLevel, updated.bondLevel);
 
     set((s) => ({
       progress: updated,
@@ -169,17 +177,7 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       return;
     }
 
-    const newNotices: BondLevelUpNotice[] = [];
-    if (updated.bondLevel > prevLevel) {
-      const nextSpec = computeBondLevel(updated.bondExp);
-      const unlockedChapter = STORY_CHAPTERS.find((c) => c.unlockLevel === nextSpec.level);
-      newNotices.push({
-        level: nextSpec.level,
-        title: nextSpec.title,
-        rewardLabel: nextSpec.rewardLabel,
-        unlockedChapterId: unlockedChapter?.id,
-      });
-    }
+    const newNotices = buildLevelUpNotices(prevLevel, updated.bondLevel);
 
     set((s) => ({
       progress: updated,

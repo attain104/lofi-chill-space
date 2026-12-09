@@ -4,6 +4,9 @@ import type { SpaceSettings } from '../types';
 
 export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   theme: 'dusk',
+  themeAutoMode: 'manual',
+  weatherCity: '',
+  autoSceneWithWeather: true,
   clockPosition: 'bottom-right',
   clockVisible: true,
   idleFadeSeconds: 6,

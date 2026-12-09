@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Clock, Crosshair, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import type { CornerPosition, TimerMode } from '../types';
+import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 
 interface CornerClockProps {
   position: CornerPosition;
   visible: boolean;
   isIdle: boolean;
+  compact?: boolean;
   palette: ThemePalette;
   timerMode: TimerMode;
   timerStatus: 'idle' | 'running' | 'paused' | 'completed';
@@ -15,6 +17,7 @@ interface CornerClockProps {
   standbyLabel: string;
   activeTimerLabel: string | null;
   focusTaskTitle?: string | null;
+  todayPomodoros?: number;
   onQuickToggleTimer?: () => void;
   onOpenTimerPanel?: () => void;
   onOpenFocusTask?: () => void;
@@ -54,6 +57,7 @@ export function CornerClock({
   position,
   visible,
   isIdle,
+  compact = false,
   palette,
   timerMode,
   timerStatus,
@@ -62,6 +66,7 @@ export function CornerClock({
   standbyLabel,
   activeTimerLabel,
   focusTaskTitle,
+  todayPomodoros = 0,
   onQuickToggleTimer,
   onOpenTimerPanel,
   onOpenFocusTask,
@@ -105,6 +110,130 @@ export function CornerClock({
         : timerStatus === 'running'
           ? '正计时陪伴中'
           : '正计时待命';
+
+  const tomatoProgressState =
+    timerMode === 'pomodoro' && timerPhase === 'focus' && timerStatus !== 'idle'
+      ? 'growing'
+      : 'ripe';
+
+  // Compact mini-window card (pairs cleanly beside compact MiniMusicPlayer with zero overlap)
+  if (compact) {
+    return (
+      <aside
+        aria-label="番茄钟快捷挂件"
+        className={`pointer-events-auto shrink-0 select-none transition-opacity duration-500 ${
+          isIdle
+            ? timerStatus === 'running'
+              ? 'opacity-85 hover:opacity-100'
+              : 'opacity-65 hover:opacity-100'
+            : 'opacity-95 hover:opacity-100'
+        }`}
+      >
+        {showActiveTimerBadge ? (
+          <div
+            className="cs-washi-card flex items-center gap-2 rounded-xl border px-2.5 py-1.5 backdrop-blur-xl"
+            style={{
+              backgroundColor: `${palette.surface}ee`,
+              borderColor: timerStatus === 'running' ? `${palette.accent}aa` : palette.border,
+              color: palette.ink,
+            }}
+          >
+            <button
+              type="button"
+              onClick={onQuickToggleTimer}
+              className="cs-tactile-press relative flex items-center justify-center w-7 h-7 rounded-full shrink-0"
+              title={
+                timerStatus === 'running'
+                  ? '暂停专注'
+                  : timerStatus === 'paused'
+                    ? '继续专注'
+                    : '开始专注计时'
+              }
+            >
+              <svg className="w-7 h-7 -rotate-90" viewBox="0 0 40 40">
+                <circle
+                  cx="20"
+                  cy="20"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={palette.border}
+                  strokeWidth="3"
+                />
+                <circle
+                  cx="20"
+                  cy="20"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={timerMode === 'pomodoro' ? '#C85B45' : palette.accent}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={strokeDashoffset}
+                  className="transition-all duration-500"
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center">
+                {timerStatus === 'running' ? (
+                  <Pause className="w-3 h-3" style={{ color: palette.accent }} />
+                ) : (
+                  <Play className="w-3 h-3 ml-0.5" style={{ color: palette.accent }} />
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onQuickToggleTimer}
+              className="inline-flex items-center gap-1 leading-none whitespace-nowrap"
+              title="点击开始 / 暂停"
+            >
+              {timerMode === 'pomodoro' && (
+                <WatercolorTomatoIcon
+                  state={tomatoProgressState}
+                  progress={clampedTimerRatio}
+                  size={15}
+                />
+              )}
+              <span className="font-serif text-[16px] font-medium tabular-nums tracking-tight">
+                {timerLeft}
+                {timerRight && (
+                  <>
+                    <span className={timerStatus === 'running' ? 'cs-colon-pulse' : ''}>:</span>
+                    {timerRight}
+                  </>
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTimerPanel}
+              className="cs-tactile-press p-1 rounded-md opacity-60 hover:opacity-100 hover:bg-black/5"
+              title="调整番茄钟"
+              aria-label="打开计时设置"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenTimerPanel}
+            className="cs-washi-card inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 backdrop-blur-xl text-xs whitespace-nowrap"
+            style={{
+              backgroundColor: `${palette.surface}e4`,
+              borderColor: palette.border,
+              color: palette.ink,
+            }}
+            title="打开番茄钟设置"
+          >
+            <WatercolorTomatoIcon state="ripe" size={14} />
+            <span className="font-serif text-sm tabular-nums">{clockInfo.hhmm}</span>
+          </button>
+        )}
+      </aside>
+    );
+  }
 
   return (
     <aside
@@ -163,7 +292,6 @@ export function CornerClock({
             }
           >
             <svg className="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
-              {/* 12 delicate watchmaker bezel ticks */}
               {DIAL_TICKS.map((deg) => (
                 <line
                   key={deg}
@@ -190,7 +318,7 @@ export function CornerClock({
                 cy="20"
                 r={ringRadius}
                 fill="none"
-                stroke={palette.accent}
+                stroke={timerMode === 'pomodoro' ? '#C85B45' : palette.accent}
                 strokeWidth="2.6"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
@@ -207,30 +335,50 @@ export function CornerClock({
             </span>
           </button>
 
-          {/* Editorial Chronometer Numerals + Poetic Time-of-Day */}
+          {/* Editorial Chronometer Numerals + Watercolor Tomato Element */}
           <button
             type="button"
             onClick={onQuickToggleTimer}
             className="flex flex-col text-left leading-none"
             title="点击快速开始 / 暂停"
           >
-            <span className="font-serif text-[21px] font-medium tabular-nums tracking-tight">
-              {timerLeft}
-              {timerRight && (
-                <>
-                  <span className={timerStatus === 'running' ? 'cs-colon-pulse' : ''}>:</span>
-                  {timerRight}
-                </>
+            <div className="flex items-center gap-1.5">
+              {timerMode === 'pomodoro' && (
+                <WatercolorTomatoIcon
+                  state={tomatoProgressState}
+                  progress={clampedTimerRatio}
+                  size={18}
+                  className="shrink-0"
+                />
               )}
-            </span>
-            <span className="text-[11px] font-serif tracking-wide mt-1" style={{ color: palette.muted }}>
-              {statusText}
-              {visible && (
-                <span className="font-mono text-[10px] ml-1.5 opacity-80">
-                  · {clockInfo.hhmm} {clockInfo.period}
-                </span>
+              <span className="font-serif text-[21px] font-medium tabular-nums tracking-tight">
+                {timerLeft}
+                {timerRight && (
+                  <>
+                    <span className={timerStatus === 'running' ? 'cs-colon-pulse' : ''}>:</span>
+                    {timerRight}
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 mt-1">
+              <span className="text-[11px] font-serif tracking-wide" style={{ color: palette.muted }}>
+                {statusText}
+                {visible && (
+                  <span className="font-mono text-[10px] ml-1.5 opacity-80">
+                    · {clockInfo.hhmm} {clockInfo.period}
+                  </span>
+                )}
+              </span>
+              {timerMode === 'pomodoro' && todayPomodoros > 0 && (
+                <TomatoHarvestRow
+                  count={todayPomodoros}
+                  maxVisible={4}
+                  size={12}
+                  mutedColor={palette.muted}
+                />
               )}
-            </span>
+            </div>
           </button>
 
           <button
@@ -260,6 +408,15 @@ export function CornerClock({
             <span className="font-serif text-[11px]" style={{ color: palette.muted }}>
               {clockInfo.period}
             </span>
+            <button
+              type="button"
+              onClick={onOpenTimerPanel}
+              className="p-1 rounded-md opacity-60 hover:opacity-100 hover:bg-black/5"
+              title="切换回番茄钟 / 正计时"
+              aria-label="打开计时设置"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
           </div>
         )
       )}

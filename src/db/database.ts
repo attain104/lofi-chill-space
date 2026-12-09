@@ -3,6 +3,7 @@ import type {
   AchievementRecord,
   AmbienceAsset,
   CompanionProgress,
+  DiaryEntry,
   FocusSession,
   MemoNote,
   TodoItem,
@@ -15,6 +16,7 @@ export class ChillSpaceDatabase extends Dexie {
   todos!: EntityTable<TodoItem, 'id'>;
   memos!: EntityTable<MemoNote, 'id'>;
   companion!: EntityTable<CompanionProgress, 'id'>;
+  diaries!: EntityTable<DiaryEntry, 'date'>;
 
   constructor() {
     super('ChillSpaceDB');
@@ -26,6 +28,16 @@ export class ChillSpaceDatabase extends Dexie {
       todos: 'id, completed, createdAt',
       memos: 'id, pinned, updatedAt',
       companion: 'id',
+    });
+
+    this.version(2).stores({
+      sessions: 'sessionId, date, startTime, endTime, trackingMode',
+      ambienceAssets: 'id, kind, track, createdAt',
+      achievements: 'id, unlockedAt',
+      todos: 'id, completed, createdAt',
+      memos: 'id, pinned, updatedAt',
+      companion: 'id',
+      diaries: 'date, mood, updatedAt',
     });
   }
 }

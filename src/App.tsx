@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
-import { AmbiencePopover } from './components/AmbiencePopover';
+import { AmbiencePopover, type AmbienceTab } from './components/AmbiencePopover';
 import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import { ProductivityDrawer, type ProductivityTab } from './components/ProductivityDrawer';
+import {
+  ProductivityDrawer,
+  toLocalDateKey,
+  type ProductivityTab,
+} from './components/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
+import { SpaceSettingsPopover } from './components/SpaceSettingsPopover';
 import { StoryModal } from './components/StoryModal';
 import { TimerPopover } from './components/TimerPopover';
 import {
@@ -27,6 +32,13 @@ import {
 import { computeFocusAnalytics, type FocusAnalytics } from './engines/analyticsEngine';
 import { audioEngine } from './engines/audioEngine';
 import { sessionTracker } from './engines/sessionTracker';
+import {
+  fetchCityWeather,
+  resolveAtmosphereByWeather,
+  resolveThemeByTime,
+  type WeatherSnapshot,
+} from './engines/weatherThemeEngine';
+import { useCompactViewport } from './hooks/useCompactViewport';
 import { useIdleState } from './hooks/useIdleState';
 import {
   useAmbienceStore,
@@ -34,15 +46,15 @@ import {
   useProductivityStore,
   useSpaceStore,
   useTimerStore,
+  type AwayCheckAction,
 } from './store';
-import type { SpaceTheme } from './types';
 import {
+  getWindowAlwaysOnTop,
   isDesktopRuntime,
   setCompactWindowMode,
   setWindowAlwaysOnTop,
+  subscribeWindowAlwaysOnTop,
 } from './utils/desktopWindow';
-
-const THEME_ORDER: SpaceTheme[] = ['dusk', 'night', 'paper', 'sage'];
 
 function formatCompactTimer(sec: number, prefix = ''): string {
   const mins = Math.floor(sec / 60);
@@ -64,14 +76,19 @@ export default function App() {
   const pauseTimer = useTimerStore((s) => s.pauseTimer);
   const resumeTimer = useTimerStore((s) => s.resumeTimer);
   const tickTimer = useTimerStore((s) => s.tick);
+  const recordTimerActivity = useTimerStore((s) => s.recordUserActivity);
+  const resolveAwayCheck = useTimerStore((s) => s.resolveAwayCheck);
 
   const ambienceSettings = useAmbienceStore((s) => s.settings);
-  const toggleAmbiencePlaying = useAmbienceStore((s) => s.togglePlaying);
+  const updateAmbienceSettings = useAmbienceStore((s) => s.updateSettings);
+  const toggleAllAudio = useAmbienceStore((s) => s.toggleAllAudio);
   const refreshMusicTracks = useAmbienceStore((s) => s.refreshMusicTracks);
   const nextMusicTrack = useAmbienceStore((s) => s.nextMusicTrack);
 
   const loadProductivity = useProductivityStore((s) => s.load);
   const creditFocus = useProductivityStore((s) => s.creditFocus);
+  const adjustActiveTodoFocus = useProductivityStore((s) => s.adjustActiveTodoFocus);
+  const diaries = useProductivityStore((s) => s.diaries);
   const activeTodoTitle = useProductivityStore((s) =>
     s.activeTodoId ? (s.todos.find((t) => t.id === s.activeTodoId)?.title ?? null) : null,
   );
@@ -94,8 +111,15 @@ export default function App() {
   const [storyChapterId, setStoryChapterId] = useState<string | null>(null);
   const [timerOpen, setTimerOpen] = useState(false);
   const [ambienceOpen, setAmbienceOpen] = useState(false);
+  const [ambienceTab, setAmbienceTab] = useState<AmbienceTab>('ambient');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [productivityOpen, setProductivityOpen] = useState(false);
   const [productivityTab, setProductivityTab] = useState<ProductivityTab>('todos');
+  const [diaryDate, setDiaryDate] = useState<string>(() => toLocalDateKey());
+
+  const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
 
   const [analytics, setAnalytics] = useState<FocusAnalytics | null>(null);
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
@@ -104,7 +128,10 @@ export default function App() {
   const [windowPinned, setWindowPinned] = useState(false);
   const [windowCompact, setWindowCompact] = useState(false);
   const lastEvaluatedFlushRef = useRef<number | null>(null);
+
   const isDesktop = useMemo(() => isDesktopRuntime(), []);
+  const isSmallViewport = useCompactViewport();
+  const isCompactLayout = windowCompact || isSmallViewport;
 
   const unreadStoryCount = useMemo(() => {
     const read = new Set(bondProgress.readChapters ?? []);
@@ -114,7 +141,7 @@ export default function App() {
   const palette = SPACE_THEMES[spaceSettings.theme];
   const isIdle = useIdleState(
     spaceSettings.idleFadeSeconds,
-    insightsOpen || storyOpen || timerOpen || ambienceOpen,
+    insightsOpen || storyOpen || timerOpen || ambienceOpen || settingsOpen,
   );
 
   const closeAllPanels = useCallback(() => {
@@ -122,7 +149,18 @@ export default function App() {
     setStoryOpen(false);
     setTimerOpen(false);
     setAmbienceOpen(false);
+    setSettingsOpen(false);
   }, []);
+
+  // When switching into compact mini-window, clear drawers/modals so the corner companion stays uncluttered
+  useEffect(() => {
+    if (isCompactLayout) {
+      setProductivityOpen(false);
+      setInsightsOpen(false);
+      setStoryOpen(false);
+      setSettingsOpen(false);
+    }
+  }, [isCompactLayout]);
 
   useEffect(() => {
     const root = document.documentElement.style;
@@ -143,7 +181,7 @@ export default function App() {
         activeEl.blur();
         return;
       }
-      if (insightsOpen || storyOpen || timerOpen || ambienceOpen) {
+      if (insightsOpen || storyOpen || timerOpen || ambienceOpen || settingsOpen) {
         closeAllPanels();
       } else {
         setProductivityOpen(false);
@@ -151,7 +189,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeAllPanels, insightsOpen, storyOpen, timerOpen, ambienceOpen]);
+  }, [closeAllPanels, insightsOpen, storyOpen, timerOpen, ambienceOpen, settingsOpen]);
 
   // Initialize IndexedDB & start companion session
   useEffect(() => {
@@ -183,12 +221,92 @@ export default function App() {
     };
   }, []);
 
+  // Auto-theme by local time or live city weather
+  const syncWeatherAtmosphere = useCallback(
+    async (city: string, forceRefresh = false) => {
+      if (!city.trim()) {
+        setWeather(null);
+        setWeatherError(null);
+        const fallbackTheme = resolveThemeByTime();
+        if (useSpaceStore.getState().settings.theme !== fallbackTheme) {
+          updateSpaceSettings({ theme: fallbackTheme });
+        }
+        return;
+      }
+
+      setWeatherLoading(true);
+      setWeatherError(null);
+      try {
+        const snap = await fetchCityWeather(city, forceRefresh);
+        setWeather(snap);
+
+        const curSpace = useSpaceStore.getState().settings;
+        const unlocked = useBondStore.getState().progress.unlockedScenes;
+        const rec = resolveAtmosphereByWeather(snap, unlocked);
+
+        if (curSpace.theme !== rec.theme) {
+          updateSpaceSettings({ theme: rec.theme });
+        }
+        if (curSpace.autoSceneWithWeather) {
+          const curAmb = useAmbienceStore.getState().settings;
+          if (!curAmb.customImageAssetId) {
+            updateAmbienceSettings({
+              builtinImageId: rec.sceneId,
+              presetId: curAmb.customAmbientAssetId ? curAmb.presetId : rec.presetId,
+            });
+          }
+        }
+      } catch (err) {
+        setWeatherError(err instanceof Error ? err.message : '天气同步失败');
+        const fallbackTheme = resolveThemeByTime();
+        if (useSpaceStore.getState().settings.theme !== fallbackTheme) {
+          updateSpaceSettings({ theme: fallbackTheme });
+        }
+      } finally {
+        setWeatherLoading(false);
+      }
+    },
+    [updateSpaceSettings, updateAmbienceSettings],
+  );
+
+  useEffect(() => {
+    if (spaceSettings.themeAutoMode === 'manual') {
+      setWeatherError(null);
+      return;
+    }
+
+    if (spaceSettings.themeAutoMode === 'time') {
+      const applyTimeTheme = () => {
+        const nextTheme = resolveThemeByTime();
+        if (useSpaceStore.getState().settings.theme !== nextTheme) {
+          updateSpaceSettings({ theme: nextTheme });
+        }
+      };
+      applyTimeTheme();
+      const id = window.setInterval(applyTimeTheme, 60_000);
+      return () => window.clearInterval(id);
+    }
+
+    // Weather auto mode
+    void syncWeatherAtmosphere(spaceSettings.weatherCity, false);
+    const id = window.setInterval(() => {
+      void syncWeatherAtmosphere(useSpaceStore.getState().settings.weatherCity, true);
+    }, 30 * 60_000);
+    return () => window.clearInterval(id);
+  }, [
+    spaceSettings.themeAutoMode,
+    spaceSettings.weatherCity,
+    spaceSettings.autoSceneWithWeather,
+    syncWeatherAtmosphere,
+    updateSpaceSettings,
+  ]);
+
   // Sync active window scene with sessionTracker
   useEffect(() => {
     sessionTracker.setSceneId(ambienceSettings.builtinImageId);
   }, [ambienceSettings.builtinImageId]);
 
-  // Sync audioEngine preset, volumes, and play state
+  // Sync decoupled audioEngine tracks, volumes, and presets
   useEffect(() => {
     audioEngine.setPreset(ambienceSettings.presetId);
   }, [ambienceSettings.presetId]);
@@ -208,8 +326,12 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    void audioEngine.setPlaying(ambienceSettings.isPlaying);
-  }, [ambienceSettings.isPlaying]);
+    void audioEngine.setAmbientPlaying(ambienceSettings.ambientPlaying);
+  }, [ambienceSettings.ambientPlaying]);
+
+  useEffect(() => {
+    void audioEngine.setMusicPlaying(ambienceSettings.musicPlaying);
+  }, [ambienceSettings.musicPlaying]);
 
   useEffect(() => {
     let active = true;
@@ -262,10 +384,6 @@ export default function App() {
   }, [ambienceSettings.musicTrackId]);
 
   useEffect(() => {
-    audioEngine.setMusicPaused(ambienceSettings.musicPaused);
-  }, [ambienceSettings.musicPaused]);
-
-  useEffect(() => {
     audioEngine.setMusicLoop(ambienceSettings.musicRepeatMode === 'single');
   }, [ambienceSettings.musicRepeatMode]);
 
@@ -275,7 +393,7 @@ export default function App() {
     });
   }, [nextMusicTrack]);
 
-  // Throttled user activity ping
+  // Throttled user activity ping (drives sessionTracker & stopwatch idle-away guard)
   useEffect(() => {
     let lastPing = 0;
     const onActivity = () => {
@@ -283,6 +401,7 @@ export default function App() {
       if (now - lastPing < 4000) return;
       lastPing = now;
       sessionTracker.recordInteraction();
+      recordTimerActivity(now);
     };
 
     window.addEventListener('keydown', onActivity, { passive: true });
@@ -292,24 +411,48 @@ export default function App() {
       window.removeEventListener('keydown', onActivity);
       window.removeEventListener('pointerdown', onActivity);
     };
-  }, []);
+  }, [recordTimerActivity]);
 
-  // Drive 1s Pomodoro / Stopwatch tick (and credit focus time to the active To-Do)
+  // Sync desktop always-on-top state bidirectionally with Tauri tray menu
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    void getWindowAlwaysOnTop().then((pinned) => {
+      if (active) setWindowPinned(pinned);
+    });
+    const unsubscribe = subscribeWindowAlwaysOnTop((pinned) => {
+      if (active) setWindowPinned(pinned);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isDesktop]);
+
+  // Drive wall-clock-accurate Pomodoro / Stopwatch tick (resistant to background throttling)
   useEffect(() => {
     if (timerStatus !== 'running') return;
-    const id = window.setInterval(() => {
-      const t = useTimerStore.getState();
-      const isFocusing =
-        t.status === 'running' &&
-        (t.settings.mode === 'stopwatch' ||
-          (t.settings.mode === 'pomodoro' && t.phase === 'focus'));
-      if (isFocusing) creditFocus(1);
-      tickTimer();
-    }, 1000);
-    return () => window.clearInterval(id);
+    const syncTick = () => {
+      const creditedFocusSec = tickTimer();
+      if (creditedFocusSec > 0) {
+        creditFocus(creditedFocusSec);
+        if (useTimerStore.getState().status !== 'running') {
+          void useProductivityStore.getState().flushFocus();
+        }
+      }
+    };
+    const id = window.setInterval(syncTick, 500);
+    const onVisibility = () => {
+      if (!document.hidden) syncTick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [timerStatus, tickTimer, creditFocus]);
 
-  // Pomodoro completion → credit a 🍅 to the active To-Do; flush focus time when timer stops
+  // Pomodoro completion → credit a tomato to the active To-Do; flush focus time when timer stops
   useEffect(() => {
     return useTimerStore.subscribe((state, prev) => {
       const productivity = useProductivityStore.getState();
@@ -362,12 +505,13 @@ export default function App() {
     });
   }, [grantBondExp]);
 
-  // Persist pending To-Do focus time & memo drafts when leaving / hiding the page
+  // Persist pending To-Do focus time, memo drafts & diary drafts when leaving / hiding
   useEffect(() => {
     const flushAll = () => {
       const productivity = useProductivityStore.getState();
       void productivity.flushFocus();
       void productivity.flushMemos();
+      void productivity.flushDiaries();
     };
     const onVisibility = () => {
       if (document.hidden) flushAll();
@@ -458,6 +602,14 @@ export default function App() {
     timerSettings.stopwatchGoalMinutes,
   ]);
 
+  const todayPomodoros =
+    analytics?.dailySeries[analytics.dailySeries.length - 1]?.completedGoals ?? 0;
+
+  const weatherBadge =
+    spaceSettings.themeAutoMode === 'weather' && weather
+      ? `${weather.city} ${weather.conditionLabel} ${weather.temperatureC}°`
+      : null;
+
   const handleQuickToggleTimer = useCallback(() => {
     if (timerStatus === 'running') {
       pauseTimer();
@@ -468,11 +620,25 @@ export default function App() {
     }
   }, [timerStatus, pauseTimer, resumeTimer, startTimer]);
 
-  const handleCycleTheme = useCallback(() => {
-    const idx = THEME_ORDER.indexOf(spaceSettings.theme);
-    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length] ?? 'dusk';
-    updateSpaceSettings({ theme: next });
-  }, [spaceSettings.theme, updateSpaceSettings]);
+  const handleResolveAwayCheck = useCallback(
+    (action: AwayCheckAction) => {
+      const deltaSec = resolveAwayCheck(action);
+      if (deltaSec !== 0) {
+        void adjustActiveTodoFocus(deltaSec);
+      }
+    },
+    [resolveAwayCheck, adjustActiveTodoFocus],
+  );
+
+  const openAmbiencePanel = useCallback(
+    (tab: AmbienceTab) => {
+      const shouldOpen = !ambienceOpen || ambienceTab !== tab;
+      closeAllPanels();
+      setAmbienceTab(tab);
+      setAmbienceOpen(shouldOpen);
+    },
+    [ambienceOpen, ambienceTab, closeAllPanels],
+  );
 
   if (loading) {
     return (
@@ -496,6 +662,48 @@ export default function App() {
     );
   }
 
+  const cornerClockElement = (
+    <CornerClock
+      position={spaceSettings.clockPosition}
+      visible={spaceSettings.clockVisible}
+      isIdle={isIdle}
+      compact={isCompactLayout}
+      palette={palette}
+      timerMode={timerMode}
+      timerStatus={timerStatus}
+      timerPhase={timerPhase}
+      timerProgressRatio={timerProgressRatio}
+      standbyLabel={
+        timerMode === 'pomodoro'
+          ? formatCompactTimer(timerSettings.pomodoroMinutes * 60)
+          : '00:00'
+      }
+      activeTimerLabel={activeTimerLabel}
+      focusTaskTitle={timerMode !== 'passive' ? activeTodoTitle : null}
+      todayPomodoros={todayPomodoros}
+      onQuickToggleTimer={handleQuickToggleTimer}
+      onOpenTimerPanel={() => {
+        closeAllPanels();
+        setTimerOpen(true);
+      }}
+      onOpenFocusTask={() => {
+        closeAllPanels();
+        setProductivityTab('todos');
+        setProductivityOpen(true);
+      }}
+    />
+  );
+
+  const miniMusicElement = (
+    <MiniMusicPlayer
+      palette={palette}
+      isIdle={isIdle}
+      compact={isCompactLayout}
+      clockPosition={spaceSettings.clockPosition}
+      onOpenPlaylist={() => openAmbiencePanel('music')}
+    />
+  );
+
   return (
     <div
       className="relative h-screen w-full overflow-hidden select-none"
@@ -511,7 +719,7 @@ export default function App() {
         presetId={ambienceSettings.presetId}
         sceneId={ambienceSettings.builtinImageId}
         deskLampMode={spaceSettings.deskLampMode}
-        musicPlaying={ambienceSettings.isPlaying && !ambienceSettings.musicPaused}
+        musicPlaying={ambienceSettings.musicPlaying}
         isIdle={isIdle}
         timerMode={timerMode}
         timerStatus={timerStatus}
@@ -525,25 +733,20 @@ export default function App() {
 
       <SpaceHudBar
         isIdle={isIdle}
-        theme={spaceSettings.theme}
-        timerMode={timerMode}
-        timerStatus={timerStatus}
-        timerLabel={activeTimerLabel}
-        ambienceActive={ambienceSettings.isPlaying}
+        isCompact={isCompactLayout}
+        ambientPlaying={ambienceSettings.ambientPlaying}
+        musicPlaying={ambienceSettings.musicPlaying}
+        timerRunning={timerStatus === 'running'}
         ambienceOpen={ambienceOpen}
-        timerOpen={timerOpen}
+        settingsOpen={settingsOpen}
+        weatherBadge={weatherBadge}
         palette={palette}
-        onQuickToggleAudio={toggleAmbiencePlaying}
-        onCycleTheme={handleCycleTheme}
-        onToggleAmbience={() => {
-          const next = !ambienceOpen;
+        onQuickToggleAudio={toggleAllAudio}
+        onToggleAmbience={() => openAmbiencePanel('ambient')}
+        onToggleSettings={() => {
+          const next = !settingsOpen;
           closeAllPanels();
-          setAmbienceOpen(next);
-        }}
-        onToggleTimer={() => {
-          const next = !timerOpen;
-          closeAllPanels();
-          setTimerOpen(next);
+          setSettingsOpen(next);
         }}
         onOpenInsights={() => {
           closeAllPanels();
@@ -556,10 +759,6 @@ export default function App() {
           closeAllPanels();
           setProductivityOpen((v) => !v);
         }}
-        companionVisible={spaceSettings.companionVisible}
-        onToggleCompanion={() =>
-          updateSpaceSettings({ companionVisible: !spaceSettings.companionVisible })
-        }
         bondLevel={bondProgress.bondLevel}
         unreadStoryCount={unreadStoryCount}
         onOpenStory={() => {
@@ -573,7 +772,9 @@ export default function App() {
         onToggleWindowPin={() => {
           const next = !windowPinned;
           setWindowPinned(next);
-          void setWindowAlwaysOnTop(next);
+          void setWindowAlwaysOnTop(next).then((ok) => {
+            if (!ok) setWindowPinned(!next);
+          });
         }}
         onToggleWindowCompact={() => {
           const next = !windowCompact;
@@ -582,65 +783,73 @@ export default function App() {
         }}
       />
 
-      <CornerClock
-        position={spaceSettings.clockPosition}
-        visible={spaceSettings.clockVisible}
-        isIdle={isIdle}
-        palette={palette}
-        timerMode={timerMode}
-        timerStatus={timerStatus}
-        timerPhase={timerPhase}
-        timerProgressRatio={timerProgressRatio}
-        standbyLabel={
-          timerMode === 'pomodoro'
-            ? formatCompactTimer(timerSettings.pomodoroMinutes * 60)
-            : '00:00'
-        }
-        activeTimerLabel={activeTimerLabel}
-        focusTaskTitle={timerMode !== 'passive' ? activeTodoTitle : null}
-        onQuickToggleTimer={handleQuickToggleTimer}
-        onOpenTimerPanel={() => {
-          closeAllPanels();
-          setTimerOpen(true);
-        }}
-        onOpenFocusTask={() => {
-          closeAllPanels();
-          setProductivityTab('todos');
-          setProductivityOpen(true);
-        }}
-      />
+      {/* Unified non-overlapping bottom companion bar in compact mini-window vs independent corners in full window */}
+      {isCompactLayout ? (
+        <div className="fixed bottom-3 left-3 right-3 z-20 pointer-events-none flex items-center justify-between gap-2">
+          {miniMusicElement}
+          {cornerClockElement}
+        </div>
+      ) : (
+        <>
+          {cornerClockElement}
+          {miniMusicElement}
+        </>
+      )}
 
-      <MiniMusicPlayer
-        palette={palette}
-        isIdle={isIdle}
-        clockPosition={spaceSettings.clockPosition}
-        onOpenPlaylist={() => {
-          closeAllPanels();
-          setAmbienceOpen(true);
-        }}
-      />
-
-      {productivityOpen && (
+      {productivityOpen && !isCompactLayout && (
         <ProductivityDrawer
           palette={palette}
           isIdle={isIdle}
           tab={productivityTab}
+          diaryDate={diaryDate}
+          todayFocusSec={analytics?.todayDurationSec ?? 0}
+          activeSceneId={ambienceSettings.builtinImageId}
+          weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
           onTabChange={setProductivityTab}
+          onDiaryDateChange={setDiaryDate}
           onClose={() => setProductivityOpen(false)}
         />
       )}
 
       {ambienceOpen && (
-        <AmbiencePopover palette={palette} onClose={() => setAmbienceOpen(false)} />
+        <AmbiencePopover
+          palette={palette}
+          initialTab={ambienceTab}
+          onClose={() => setAmbienceOpen(false)}
+        />
       )}
 
-      {timerOpen && <TimerPopover palette={palette} onClose={() => setTimerOpen(false)} />}
+      {settingsOpen && (
+        <SpaceSettingsPopover
+          palette={palette}
+          weather={weather}
+          weatherLoading={weatherLoading}
+          weatherError={weatherError}
+          onRefreshWeather={(city) => void syncWeatherAtmosphere(city, true)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {timerOpen && (
+        <TimerPopover
+          palette={palette}
+          todayPomodoros={todayPomodoros}
+          onClose={() => setTimerOpen(false)}
+        />
+      )}
 
       {insightsOpen && analytics && (
         <InsightsModal
           analytics={analytics}
           achievements={achievements}
+          diaries={diaries}
           palette={palette}
+          onOpenDiaryDate={(date) => {
+            setInsightsOpen(false);
+            setDiaryDate(date);
+            setProductivityTab('diary');
+            setProductivityOpen(true);
+          }}
           onClose={() => setInsightsOpen(false)}
         />
       )}
@@ -673,7 +882,7 @@ export default function App() {
         onDismiss={() => setToastQueue((prev) => prev.slice(1))}
       />
 
-      <ReminderOverlay palette={palette} />
+      <ReminderOverlay palette={palette} onResolveAwayCheck={handleResolveAwayCheck} />
     </div>
   );
 }

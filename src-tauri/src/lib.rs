@@ -1,13 +1,30 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tauri::{
-    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder},
+    menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager,
+    AppHandle, Emitter, Manager, Wry,
 };
 
-static PINNED_STATE: AtomicBool = AtomicBool::new(false);
+const EVENT_WINDOW_PIN_CHANGED: &str = "window-pin-changed";
 
-fn show_main_window(app: &tauri::AppHandle) {
+struct PinState {
+    pinned: AtomicBool,
+    tray_item: Mutex<Option<CheckMenuItem<Wry>>>,
+}
+
+impl Default for PinState {
+    fn default() -> Self {
+        Self {
+            pinned: AtomicBool::new(false),
+            tray_item: Mutex::new(None),
+        }
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -15,9 +32,41 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn apply_pin_state(app: &AppHandle, pinned: bool) -> Result<bool, String> {
+    if let Some(window) = app.get_webview_window("main") {
+        window
+            .set_always_on_top(pinned)
+            .map_err(|err| err.to_string())?;
+    }
+
+    let state = app.state::<PinState>();
+    state.pinned.store(pinned, Ordering::SeqCst);
+
+    if let Ok(guard) = state.tray_item.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_checked(pinned);
+        }
+    }
+
+    let _ = app.emit(EVENT_WINDOW_PIN_CHANGED, pinned);
+    Ok(pinned)
+}
+
+#[tauri::command]
+fn get_always_on_top(state: tauri::State<'_, PinState>) -> bool {
+    state.pinned.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn set_always_on_top(app: AppHandle, pinned: bool) -> Result<bool, String> {
+    apply_pin_state(&app, pinned)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(PinState::default())
+        .invoke_handler(tauri::generate_handler![get_always_on_top, set_always_on_top])
         .setup(|app| {
             let show_item = MenuItemBuilder::with_id("show", "显示主窗口").build(app)?;
             let pin_item = CheckMenuItemBuilder::with_id("pin", "窗口置顶")
@@ -32,7 +81,9 @@ pub fn run() {
                 .item(&quit_item)
                 .build()?;
 
-            let pin_handle = pin_item.clone();
+            if let Ok(mut guard) = app.state::<PinState>().tray_item.lock() {
+                *guard = Some(pin_item.clone());
+            }
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&tray_menu)
@@ -43,15 +94,11 @@ pub fn run() {
             }
 
             tray_builder
-                .on_menu_event(move |app, event| match event.id().as_ref() {
+                .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show_main_window(app),
                     "pin" => {
-                        let next = !PINNED_STATE.load(Ordering::Relaxed);
-                        PINNED_STATE.store(next, Ordering::Relaxed);
-                        let _ = pin_handle.set_checked(next);
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.set_always_on_top(next);
-                        }
+                        let current = app.state::<PinState>().pinned.load(Ordering::SeqCst);
+                        let _ = apply_pin_state(app, !current);
                     }
                     "quit" => app.exit(0),
                     _ => {}

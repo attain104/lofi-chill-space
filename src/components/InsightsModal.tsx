@@ -1,14 +1,19 @@
-import { useState } from 'react';
-import { Award, CalendarDays, Lock, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Award, BookOpenText, CalendarDays, Lock, X } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import type { EvaluatedAchievement } from '../engines/achievementEngine';
 import type { FocusAnalytics } from '../engines/analyticsEngine';
+import type { DiaryEntry } from '../types';
 import { renderBadgeIcon } from './AchievementToast';
+import { DIARY_MOOD_META, toLocalDateKey } from './ProductivityDrawer';
+import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 
 interface InsightsModalProps {
   analytics: FocusAnalytics;
   achievements: EvaluatedAchievement[];
+  diaries: DiaryEntry[];
   palette: ThemePalette;
+  onOpenDiaryDate: (date: string) => void;
   onClose: () => void;
 }
 
@@ -33,14 +38,28 @@ function formatAchievementProgress(item: EvaluatedAchievement): string {
 export function InsightsModal({
   analytics,
   achievements,
+  diaries,
   palette,
+  onOpenDiaryDate,
   onClose,
 }: InsightsModalProps) {
   const [tab, setTab] = useState<'dashboard' | 'achievements'>('dashboard');
+  const [selectedDate, setSelectedDate] = useState<string>(() => toLocalDateKey());
+
+  const diaryMap = useMemo(() => {
+    const m = new Map<string, DiaryEntry>();
+    for (const d of diaries) m.set(d.date, d);
+    return m;
+  }, [diaries]);
 
   const maxDailySec = Math.max(60, ...analytics.dailySeries.map((d) => d.totalSec));
   const maxSceneSec = Math.max(60, ...analytics.sceneStats.map((s) => s.totalSec));
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
+
+  const todayGoals =
+    analytics.dailySeries[analytics.dailySeries.length - 1]?.completedGoals ?? 0;
+  const selectedCell = analytics.monthCells.find((c) => c.date === selectedDate) ?? null;
+  const selectedDiary = diaryMap.get(selectedDate) ?? null;
 
   return (
     <div
@@ -50,7 +69,7 @@ export function InsightsModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/45 backdrop-blur-sm"
     >
       <div
-        className="w-full max-w-4xl h-[84vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        className="cs-panel-enter cs-washi-card w-full max-w-4xl h-[84vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
         style={{
           backgroundColor: palette.surface,
           borderColor: palette.border,
@@ -114,15 +133,33 @@ export function InsightsModal({
                 <KpiCard
                   label={`${analytics.monthLabel}陪伴`}
                   value={`${analytics.monthlyActiveDays} / ${analytics.monthlyDaysInMonth} 天`}
-                  sub={`累计点亮 ${analytics.activeDaysAllTime} 天`}
+                  sub={`累计点亮 ${analytics.activeDaysAllTime} 天 · 日记 ${diaries.length} 篇`}
                   palette={palette}
                 />
-                <KpiCard
-                  label="达成番茄/目标"
-                  value={`${analytics.completedGoalsCount} 轮`}
-                  sub={`共 ${analytics.totalSessions} 段连线记录`}
-                  palette={palette}
-                />
+                <div
+                  className="rounded-2xl border p-3.5"
+                  style={{ borderColor: palette.border, backgroundColor: palette.bg }}
+                >
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: palette.muted }}>
+                    <span>番茄收获篮</span>
+                    <WatercolorTomatoIcon state="ripe" size={14} />
+                  </div>
+                  <div className="text-lg font-medium font-mono tabular-nums mt-1">
+                    {analytics.completedGoalsCount} 颗
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <TomatoHarvestRow
+                      count={todayGoals}
+                      maxVisible={5}
+                      size={12}
+                      showEmptyPlaceholder
+                      mutedColor={palette.muted}
+                    />
+                    <span className="text-[10px] truncate" style={{ color: palette.muted }}>
+                      今日 {todayGoals} 颗
+                    </span>
+                  </div>
+                </div>
                 <KpiCard
                   label="已解锁成就"
                   value={`${unlockedCount} / ${achievements.length}`}
@@ -171,40 +208,97 @@ export function InsightsModal({
                 </section>
 
                 <section
-                  className="rounded-2xl border p-4"
+                  className="rounded-2xl border p-4 flex flex-col justify-between gap-3"
                   style={{ borderColor: palette.border, backgroundColor: palette.bg }}
                 >
-                  <div className="flex items-center justify-between text-xs mb-3">
-                    <span className="font-medium">{analytics.monthLabel} 打卡日历</span>
-                    <span style={{ color: palette.muted }}>
-                      已点亮 {analytics.monthlyActiveDays} 天
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-3">
+                      <span className="font-medium">{analytics.monthLabel} 打卡与日记</span>
+                      <span className="text-[11px]" style={{ color: palette.muted }}>
+                        点击日期回看或补写日记
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {analytics.monthCells.map((cell) => {
+                        const hasDiary = diaryMap.has(cell.date);
+                        const isSelected = cell.date === selectedDate;
+                        const intensity = cell.active
+                          ? cell.totalSec >= 1800
+                            ? 0.95
+                            : cell.totalSec >= 600
+                              ? 0.65
+                              : 0.38
+                          : 0;
+                        return (
+                          <button
+                            key={cell.date}
+                            type="button"
+                            onClick={() => setSelectedDate(cell.date)}
+                            className="relative h-7 rounded-md border flex items-center justify-center text-[10px] font-mono transition-transform hover:scale-105"
+                            style={{
+                              borderColor: isSelected
+                                ? palette.ink
+                                : cell.active
+                                  ? palette.accent
+                                  : palette.border,
+                              backgroundColor: cell.active ? palette.accent : 'transparent',
+                              opacity: cell.active ? intensity : isSelected ? 0.95 : 0.6,
+                              color: cell.active ? '#ffffff' : palette.muted,
+                              boxShadow: isSelected ? `0 0 0 1px ${palette.accent}` : undefined,
+                            }}
+                            title={`${cell.date}: ${formatDurationHuman(cell.totalSec)}${hasDiary ? ' · 有窗前日记' : ''}`}
+                          >
+                            {cell.dayOfMonth}
+                            {hasDiary && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full"
+                                style={{
+                                  backgroundColor: cell.active ? '#fff8eb' : palette.accent,
+                                }}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {analytics.monthCells.map((cell) => {
-                      const intensity = cell.active
-                        ? cell.totalSec >= 1800
-                          ? 0.95
-                          : cell.totalSec >= 600
-                            ? 0.65
-                            : 0.38
-                        : 0;
-                      return (
-                        <div
-                          key={cell.date}
-                          className="h-6 rounded-md border flex items-center justify-center text-[10px] font-mono"
-                          style={{
-                            borderColor: cell.active ? palette.accent : palette.border,
-                            backgroundColor: cell.active ? palette.accent : 'transparent',
-                            opacity: cell.active ? intensity : 0.55,
-                            color: cell.active ? '#ffffff' : palette.muted,
-                          }}
-                          title={`${cell.date}: ${formatDurationHuman(cell.totalSec)}`}
-                        >
-                          {cell.dayOfMonth}
-                        </div>
-                      );
-                    })}
+
+                  {/* Selected Day Diary Preview & Quick Jump */}
+                  <div
+                    className="rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3"
+                    style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="font-mono font-medium">{selectedDate}</span>
+                        {selectedCell && selectedCell.totalSec > 0 && (
+                          <span style={{ color: palette.muted }}>
+                            专注 {formatDurationHuman(selectedCell.totalSec)}
+                          </span>
+                        )}
+                        {selectedDiary && (
+                          <span style={{ color: palette.accent }}>
+                            {DIARY_MOOD_META[selectedDiary.mood].glyph}{' '}
+                            {DIARY_MOOD_META[selectedDiary.mood].label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] truncate mt-0.5" style={{ color: palette.muted }}>
+                        {selectedDiary?.content.trim()
+                          ? selectedDiary.content.trim()
+                          : '这一天还没有留下窗前日记，点右侧即可记录。'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDiaryDate(selectedDate)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+                      style={{ backgroundColor: palette.accent }}
+                    >
+                      <BookOpenText className="w-3 h-3" />
+                      {selectedDiary ? '查看日记' : '写日记'}
+                    </button>
                   </div>
                 </section>
               </div>
@@ -273,7 +367,13 @@ export function InsightsModal({
                           <span>时长 {formatDurationHuman(s.durationSec)}</span>
                           <span>暂停 {s.interruptions} 次</span>
                           {s.completedGoal && (
-                            <span style={{ color: palette.accent }}>达成目标</span>
+                            <span
+                              className="inline-flex items-center gap-0.5"
+                              style={{ color: palette.accent }}
+                            >
+                              <WatercolorTomatoIcon state="ripe" size={12} />
+                              达成目标
+                            </span>
                           )}
                         </div>
                       </div>

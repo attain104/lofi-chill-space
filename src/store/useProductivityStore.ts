@@ -2,29 +2,37 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   creditTodoFocus,
+  deleteDiary,
   deleteMemo,
   deleteTodo,
   deleteTodos,
+  listDiaries,
   listMemos,
   listTodos,
+  resetTodoFocusInDb,
+  upsertDiary,
   upsertMemo,
   upsertTodo,
 } from '../db';
 import { sessionTracker } from '../engines/sessionTracker';
-import type { MemoNote, TodoItem } from '../types';
+import type { BuiltinBackgroundId, DiaryEntry, DiaryMood, MemoNote, TodoItem } from '../types';
 
 /** Flush accumulated focus seconds to IndexedDB once this many seconds are pending. */
 const FOCUS_FLUSH_THRESHOLD_SEC = 15;
 const MEMO_SAVE_DEBOUNCE_MS = 450;
+const DIARY_SAVE_DEBOUNCE_MS = 450;
 export const TODO_TITLE_MAX = 120;
 export const MEMO_CONTENT_MAX = 4000;
+export const DIARY_CONTENT_MAX = 6000;
 
 const memoSaveTimers = new Map<string, number>();
+const diarySaveTimers = new Map<string, number>();
 
 interface ProductivityStoreState {
   loaded: boolean;
   todos: TodoItem[];
   memos: MemoNote[];
+  diaries: DiaryEntry[];
   activeTodoId: string | null;
   /** Seconds credited in memory but not yet persisted */
   pendingFocusSec: number;
@@ -36,10 +44,12 @@ interface ProductivityStoreState {
   toggleTodo: (id: string) => Promise<void>;
   renameTodo: (id: string, title: string) => Promise<void>;
   removeTodo: (id: string) => Promise<void>;
+  resetTodoFocus: (id: string) => Promise<void>;
   clearCompleted: () => Promise<void>;
   setActiveTodo: (id: string | null) => Promise<void>;
 
   creditFocus: (sec?: number) => void;
+  adjustActiveTodoFocus: (deltaSec: number) => Promise<void>;
   creditPomodoro: () => Promise<void>;
   flushFocus: () => Promise<void>;
 
@@ -48,6 +58,20 @@ interface ProductivityStoreState {
   toggleMemoPin: (id: string) => void;
   removeMemo: (id: string) => Promise<void>;
   flushMemos: () => Promise<void>;
+
+  saveDiary: (
+    date: string,
+    patch: {
+      mood?: DiaryMood;
+      content?: string;
+      focusSecSnapshot?: number;
+      sceneId?: BuiltinBackgroundId;
+      weatherLabel?: string;
+    },
+    immediate?: boolean,
+  ) => void;
+  removeDiary: (date: string) => Promise<void>;
+  flushDiaries: () => Promise<void>;
 }
 
 export function sortMemos(memos: MemoNote[]): MemoNote[] {
@@ -55,6 +79,10 @@ export function sortMemos(memos: MemoNote[]): MemoNote[] {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     return b.updatedAt - a.updatedAt;
   });
+}
+
+export function sortDiaries(diaries: DiaryEntry[]): DiaryEntry[] {
+  return [...diaries].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 function scheduleMemoSave(memo: MemoNote): void {
@@ -67,24 +95,45 @@ function scheduleMemoSave(memo: MemoNote): void {
   memoSaveTimers.set(memo.id, timerId);
 }
 
+function scheduleDiarySave(entry: DiaryEntry): void {
+  const prev = diarySaveTimers.get(entry.date);
+  if (prev !== undefined) window.clearTimeout(prev);
+  const timerId = window.setTimeout(() => {
+    diarySaveTimers.delete(entry.date);
+    void upsertDiary(entry);
+  }, DIARY_SAVE_DEBOUNCE_MS);
+  diarySaveTimers.set(entry.date, timerId);
+}
+
 export const useProductivityStore = create<ProductivityStoreState>()(
   persist(
     (set, get) => ({
       loaded: false,
       todos: [],
       memos: [],
+      diaries: [],
       activeTodoId: null,
       pendingFocusSec: 0,
       pendingTodoId: null,
 
       load: async () => {
-        const [todos, memos] = await Promise.all([listTodos(), listMemos()]);
+        const [todos, memos, diaries] = await Promise.all([
+          listTodos(),
+          listMemos(),
+          listDiaries(),
+        ]);
         const { activeTodoId } = get();
         const activeStillValid =
           activeTodoId !== null && todos.some((t) => t.id === activeTodoId && !t.completed);
         const nextActive = activeStillValid ? activeTodoId : null;
         sessionTracker.setLinkedTodoId(nextActive);
-        set({ todos, memos: sortMemos(memos), activeTodoId: nextActive, loaded: true });
+        set({
+          todos,
+          memos: sortMemos(memos),
+          diaries: sortDiaries(diaries),
+          activeTodoId: nextActive,
+          loaded: true,
+        });
       },
 
       addTodo: async (rawTitle) => {
@@ -100,7 +149,6 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         };
         set((s) => ({ todos: [...s.todos, todo] }));
         await upsertTodo(todo);
-        // Auto-focus the first task when nothing is selected yet
         if (get().activeTodoId === null) {
           await get().setActiveTodo(todo.id);
         }
@@ -146,6 +194,16 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         await deleteTodo(id);
       },
 
+      resetTodoFocus: async (id) => {
+        if (get().pendingTodoId === id) {
+          set({ pendingFocusSec: 0, pendingTodoId: null });
+        }
+        set((s) => ({
+          todos: s.todos.map((t) => (t.id === id ? { ...t, focusSec: 0, pomodoros: 0 } : t)),
+        }));
+        await resetTodoFocusInDb(id);
+      },
+
       clearCompleted: async () => {
         const ids = get()
           .todos.filter((t) => t.completed)
@@ -166,7 +224,6 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         const { activeTodoId, pendingTodoId, pendingFocusSec } = get();
         if (!activeTodoId || sec <= 0) return;
 
-        // Active task switched without a flush: start a fresh pending bucket
         const nextPending = pendingTodoId === activeTodoId ? pendingFocusSec + sec : sec;
         if (pendingTodoId && pendingTodoId !== activeTodoId && pendingFocusSec > 0) {
           void creditTodoFocus(pendingTodoId, pendingFocusSec);
@@ -183,6 +240,20 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         if (nextPending >= FOCUS_FLUSH_THRESHOLD_SEC) {
           void get().flushFocus();
         }
+      },
+
+      adjustActiveTodoFocus: async (deltaSec) => {
+        const { activeTodoId } = get();
+        if (!activeTodoId || deltaSec === 0) return;
+        await get().flushFocus();
+        set((s) => ({
+          todos: s.todos.map((t) =>
+            t.id === activeTodoId
+              ? { ...t, focusSec: Math.max(0, t.focusSec + deltaSec) }
+              : t,
+          ),
+        }));
+        await creditTodoFocus(activeTodoId, deltaSec);
       },
 
       creditPomodoro: async () => {
@@ -223,7 +294,6 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         const content = rawContent.slice(0, MEMO_CONTENT_MAX);
         if (content === target.content) return;
         const updated: MemoNote = { ...target, content, updatedAt: Date.now() };
-        // Keep list order stable while typing; re-sort happens on pin / reload
         set((s) => ({ memos: s.memos.map((m) => (m.id === id ? updated : m)) }));
         scheduleMemoSave(updated);
       },
@@ -259,6 +329,63 @@ export const useProductivityStore = create<ProductivityStoreState>()(
             .map((id) => memos.find((m) => m.id === id))
             .filter((m): m is MemoNote => Boolean(m))
             .map((m) => upsertMemo(m)),
+        );
+      },
+
+      saveDiary: (date, patch, immediate = false) => {
+        const now = Date.now();
+        const existing = get().diaries.find((d) => d.date === date);
+        const next: DiaryEntry = {
+          date,
+          mood: patch.mood ?? existing?.mood ?? 'calm',
+          content: (patch.content ?? existing?.content ?? '').slice(0, DIARY_CONTENT_MAX),
+          focusSecSnapshot: patch.focusSecSnapshot ?? existing?.focusSecSnapshot,
+          sceneId: patch.sceneId ?? existing?.sceneId,
+          weatherLabel: patch.weatherLabel ?? existing?.weatherLabel,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        };
+
+        set((s) => {
+          const rest = s.diaries.filter((d) => d.date !== date);
+          return { diaries: sortDiaries([next, ...rest]) };
+        });
+
+        if (immediate) {
+          const prev = diarySaveTimers.get(date);
+          if (prev !== undefined) {
+            window.clearTimeout(prev);
+            diarySaveTimers.delete(date);
+          }
+          void upsertDiary(next);
+        } else {
+          scheduleDiarySave(next);
+        }
+      },
+
+      removeDiary: async (date) => {
+        const prev = diarySaveTimers.get(date);
+        if (prev !== undefined) {
+          window.clearTimeout(prev);
+          diarySaveTimers.delete(date);
+        }
+        set((s) => ({ diaries: s.diaries.filter((d) => d.date !== date) }));
+        await deleteDiary(date);
+      },
+
+      flushDiaries: async () => {
+        const pendingDates = [...diarySaveTimers.keys()];
+        for (const date of pendingDates) {
+          const timerId = diarySaveTimers.get(date);
+          if (timerId !== undefined) window.clearTimeout(timerId);
+          diarySaveTimers.delete(date);
+        }
+        const { diaries } = get();
+        await Promise.all(
+          pendingDates
+            .map((date) => diaries.find((d) => d.date === date))
+            .filter((d): d is DiaryEntry => Boolean(d))
+            .map((d) => upsertDiary(d)),
         );
       },
     }),

@@ -236,7 +236,7 @@ export function AmbienceLayer({ settings, palette }: AmbienceLayerProps) {
         />
       )}
 
-      {/* Subtle architectural window frame, glass sheen & cozy interior vignette */}
+      {/* Subtle cozy interior edge vignette (clean unobstructed scenery) */}
       {activeBgUrl && (
         <div
           className="absolute inset-0 transition-transform duration-300"
@@ -244,31 +244,9 @@ export function AmbienceLayer({ settings, palette }: AmbienceLayerProps) {
             transform: interactive
               ? 'scale(1.02) translate3d(calc(var(--cs-px, 0) * -6px), calc(var(--cs-py, 0) * -4px), 0)'
               : undefined,
-            boxShadow: 'inset 0 0 120px 24px rgba(14, 11, 9, 0.44)',
+            boxShadow: 'inset 0 0 110px 18px rgba(14, 11, 9, 0.34)',
           }}
-        >
-          <div
-            className="absolute inset-0 border-[10px] sm:border-[14px] opacity-35"
-            style={{
-              borderColor:
-                palette.id === 'paper' || palette.id === 'sage' ? '#6d5742' : '#231b16',
-            }}
-          />
-          <div
-            className="hidden md:block absolute top-0 bottom-0 left-[17%] w-[4px] opacity-[0.17]"
-            style={{
-              backgroundColor:
-                palette.id === 'paper' || palette.id === 'sage' ? '#6d5742' : '#201813',
-            }}
-          />
-          <div
-            className="hidden md:block absolute top-0 bottom-0 right-[17%] w-[4px] opacity-[0.17]"
-            style={{
-              backgroundColor:
-                palette.id === 'paper' || palette.id === 'sage' ? '#6d5742' : '#201813',
-            }}
-          />
-        </div>
+        />
       )}
 
       <div

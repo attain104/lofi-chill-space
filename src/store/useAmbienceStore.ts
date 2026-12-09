@@ -25,7 +25,8 @@ export const DEFAULT_AMBIENCE_SETTINGS: AmbienceSettings = {
   customMusicAssetId: null,
   musicTrackId: DEFAULT_BUILTIN_TRACK_ID,
   musicRepeatMode: 'list',
-  musicPaused: false,
+  ambientPlaying: false,
+  musicPlaying: false,
   ambientVolume: 0.45,
   musicVolume: 0.35,
   speechVolume: 0.9,
@@ -33,23 +34,29 @@ export const DEFAULT_AMBIENCE_SETTINGS: AmbienceSettings = {
   backgroundOpacity: 0.92,
   backgroundBlur: 0,
   interactiveBackground: true,
-  isPlaying: false,
 };
+
+interface LastActiveTracks {
+  ambient: boolean;
+  music: boolean;
+}
 
 interface AmbienceStoreState {
   settings: AmbienceSettings;
   customMusicTracks: AmbienceAssetMeta[];
+  lastActiveTracks: LastActiveTracks;
 
   updateSettings: (partial: Partial<AmbienceSettings>) => void;
   setPreset: (presetId: AmbiencePresetId) => void;
-  togglePlaying: () => void;
+  toggleAmbientPlaying: () => void;
+  toggleMusicPlaying: () => void;
+  toggleAllAudio: () => void;
 
   refreshMusicTracks: () => Promise<void>;
   selectMusicTrack: (trackId: string, autoPlay?: boolean) => void;
   nextMusicTrack: (fromAutoEnd?: boolean) => void;
   prevMusicTrack: () => void;
   cycleMusicRepeatMode: () => void;
-  toggleMusicPlayPause: () => void;
 }
 
 export const useAmbienceStore = create<AmbienceStoreState>()(
@@ -57,6 +64,7 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
     (set, get) => ({
       settings: DEFAULT_AMBIENCE_SETTINGS,
       customMusicTracks: [],
+      lastActiveTracks: { ambient: true, music: true },
 
       updateSettings: (partial) =>
         set((state) => ({
@@ -64,14 +72,70 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
         })),
 
       setPreset: (presetId) =>
+        set((state) => {
+          const hasCustom = Boolean(state.settings.customAmbientAssetId);
+          return {
+            settings: {
+              ...state.settings,
+              presetId,
+              // Selecting 'none' without custom ambient cleanly stops the ambient track
+              ambientPlaying:
+                presetId === 'none' && !hasCustom ? false : state.settings.ambientPlaying,
+            },
+          };
+        }),
+
+      toggleAmbientPlaying: () =>
+        set((state) => {
+          const nextPlaying = !state.settings.ambientPlaying;
+          const needsPreset =
+            nextPlaying &&
+            state.settings.presetId === 'none' &&
+            !state.settings.customAmbientAssetId;
+          return {
+            settings: {
+              ...state.settings,
+              presetId: needsPreset ? 'rain' : state.settings.presetId,
+              ambientPlaying: nextPlaying,
+            },
+          };
+        }),
+
+      toggleMusicPlaying: () =>
         set((state) => ({
-          settings: { ...state.settings, presetId },
+          settings: {
+            ...state.settings,
+            musicPlaying: !state.settings.musicPlaying,
+          },
         })),
 
-      togglePlaying: () =>
-        set((state) => ({
-          settings: { ...state.settings, isPlaying: !state.settings.isPlaying },
-        })),
+      toggleAllAudio: () =>
+        set((state) => {
+          const { ambientPlaying, musicPlaying, presetId, customAmbientAssetId } =
+            state.settings;
+          const anyPlaying = ambientPlaying || musicPlaying;
+          if (anyPlaying) {
+            return {
+              lastActiveTracks: { ambient: ambientPlaying, music: musicPlaying },
+              settings: {
+                ...state.settings,
+                ambientPlaying: false,
+                musicPlaying: false,
+              },
+            };
+          }
+
+          const hasAmbientSource = presetId !== 'none' || Boolean(customAmbientAssetId);
+          const restoreAmbient = state.lastActiveTracks.ambient && hasAmbientSource;
+          const restoreMusic = state.lastActiveTracks.music || !restoreAmbient;
+          return {
+            settings: {
+              ...state.settings,
+              ambientPlaying: restoreAmbient,
+              musicPlaying: restoreMusic,
+            },
+          };
+        }),
 
       refreshMusicTracks: async () => {
         const metas = await listAmbienceAssetMetas('audio');
@@ -100,8 +164,7 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
             ...state.settings,
             musicTrackId: trackId,
             customMusicAssetId: isBuiltinTrackId(trackId) ? null : trackId,
-            musicPaused: autoPlay ? false : state.settings.musicPaused,
-            isPlaying: autoPlay ? true : state.settings.isPlaying,
+            musicPlaying: autoPlay ? true : state.settings.musicPlaying,
           },
         })),
 
@@ -135,8 +198,7 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
             ...state.settings,
             musicTrackId: nextTrack.id,
             customMusicAssetId: nextTrack.kind === 'custom' ? nextTrack.id : null,
-            musicPaused: fromAutoEnd ? state.settings.musicPaused : false,
-            isPlaying: fromAutoEnd ? state.settings.isPlaying : true,
+            musicPlaying: fromAutoEnd ? state.settings.musicPlaying : true,
           },
         }));
       },
@@ -162,8 +224,7 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
             ...state.settings,
             musicTrackId: prevTrack.id,
             customMusicAssetId: prevTrack.kind === 'custom' ? prevTrack.id : null,
-            musicPaused: false,
-            isPlaying: true,
+            musicPlaying: true,
           },
         }));
       },
@@ -176,18 +237,6 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
             settings: { ...state.settings, musicRepeatMode: next },
           };
         }),
-
-      toggleMusicPlayPause: () =>
-        set((state) => {
-          if (!state.settings.isPlaying) {
-            return {
-              settings: { ...state.settings, isPlaying: true, musicPaused: false },
-            };
-          }
-          return {
-            settings: { ...state.settings, musicPaused: !state.settings.musicPaused },
-          };
-        }),
     }),
     {
       name: 'chillspace-ambience-settings',
@@ -195,24 +244,33 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
         settings: {
           ...state.settings,
           // Never auto-start audio on fresh page reload (browser autoplay policy + calm UX)
-          isPlaying: false,
+          ambientPlaying: false,
+          musicPlaying: false,
         },
       }),
       merge: (persisted, current) => {
         const p = persisted as Partial<AmbienceStoreState> | undefined;
-        const persistedSettings = (p?.settings ?? {}) as Partial<AmbienceSettings>;
+        const raw = (p?.settings ?? {}) as Partial<AmbienceSettings> & {
+          isPlaying?: boolean;
+          musicPaused?: boolean;
+        };
+        const { isPlaying: _legacyPlaying, musicPaused: _legacyPaused, ...rest } = raw;
+        void _legacyPlaying;
+        void _legacyPaused;
+
         const migratedTrackId =
-          persistedSettings.musicTrackId !== undefined
-            ? persistedSettings.musicTrackId
-            : persistedSettings.customMusicAssetId ?? DEFAULT_BUILTIN_TRACK_ID;
+          rest.musicTrackId !== undefined
+            ? rest.musicTrackId
+            : rest.customMusicAssetId ?? DEFAULT_BUILTIN_TRACK_ID;
 
         return {
           ...current,
           settings: {
             ...DEFAULT_AMBIENCE_SETTINGS,
-            ...persistedSettings,
+            ...rest,
             musicTrackId: migratedTrackId,
-            isPlaying: false,
+            ambientPlaying: false,
+            musicPlaying: false,
           },
         };
       },

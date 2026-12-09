@@ -4,6 +4,8 @@
  */
 
 export type SpaceTheme = 'paper' | 'sage' | 'dusk' | 'night';
+export type ThemeAutoMode = 'manual' | 'time' | 'weather';
+export type WeatherCondition = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 export type DeskLampMode = 'auto' | 'on' | 'off';
@@ -45,6 +47,9 @@ export interface FocusSession {
 
 export interface SpaceSettings {
   theme: SpaceTheme;
+  themeAutoMode: ThemeAutoMode;
+  weatherCity: string;
+  autoSceneWithWeather: boolean;
   clockPosition: CornerPosition;
   clockVisible: boolean;
   idleFadeSeconds: number;
@@ -87,7 +92,10 @@ export interface AmbienceSettings {
   /** Active track ID in the unified Lo-Fi playlist ('builtin:<id>' or custom asset ID) */
   musicTrackId: string | null;
   musicRepeatMode: MusicRepeatMode;
-  musicPaused: boolean;
+  /** Independent playback switch for ambient soundscape track */
+  ambientPlaying: boolean;
+  /** Independent playback switch for Lo-Fi music track */
+  musicPlaying: boolean;
   ambientVolume: number;
   musicVolume: number;
   /** Reserved for companion voice / story narration track */
@@ -97,7 +105,6 @@ export interface AmbienceSettings {
   backgroundOpacity: number;
   backgroundBlur: number;
   interactiveBackground: boolean;
-  isPlaying: boolean;
 }
 
 export interface AchievementRecord {
@@ -127,6 +134,20 @@ export interface MemoNote {
   content: string;
   pinned: boolean;
   createdAt?: number;
+  updatedAt: number;
+}
+
+export type DiaryMood = 'calm' | 'focused' | 'warm' | 'tired' | 'inspired';
+
+export interface DiaryEntry {
+  /** Local YYYY-MM-DD date string */
+  date: string;
+  mood: DiaryMood;
+  content: string;
+  focusSecSnapshot?: number;
+  sceneId?: BuiltinBackgroundId;
+  weatherLabel?: string;
+  createdAt: number;
   updatedAt: number;
 }
 
