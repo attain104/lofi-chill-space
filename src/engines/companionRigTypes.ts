@@ -142,8 +142,8 @@ export const DEFAULT_RIG_PARAMS: RigParams = {
   bodyZ: 0,
   breath: 0.5,
   hairPhysics: 1.0,
-  breeze: 0.28,
-  writingMotion: 0.75,
+  breeze: 0.18,
+  writingMotion: 0,
 };
 
 export const DEFAULT_LAYER_VISIBILITY: RigLayerVisibility = {
