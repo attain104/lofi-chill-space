@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Coffee, Feather, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Coffee, Feather, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import {
   COMPANION_NAME,
   pickBreakDialogue,
@@ -8,6 +8,19 @@ import {
   type DialogueChoice,
 } from '../config/companionDialogues';
 import type { ThemePalette } from '../config/themes';
+import {
+  preloadRigAssets,
+  XIAOYU_RIG_MANIFEST,
+  type LoadedRigAssets,
+} from '../engines/companionRigEngine';
+import {
+  DEFAULT_LAYER_VISIBILITY,
+  DEFAULT_RIG_PARAMS,
+  type RigDebugOverrides,
+  type RigExpressionId,
+  type RigHairstyleId,
+  type RigPoseId,
+} from '../engines/companionRigTypes';
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
@@ -15,19 +28,8 @@ import type {
   SpaceTheme,
   TimerMode,
 } from '../types';
-
-type VisualPose = 'focus' | 'break' | 'doze';
-
-const POSE_ART: Record<VisualPose, string> = {
-  focus: '/art/companion/desk-focus.webp',
-  break: '/art/companion/desk-break.webp',
-  doze: '/art/companion/desk-doze.webp',
-};
-
-const BLINK_ART: Partial<Record<VisualPose, string>> = {
-  focus: '/art/companion/desk-focus-blink.webp',
-  break: '/art/companion/desk-break-blink.webp',
-};
+import { CompanionRigCanvas, type RigHitTarget } from './CompanionRigCanvas';
+import { RigDebugPanel } from './RigDebugPanel';
 
 interface CompanionStageProps {
   visible: boolean;
@@ -65,175 +67,17 @@ function resolveLampLit(
   );
 }
 
-interface SteamPuff {
-  x: number;
-  y: number;
-  age: number;
-  maxAge: number;
-  r: number;
-  driftPhase: number;
-  driftAmp: number;
+function readInitialRigDebugFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('rigDebug') === '1';
+  } catch {
+    return false;
+  }
 }
 
-interface LampMote {
-  nx: number;
-  ny: number;
-  vx: number;
-  vy: number;
-  r: number;
-  phase: number;
-}
-
-function CompanionDeskFxCanvas({
-  pose,
-  lampLit,
-}: {
-  pose: VisualPose;
-  lampLit: boolean;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const poseRef = useRef<VisualPose>(pose);
-  const lampRef = useRef<boolean>(lampLit);
-  poseRef.current = pose;
-  lampRef.current = lampLit;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
-
-    let w = 480;
-    let h = 268;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    const syncSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width < 10 || rect.height < 10) return;
-      w = rect.width;
-      h = rect.height;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    syncSize();
-    const ro = new ResizeObserver(syncSize);
-    ro.observe(canvas);
-
-    const puffs: SteamPuff[] = [];
-    let spawnAcc = 0;
-
-    // 14 golden dust motes lazily floating inside the brass lamp light cone
-    const motes: LampMote[] = Array.from({ length: 14 }, () => ({
-      nx: 0.21 + Math.random() * 0.22,
-      ny: 0.52 + Math.random() * 0.34,
-      vx: (Math.random() - 0.5) * 0.006,
-      vy: -0.004 - Math.random() * 0.006,
-      r: 0.9 + Math.random() * 1.3,
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    let rafId = 0;
-    let tick = 0;
-
-    const frame = () => {
-      const dt = 0.016;
-      tick += dt;
-      ctx.clearRect(0, 0, w, h);
-
-      // 1) Curling hot tea steam rising from exact mug rim
-      spawnAcc += dt;
-      if (spawnAcc >= 0.42) {
-        spawnAcc = 0;
-        const isBrk = poseRef.current === 'break';
-        const anchorX = w * (isBrk ? 0.502 : 0.696) + (Math.random() - 0.5) * (w * 0.016);
-        const anchorY = h * (isBrk ? 0.585 : 0.795);
-        puffs.push({
-          x: anchorX,
-          y: anchorY,
-          age: 0,
-          maxAge: 2.8 + Math.random() * 1.1,
-          r: Math.max(3, w * 0.009),
-          driftPhase: Math.random() * Math.PI * 2,
-          driftAmp: w * (0.006 + Math.random() * 0.006),
-        });
-      }
-
-      for (let i = puffs.length - 1; i >= 0; i--) {
-        const pf = puffs[i];
-        if (!pf) continue;
-        pf.age += dt;
-        if (pf.age >= pf.maxAge) {
-          puffs.splice(i, 1);
-          continue;
-        }
-        const t = pf.age / pf.maxAge;
-        const rise = t * (h * 0.16);
-        const cx = pf.x + Math.sin(t * 4.5 + pf.driftPhase) * pf.driftAmp * (0.5 + t);
-        const cy = pf.y - rise;
-        const rad = pf.r * (1 + t * 2.4);
-        const alpha = Math.sin(t * Math.PI) * 0.24;
-
-        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-        grad.addColorStop(0, `rgba(255, 250, 242, ${alpha})`);
-        grad.addColorStop(0.55, `rgba(248, 242, 232, ${alpha * 0.45})`);
-        grad.addColorStop(1, 'rgba(248, 242, 232, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 2) Warm golden dust motes floating in the lamp cone when lit
-      if (lampRef.current) {
-        for (const m of motes) {
-          m.nx += m.vx * dt + Math.sin(tick * 0.9 + m.phase) * 0.00018;
-          m.ny += m.vy * dt;
-          if (m.ny < 0.48 || m.nx < 0.19 || m.nx > 0.45) {
-            m.nx = 0.22 + Math.random() * 0.2;
-            m.ny = 0.84 + Math.random() * 0.04;
-          }
-          // Distance fade from cone center (0.31, 0.68)
-          const dx = (m.nx - 0.31) / 0.13;
-          const dy = (m.ny - 0.68) / 0.19;
-          const coneMask = Math.max(0, 1 - Math.hypot(dx, dy));
-          const pulse = 0.55 + 0.45 * Math.sin(tick * 2.1 + m.phase);
-          const alpha = coneMask * pulse * 0.62;
-          if (alpha <= 0.02) continue;
-
-          const mx = m.nx * w;
-          const my = m.ny * h;
-          ctx.fillStyle = `rgba(255, 230, 168, ${alpha})`;
-          ctx.beginPath();
-          ctx.arc(mx, my, m.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      rafId = window.requestAnimationFrame(frame);
-    };
-
-    rafId = window.requestAnimationFrame(frame);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
-  }, []);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="absolute inset-0 w-full h-full pointer-events-none z-10"
-    />
-  );
-}
+const HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
+const GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
 
 export function CompanionStage({
   visible,
@@ -251,15 +95,87 @@ export function CompanionStage({
   onToggleLamp,
   onBreakReply,
 }: CompanionStageProps) {
+  const [assets, setAssets] = useState<LoadedRigAssets>({ images: new Map(), ready: false });
   const [activeBubble, setActiveBubble] = useState<CompanionDialogue | null>(null);
   const [replyText, setReplyText] = useState<string | null>(null);
   const [bubbleSticky, setBubbleSticky] = useState(false);
-  const [isBlinking, setIsBlinking] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+
+  // Modular companion customization (persisted locally)
+  const [hairstyle, setHairstyle] = useState<RigHairstyleId>(() => {
+    try {
+      const saved = window.localStorage.getItem(HAIR_STORAGE_KEY);
+      return saved === 'long' ? 'long' : 'bun';
+    } catch {
+      return 'bun';
+    }
+  });
+  const [glassesOn, setGlassesOn] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(GLASSES_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  // Live2D-style Rig Viewer debug drawer (open via ?rigDebug=1, Ctrl+Shift+L, or subtle pill)
+  const [debugOpen, setDebugOpen] = useState<boolean>(readInitialRigDebugFlag);
+  const [debugPoseOverride, setDebugPoseOverride] = useState<RigPoseId | null>(null);
+  const [debugExprOverride, setDebugExprOverride] = useState<RigExpressionId | null>(null);
+  const [debugOverrides, setDebugOverrides] = useState<RigDebugOverrides>(() => ({
+    enabled: false,
+    autoBlink: true,
+    autoBreath: true,
+    mouseTracking: true,
+    autoTalk: false,
+    params: { ...DEFAULT_RIG_PARAMS },
+    visibility: { ...DEFAULT_LAYER_VISIBILITY, glasses: true },
+  }));
+  const [fps, setFps] = useState<number>(60);
+  const [pendingMotion, setPendingMotion] = useState<{
+    id: number;
+    type: 'nod' | 'tilt' | 'hop' | 'breeze';
+  } | null>(null);
 
   const lastTopicIdRef = useRef<string | null>(null);
   const prevBreakActiveRef = useRef(false);
   const rewardedThisBreakRef = useRef(false);
   const bubbleAutoHideRef = useRef<number | null>(null);
+  const speakTimerRef = useRef<number | null>(null);
+  const motionSeqRef = useRef<number>(1);
+
+  // Preload all 0px-aligned RGBA WebP rig layers once
+  useEffect(() => {
+    let active = true;
+    void preloadRigAssets(XIAOYU_RIG_MANIFEST).then((loaded) => {
+      if (active) setAssets(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist hairstyle / glasses choices
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(HAIR_STORAGE_KEY, hairstyle);
+      window.localStorage.setItem(GLASSES_STORAGE_KEY, glassesOn ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [hairstyle, glassesOn]);
+
+  // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setDebugOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const isBreakActive =
     timerMode === 'pomodoro' &&
@@ -267,63 +183,64 @@ export function CompanionStage({
     (timerStatus === 'running' || timerStatus === 'paused');
 
   const isDoze = isIdle && timerStatus !== 'running' && !isBreakActive;
-  const pose: VisualPose = isBreakActive ? 'break' : isDoze ? 'doze' : 'focus';
+  const isFocusRunning = timerStatus === 'running' && !isBreakActive;
+  const autoPose: RigPoseId = isBreakActive
+    ? 'break'
+    : isDoze
+      ? 'doze'
+      : isFocusRunning
+        ? 'focus'
+        : 'idle';
+
+  const activePose: RigPoseId = debugOpen && debugPoseOverride ? debugPoseOverride : autoPose;
   const lampLit = resolveLampLit(deskLampMode, theme, sceneId);
 
-  // Natural randomized human eye blinking (with occasional double-blink)
-  useEffect(() => {
-    if (!visible || pose === 'doze') {
-      setIsBlinking(false);
-      return;
+  const autoExpression: RigExpressionId = useMemo(() => {
+    if (isDoze) return 'sleepy';
+    if (replyText) return 'happy';
+    if (activeBubble) return isBreakActive ? 'happy' : 'blush';
+    if (isBreakActive) return 'happy';
+    return 'calm';
+  }, [isDoze, replyText, activeBubble, isBreakActive]);
+
+  const activeExpression: RigExpressionId =
+    debugOpen && debugExprOverride ? debugExprOverride : autoExpression;
+
+  const loadedBodyPoses = useMemo(() => {
+    const set = new Set<RigPoseId>();
+    for (const [poseKey, url] of Object.entries(XIAOYU_RIG_MANIFEST.bodies) as Array<
+      [RigPoseId, string]
+    >) {
+      if (assets.images.has(url)) set.add(poseKey);
     }
+    return set;
+  }, [assets]);
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
+  const loadedHairstyles = useMemo(() => {
+    const set = new Set<RigHairstyleId>();
+    for (const [hairKey, spec] of Object.entries(XIAOYU_RIG_MANIFEST.hairstyles) as Array<
+      [RigHairstyleId, (typeof XIAOYU_RIG_MANIFEST.hairstyles)[RigHairstyleId]]
+    >) {
+      if (assets.images.has(spec.back)) set.add(hairKey);
+    }
+    return set;
+  }, [assets]);
 
-    let cancelled = false;
-    const timers = new Set<number>();
+  const pulseSpeaking = useCallback((durationMs = 2300) => {
+    if (speakTimerRef.current !== null) {
+      window.clearTimeout(speakTimerRef.current);
+    }
+    setSpeaking(true);
+    speakTimerRef.current = window.setTimeout(() => {
+      setSpeaking(false);
+      speakTimerRef.current = null;
+    }, durationMs);
+  }, []);
 
-    const scheduleNextBlink = () => {
-      const delay = 2800 + Math.random() * 3400;
-      const t1 = window.setTimeout(() => {
-        if (cancelled) return;
-        setIsBlinking(true);
-        const closeDur = 125 + Math.random() * 35;
-        const t2 = window.setTimeout(() => {
-          if (cancelled) return;
-          setIsBlinking(false);
-
-          // 24% chance of natural double-blink
-          if (Math.random() < 0.24) {
-            const t3 = window.setTimeout(() => {
-              if (cancelled) return;
-              setIsBlinking(true);
-              const t4 = window.setTimeout(() => {
-                if (cancelled) return;
-                setIsBlinking(false);
-                scheduleNextBlink();
-              }, 120);
-              timers.add(t4);
-            }, 105);
-            timers.add(t3);
-          } else {
-            scheduleNextBlink();
-          }
-        }, closeDur);
-        timers.add(t2);
-      }, delay);
-      timers.add(t1);
-    };
-
-    scheduleNextBlink();
-
-    return () => {
-      cancelled = true;
-      for (const id of timers) window.clearTimeout(id);
-    };
-  }, [visible, pose]);
+  const triggerMotion = useCallback((type: 'nod' | 'tilt' | 'hop' | 'breeze') => {
+    motionSeqRef.current += 1;
+    setPendingMotion({ id: motionSeqRef.current, type });
+  }, []);
 
   const clearAutoHide = useCallback(() => {
     if (bubbleAutoHideRef.current !== null) {
@@ -339,6 +256,7 @@ export function CompanionStage({
       setActiveBubble(dialogue);
       setReplyText(null);
       setBubbleSticky(sticky);
+      pulseSpeaking(Math.min(3400, Math.max(1600, dialogue.text.length * 65)));
       if (!sticky) {
         bubbleAutoHideRef.current = window.setTimeout(() => {
           setActiveBubble(null);
@@ -346,7 +264,7 @@ export function CompanionStage({
         }, autoHideMs);
       }
     },
-    [clearAutoHide],
+    [clearAutoHide, pulseSpeaking],
   );
 
   // Automatically pop a warm break dialogue when entering Pomodoro break phase
@@ -359,23 +277,28 @@ export function CompanionStage({
       rewardedThisBreakRef.current = false;
       const topic = pickBreakDialogue(lastTopicIdRef.current);
       showBubble(topic, true);
+      triggerMotion('nod');
     } else if (wasBreak && !isBreakActive) {
       rewardedThisBreakRef.current = false;
       clearAutoHide();
       setActiveBubble(null);
       setReplyText(null);
     }
-  }, [visible, isBreakActive, showBubble, clearAutoHide]);
+  }, [visible, isBreakActive, showBubble, clearAutoHide, triggerMotion]);
 
   // Surface external whisper events (focus start / To-Do completed)
   useEffect(() => {
     if (!visible || !whisperEvent) return;
     showBubble(whisperEvent, false, 4800);
-  }, [visible, whisperEvent, showBubble]);
+    triggerMotion('nod');
+  }, [visible, whisperEvent, showBubble, triggerMotion]);
 
   useEffect(() => {
     return () => {
       clearAutoHide();
+      if (speakTimerRef.current !== null) {
+        window.clearTimeout(speakTimerRef.current);
+      }
     };
   }, [clearAutoHide]);
 
@@ -401,6 +324,8 @@ export function CompanionStage({
       return;
     }
     setReplyText(choice.reply);
+    pulseSpeaking(Math.min(3200, Math.max(1500, choice.reply.length * 65)));
+    triggerMotion('nod');
     if (isBreakActive && !rewardedThisBreakRef.current) {
       rewardedThisBreakRef.current = true;
       onBreakReply?.();
@@ -412,231 +337,247 @@ export function CompanionStage({
     }, 6500);
   };
 
+  const handleHitTarget = useCallback(
+    (target: RigHitTarget) => {
+      if (target === 'lamp') {
+        onToggleLamp(!lampLit);
+      } else if (target === 'companion' || target === 'notebook' || target === 'mug') {
+        handleOpenChat();
+      }
+    },
+    [lampLit, onToggleLamp, handleOpenChat],
+  );
+
   if (!visible) return null;
 
   const companionFilter =
     theme === 'night'
       ? lampLit
-        ? 'brightness(0.9) saturate(0.96) drop-shadow(0 10px 26px rgba(0,0,0,0.48))'
-        : 'brightness(0.76) saturate(0.88) drop-shadow(0 10px 26px rgba(0,0,0,0.52))'
+        ? 'brightness(0.92) saturate(0.96)'
+        : 'brightness(0.74) saturate(0.86)'
       : theme === 'dusk'
         ? lampLit
-          ? 'brightness(0.97) drop-shadow(0 8px 22px rgba(0,0,0,0.36))'
-          : 'brightness(0.86) drop-shadow(0 8px 22px rgba(0,0,0,0.42))'
-        : 'drop-shadow(0 8px 20px rgba(35,28,22,0.22))';
+          ? 'brightness(0.98)'
+          : 'brightness(0.85)'
+        : 'none';
 
   return (
-    <section
-      aria-label="窗前陪伴舞台"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-[10] pointer-events-none flex flex-col items-center w-[min(62vw,480px)] lg:w-[min(64vw,690px)]"
-    >
-      {/* Handwritten Stationery Dialogue Bubble */}
-      {activeBubble && (
+    <>
+      {/* Full-bleed grounded 16:9 study desk + 2.5D Live2D-style Xiaoyu */}
+      <CompanionRigCanvas
+        assets={assets}
+        pose={activePose}
+        expression={activeExpression}
+        hairstyle={hairstyle}
+        glassesOn={glassesOn}
+        lampLit={lampLit}
+        musicPlaying={musicPlaying}
+        speaking={speaking}
+        filterCss={companionFilter}
+        debugOverrides={debugOpen ? debugOverrides : null}
+        pendingMotion={pendingMotion}
+        onHitTarget={handleHitTarget}
+        onFpsUpdate={debugOpen ? setFps : undefined}
+      />
+
+      {/* Subtle music floating notes near Xiaoyu when Lo-Fi plays */}
+      {musicPlaying && activePose !== 'doze' && (
         <div
-          role="status"
-          aria-live="polite"
-          className="cs-panel-enter cs-washi-card pointer-events-auto relative mb-[-3.2rem] sm:mb-[-4.2rem] z-20 w-full max-w-[21.5rem] rounded-2xl border px-4 py-3.5 text-xs shadow-2xl backdrop-blur-xl"
-          style={{
-            backgroundColor: `${palette.surface}f0`,
-            borderColor: isBreakActive ? palette.accent : palette.border,
-            color: palette.ink,
-          }}
+          aria-hidden="true"
+          className="fixed inset-0 z-[12] pointer-events-none select-none overflow-hidden"
         >
           <span
-            aria-hidden="true"
-            className="font-serif text-2xl leading-none select-none pointer-events-none absolute top-2.5 right-14 opacity-15"
-            style={{ color: palette.accent }}
+            className="cs-note-float font-serif absolute left-[58.5%] top-[20%] text-base drop-shadow"
+            style={{ color: palette.accent, animationDelay: '0s' }}
           >
-            ❞
+            ♪
           </span>
-
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="inline-flex items-center gap-1.5">
-              {isBreakActive ? (
-                <Coffee className="w-3.5 h-3.5" style={{ color: palette.accent }} />
-              ) : (
-                <Feather className="w-3.5 h-3.5" style={{ color: palette.accent }} />
-              )}
-              <span className="font-serif text-[13px] font-medium tracking-wider">
-                {COMPANION_NAME}
-              </span>
-              <span className="opacity-35">·</span>
-              <span
-                className="text-[10.5px] tracking-widest uppercase px-1.5 py-0.5 rounded"
-                style={{
-                  backgroundColor: `${palette.accent}18`,
-                  color: palette.accent,
-                }}
-              >
-                {activeBubble.tag}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-0.5">
-              {(bubbleSticky || !activeBubble.choices) && (
-                <button
-                  type="button"
-                  onClick={handleOpenChat}
-                  className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
-                  title="换个话题"
-                  aria-label="换个话题"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  clearAutoHide();
-                  setActiveBubble(null);
-                  setReplyText(null);
-                }}
-                className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
-                title="收起对话"
-                aria-label="收起对话"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em]">
-            {replyText ?? activeBubble.text}
-          </p>
-
-          {!replyText && activeBubble.choices && activeBubble.choices.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {activeBubble.choices.map((choice) => (
-                <button
-                  key={choice.label}
-                  type="button"
-                  onClick={() => handleChooseReply(choice)}
-                  className="cs-tactile-press rounded-full border px-3 py-1 font-serif text-[11.5px] tracking-wide transition-all hover:-translate-y-[1px]"
-                  style={{
-                    borderColor: `${palette.accent}88`,
-                    color: palette.ink,
-                    backgroundColor: `${palette.accent}16`,
-                  }}
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Subtle downward tail */}
-          <div
-            aria-hidden="true"
-            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r border-b"
-            style={{
-              backgroundColor: palette.surface,
-              borderColor: isBreakActive ? palette.accent : palette.border,
-            }}
-          />
+          <span
+            className="cs-note-float font-serif absolute left-[61.5%] top-[25%] text-xs drop-shadow"
+            style={{ color: palette.accent, animationDelay: '1.9s' }}
+          >
+            ♫
+          </span>
         </div>
       )}
 
-      {/* Ghibli Layered Desk + Companion Stage */}
-      <div className="relative w-full aspect-[1024/571] max-h-[54vh] select-none">
-        {/* Warm Desk Lamp Radial Light Halo with soft candle breathe */}
-        <div
-          aria-hidden="true"
-          className={`absolute left-[11%] top-[26%] w-[44%] h-[68%] rounded-full pointer-events-none transition-opacity duration-700 ${
-            lampLit ? 'opacity-100 cs-lamp-flicker' : 'opacity-0'
+      {/* Handwritten Stationery Dialogue Bubble floating cleanly beside Xiaoyu without covering her bun */}
+      {activeBubble && (
+        <section
+          aria-label="小屿对话气泡"
+          className="fixed top-[4.5rem] left-1/2 -translate-x-1/2 md:top-[15%] md:left-[61.5%] md:translate-x-0 z-[25] pointer-events-none flex justify-center w-[min(90vw,21rem)]"
+        >
+          <div
+            role="status"
+            aria-live="polite"
+            className="cs-panel-enter cs-washi-card pointer-events-auto relative w-full rounded-2xl border px-4 py-3.5 text-xs shadow-2xl backdrop-blur-xl"
+            style={{
+              backgroundColor: `${palette.surface}f2`,
+              borderColor: isBreakActive ? palette.accent : palette.border,
+              color: palette.ink,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="font-serif text-2xl leading-none select-none pointer-events-none absolute top-2.5 right-14 opacity-15"
+              style={{ color: palette.accent }}
+            >
+              ❞
+            </span>
+
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="inline-flex items-center gap-1.5">
+                {isBreakActive ? (
+                  <Coffee className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+                ) : (
+                  <Feather className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+                )}
+                <span className="font-serif text-[13px] font-medium tracking-wider">
+                  {COMPANION_NAME}
+                </span>
+                <span className="opacity-35">·</span>
+                <span
+                  className="text-[10.5px] tracking-widest uppercase px-1.5 py-0.5 rounded"
+                  style={{
+                    backgroundColor: `${palette.accent}18`,
+                    color: palette.accent,
+                  }}
+                >
+                  {activeBubble.tag}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-0.5">
+                {(bubbleSticky || !activeBubble.choices) && (
+                  <button
+                    type="button"
+                    onClick={handleOpenChat}
+                    className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
+                    title="换个话题"
+                    aria-label="换个话题"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAutoHide();
+                    setActiveBubble(null);
+                    setReplyText(null);
+                  }}
+                  className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
+                  title="收起对话"
+                  aria-label="收起对话"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em]">
+              {replyText ?? activeBubble.text}
+            </p>
+
+            {!replyText && activeBubble.choices && activeBubble.choices.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {activeBubble.choices.map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    onClick={() => handleChooseReply(choice)}
+                    className="cs-tactile-press rounded-full border px-3 py-1 font-serif text-[11.5px] tracking-wide transition-all hover:-translate-y-[1px]"
+                    style={{
+                      borderColor: `${palette.accent}88`,
+                      color: palette.ink,
+                      backgroundColor: `${palette.accent}16`,
+                    }}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Speech tail pointing left toward Xiaoyu on desktop, downward on compact */}
+            <div
+              aria-hidden="true"
+              className="hidden md:block absolute top-6 -left-1.5 w-3 h-3 rotate-45 border-l border-b"
+              style={{
+                backgroundColor: palette.surface,
+                borderColor: isBreakActive ? palette.accent : palette.border,
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="md:hidden absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r border-b"
+              style={{
+                backgroundColor: palette.surface,
+                borderColor: isBreakActive ? palette.accent : palette.border,
+              }}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Discreet bottom-center pill to open the Live2D-Style Rig Viewer & accessory swap */}
+      {!debugOpen && (
+        <button
+          type="button"
+          onClick={() => setDebugOpen(true)}
+          title="打开 2.5D 骨骼调参器 / 装扮切换 (Ctrl+Shift+L)"
+          className={`hidden sm:inline-flex items-center gap-1.5 fixed bottom-3 left-1/2 -translate-x-1/2 z-[18] rounded-full border px-3 py-1 text-[11px] backdrop-blur-md transition-all duration-300 ${
+            isIdle
+              ? 'opacity-0 pointer-events-none hover:opacity-90'
+              : 'opacity-45 hover:opacity-100'
           }`}
           style={{
-            background:
-              'radial-gradient(circle at 44% 52%, rgba(255, 224, 152, 0.46) 0%, rgba(242, 180, 92, 0.18) 45%, transparent 72%)',
-            mixBlendMode: 'screen',
+            backgroundColor: `${palette.surface}cc`,
+            borderColor: palette.border,
+            color: palette.ink,
+          }}
+        >
+          <SlidersHorizontal className="w-3 h-3" style={{ color: palette.accent }} />
+          <span className="font-serif tracking-wide">2.5D 调参 · 装扮</span>
+        </button>
+      )}
+
+      {/* Live2D-Style Rig Viewer Drawer */}
+      {debugOpen && (
+        <RigDebugPanel
+          pose={activePose}
+          expression={activeExpression}
+          hairstyle={hairstyle}
+          glassesOn={glassesOn}
+          lampLit={lampLit}
+          loadedBodyPoses={loadedBodyPoses}
+          loadedHairstyles={loadedHairstyles}
+          overrides={debugOverrides}
+          fps={fps}
+          onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
+          onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
+          onChangeHairstyle={(nextHair) => setHairstyle(nextHair)}
+          onToggleGlasses={() => {
+            setGlassesOn((prev) => {
+              const next = !prev;
+              setDebugOverrides((ov) => ({
+                ...ov,
+                visibility: { ...ov.visibility, glasses: true },
+              }));
+              return next;
+            });
+          }}
+          onToggleLamp={() => onToggleLamp(!lampLit)}
+          onTriggerMotion={triggerMotion}
+          onUpdateOverrides={setDebugOverrides}
+          onClose={() => {
+            setDebugPoseOverride(null);
+            setDebugExprOverride(null);
+            setDebugOverrides((ov) => ({ ...ov, enabled: false }));
+            setDebugOpen(false);
           }}
         />
-
-        {/* Subtle music floating notes when Lo-Fi plays */}
-        {musicPlaying && (
-          <div aria-hidden="true" className="pointer-events-none z-10">
-            <span
-              className="cs-note-float font-serif absolute left-[63%] top-[21%] text-sm"
-              style={{ color: palette.accent, animationDelay: '0s' }}
-            >
-              ♪
-            </span>
-            <span
-              className="cs-note-float font-serif absolute left-[66.5%] top-[26%] text-xs"
-              style={{ color: palette.accent, animationDelay: '1.9s' }}
-            >
-              ♫
-            </span>
-          </div>
-        )}
-
-        {/* Crossfading Studio Ghibli Poses + Real Eye Blinking + Musical Sway */}
-        <div
-          className={`relative w-full h-full ${
-            musicPlaying && pose !== 'doze' ? 'cs-companion-sway' : 'cs-breathe'
-          }`}
-          style={{ filter: companionFilter, transition: 'filter 500ms ease' }}
-        >
-          {(['focus', 'break', 'doze'] as VisualPose[]).map((key) => {
-            const active = key === pose;
-            const blinkSrc = BLINK_ART[key];
-            return (
-              <div
-                key={key}
-                className={`absolute inset-0 transition-opacity duration-500 ${
-                  active ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                <img
-                  src={POSE_ART[key]}
-                  alt={active ? '书桌前的陪伴伙伴小屿' : ''}
-                  aria-hidden={!active}
-                  draggable={false}
-                  className="absolute inset-0 w-full h-full object-contain object-bottom"
-                />
-                {blinkSrc && (
-                  <img
-                    src={blinkSrc}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    className={`absolute inset-0 w-full h-full object-contain object-bottom transition-opacity duration-75 ${
-                      active && isBlinking ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Live Curling Tea Steam & Golden Lamp Dust Motes */}
-        <CompanionDeskFxCanvas pose={pose} lampLit={lampLit} />
-
-        {/* Interactive Hit Regions */}
-        <button
-          type="button"
-          onClick={() => onToggleLamp(!lampLit)}
-          title={lampLit ? '点击关闭台灯' : '点击打开台灯'}
-          aria-label={lampLit ? '关闭书桌台灯' : '打开书桌台灯'}
-          className="pointer-events-auto z-20 absolute left-[18%] top-[44%] w-[16%] h-[42%] rounded-2xl cursor-pointer bg-transparent hover:bg-amber-200/5 transition-colors focus:outline-none"
-        />
-
-        <button
-          type="button"
-          onClick={handleOpenChat}
-          title="和小屿聊两句"
-          aria-label="和小屿聊两句"
-          className="pointer-events-auto z-20 absolute left-[36%] top-[22%] w-[28%] h-[61%] rounded-3xl cursor-pointer bg-transparent focus:outline-none"
-        />
-
-        <button
-          type="button"
-          onClick={handleOpenChat}
-          title="翻一页笔记"
-          aria-label="翻一页笔记"
-          className="pointer-events-auto z-20 absolute left-[38%] top-[83%] w-[24%] h-[11%] rounded-xl cursor-pointer bg-transparent focus:outline-none"
-        />
-      </div>
-    </section>
+      )}
+    </>
   );
 }

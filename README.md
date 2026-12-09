@@ -20,7 +20,10 @@
 
 ### 1. 「协作通话」式陪伴主舞台
 - **全屏动态窗外风景**：支持切换雨窗、薄雾远山、竹院、深夜星野等多层视差场景（及后续随剧情解锁的新窗景），具备柔和光影、粒子动效与无操作界面自动隐退（Idle Fade）。
-- **陪伴角色与状态演出（已就绪）**：第一人称“远程共作连线”视角——书桌前伙伴「小屿」随状态自然切换**专注伏案写字**、**定时轻声翻页**、**小憩捧杯喝茶**与**空闲闭目打盹**四种姿态；支持点击书桌黄铜台灯开关暖光、随 Lo-Fi 音乐轻晃节拍，在番茄钟小憩、开启专注或完成待办时弹出轻对话气泡与可交互日常话题。
+- **陪伴角色与 2.5D 类 Live2D 骨骼演出（v0.2.0 全新升级）**：第一人称沉浸式窗前书房前景——实木书桌、木窗框、纱帘与桌景静物稳稳落底纹丝不动，透过 55% 原生透明开窗无缝呈现 6 套窗外风景；书桌前伙伴「小屿」由 **26 层 0px 像素对齐原生透明 RGBA WebP（全套仅 567.7 KB）+ 纯前端 2.5D 骨骼物理引擎**实时驱动，支持：
+  - **4 套动作姿态差分**：放松待机、专注执笔写字、休息双手捧茶（桌面茶杯自动隐藏，活水汽无缝切至手心杯沿升起）、托腮打盹；
+  - **5 套表情与 60fps 生命微动**：温柔 / 弯眼笑 / 害羞腮红 / 困倦 / 微惊，配合鼠标瞳孔视线追踪、快闭慢开自然眨眼、对话气泡开口微动、非对称呼吸与前发/左右鬓角/后发独立二阶阻尼弹簧物理；
+  - **模块化换装与交互**：支持 **经典丸子头 ↔ 温柔披肩长发** 发型热切换、**金丝圆眼镜** 佩戴开关、点击黄铜台灯切换真实亮/灭灯态与暖光浮尘，以及内置 **`Live2D-Style Rig Viewer`** 可视化调参面板（底部胶囊 / `Ctrl+Shift+L` / `?rigDebug=1`）。
 - **小窗角落挂机友好**：响应式 HUD 布局，方便缩小浏览器窗口或后续通过 Tauri / Electron 打包为置顶桌面小窗。
 
 ### 2. 四角模块化生产力工具箱
@@ -53,7 +56,10 @@ D:\lofi-chill-space
 ├── public/
 │   └── art/
 │       ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
-│       └── companion/               # 书桌伙伴「小屿」3 套透明分层姿态 + 眨眼差分 WebP（伏案/捧杯/打盹）
+│       ├── rig/                     # v0.2.0 26 层 0px 对齐 2.5D 类 Live2D 原生透明 WebP 资产（窗房/亮灭台灯/4 姿态/6 表情贴片/双发型/眼镜，总计 567.7 KB）
+│       └── companion/               # 故事阅读器立绘与旧版书桌姿态 WebP
+├── scripts/
+│   └── generate-rig-variants.mjs    # Nano Banana 3 官方 API 0px 坐标锁定差分扩展脚本（发型/姿态/穿搭）
 ├── src-tauri/                       # Tauri v2 桌面端外壳（系统托盘、窗口置顶、小窗伴学与图标资源）
 ├── src/
 │   ├── config/
@@ -79,7 +85,9 @@ D:\lofi-chill-space
 │   │   ├── sessionTracker.ts        # 陪伴会话追踪器（30s 心跳存档、专注保活与休眠超长跨度保护）
 │   │   ├── weatherThemeEngine.ts    # 本地时段 / Open-Meteo 实时天气自动色温与窗景匹配引擎
 │   │   ├── analyticsEngine.ts       # 陪伴统计引擎（今日/累计时长、月度打卡日历、14 日趋势、各窗景时长分布）
-│   │   └── achievementEngine.ts     # 类 Steam 成就评估与解锁引擎（含隐藏彩蛋成就）
+│   │   ├── achievementEngine.ts     # 类 Steam 成就评估与解锁引擎（含隐藏彩蛋成就）
+│   │   ├── companionRigTypes.ts     # 2.5D 骨骼参数、图层清单与模块化差分（动作/表情/发型/配饰）类型定义
+│   │   └── companionRigEngine.ts    # 纯 TypeScript 2.5D 类 Live2D 骨骼渲染引擎（视差转头、瞳孔追踪、二阶弹簧物理、自然眨眼与桌面光雾）
 │   ├── store/
 │   │   ├── useSpaceStore.ts         # 空间外观、时间/天气自动主题、角落时钟位置与空闲淡出设置
 │   │   ├── useAmbienceStore.ts      # 独立双音轨播放状态、声景预设与窗景持久化
@@ -91,7 +99,9 @@ D:\lofi-chill-space
 │   │   └── useCompactViewport.ts    # 小窗 / 窄屏自动检测，驱动角落伴学紧凑布局
 │   └── components/
 │       ├── AmbienceLayer.tsx        # 全屏吉卜力窗景视差舞台 + 主题氛围光影
-│       ├── CompanionStage.tsx       # 中央吉卜力书桌陪伴舞台、姿态差分切换、台灯暖光与小憩对话气泡
+│       ├── CompanionStage.tsx       # 沉浸式窗前书房陪伴舞台、状态机联动、右上方不遮脸对话气泡与调参入口
+│       ├── CompanionRigCanvas.tsx   # 16:9 贴底落稳高帧率 2.5D 骨骼画布与像素级精准点击热区（台灯/角色/笔记/茶杯）
+│       ├── RigDebugPanel.tsx        # 内置 Live2D-Style Rig Viewer（全参数滑块、差分热切换、动作触发、图层检视与 JSON 导出）
 │       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/落叶/樱花/飘雪/星轨与点击涟漪粒子
 │       ├── SpaceHudBar.tsx          # 精简顶部协作状态栏（小窗模式下自动收束为极简悬浮角标）
 │       ├── SpaceSettingsPopover.tsx # 空间设置面板（手/时/天气主题联动、伙伴与台灯、时钟偏好）
@@ -129,8 +139,12 @@ D:\lofi-chill-space
    - 新增 `StoryModal.tsx`（5 话分支交互 ADV 故事阅读器，支持可选语音朗读与 Audio Ducking）与 `BondLevelToast.tsx`。
    - 新增可解锁内容：Lv.2 窗景「樱吹暮色」、Lv.3 曲目「星夜慢板」、Lv.4 窗景「冬夜暖炉」与 Lv.5 终章里程碑。
 5. **Milestone 5：桌面端封装 ✅ 已完成**
-   - 接入 Tauri v2 打包为超轻量 Windows 桌面应用（独立免安装 `.exe` 仅 `10.76 MB`，NSIS 安装包 `3.48 MB`，MSI 安装包 `4.65 MB`），并配置严格生产 CSP。
+   - 接入 Tauri v2 打包为超轻量 Windows 桌面应用（独立免安装 `.exe`、NSIS 与 MSI 安装包），并配置严格生产 CSP。
    - 支持系统托盘菜单（显示主窗口 / 窗口置顶 / 退出）与桌面端专属顶栏按钮（窗口置顶与托盘状态双向实时同步、一键切换 `480×360` 角落小窗伴学模式）。
+6. **Milestone 6：Nano Banana 3 分层拆件与 2.5D 类 Live2D 骨骼演出引擎（v0.2.0）✅ 已完成**
+   - 基于 **Nano Banana 3** 原生 4 通道 RGBA 透明生成与 0px 坐标锁定拆件，将主舞台重构为「固定窗房书桌底座 + 26 层模块化 2.5D 骨骼角色（仅 567.7 KB）」，彻底根治整图漂浮感与静态水汽穿帮。
+   - 新增纯前端 2.5D 骨骼渲染器（`companionRigEngine.ts` + `CompanionRigCanvas.tsx`）：支持分层 2.5D 深度视差、前发/左右鬓角/后发二阶阻尼弹簧物理、60fps 眼窝裁剪瞳孔视线追随、三帧平滑眨眼、对话开口微动、台灯真实明暗切换与手捧杯活水汽联动。
+   - 完整解锁 **4 套动作姿态**（待机 / 专注执笔 / 休息捧茶 / 托腮打盹）、**5 套表情 + 6 枚 0px 贴片**、**双发型切换**（经典丸子头 ↔ 披肩长发）与 **金丝圆眼镜** 配饰开关，并内置 `RigDebugPanel.tsx`（`Ctrl+Shift+L` 或 `?rigDebug=1`）可视化调参面板与 `scripts/generate-rig-variants.mjs` 扩展拆层脚本。
 
 ---
 
@@ -143,7 +157,7 @@ cd D:\lofi-chill-space
 # 安装依赖（已安装可直接跳过）
 npm install
 
-# 启动开发服务器
+# 启动开发服务器（访问 http://localhost:5173/?rigDebug=1 或按 Ctrl+Shift+L 打开 2.5D 骨骼调参面板）
 npm run dev
 
 # 类型检查
@@ -157,4 +171,8 @@ npm run build
 
 # 打包为 Windows 桌面应用（输出在 src-tauri/target/release/）
 npm run build:desktop
+
+# 可选：使用 Nano Banana 3 官方 API 生成更多 0px 对齐差分图层（姿态 / 发型）
+# $env:GEMINI_API_KEY="你的Key"
+# node scripts/generate-rig-variants.mjs body-focus
 ```
