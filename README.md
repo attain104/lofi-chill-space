@@ -149,7 +149,7 @@ D:\lofi-chill-space
    - 基于 **Nano Banana 3** 原生 4 通道 RGBA 透明生成与 0px 坐标锁定拆件，将主舞台重构为「固定窗房书桌底座 + 28 层模块化 2.5D 骨骼角色（仅 581.2 KB）」，彻底根治整图漂浮感与静态水汽穿帮。
    - 新增纯前端 2.5D 骨骼渲染器（`companionRigEngine.ts` + `CompanionRigCanvas.tsx`）：支持分层 2.5D 深度视差、前发/左右鬓角/后发二阶阻尼弹簧物理、60fps 3 层眼眶遮罩瞳孔视线追随、三帧平滑眨眼、5 档无重影多音节自然口型动画、台灯真实明暗切换与手捧杯活水汽联动。
    - 完整解锁 **4 套动作姿态**（待机 / 专注执笔 / 休息捧茶 / 托腮打盹）、**5 套表情 + 6 枚 0px 贴片**、**双发型切换**（经典丸子头 ↔ 披肩长发）与 **金丝圆眼镜** 配饰开关，并内置 `RigDebugPanel.tsx`（`Ctrl+Shift+L` 或 `?rigDebug=1`）可视化调参面板与 `scripts/generate-rig-variants.mjs` 扩展拆层脚本。
-7. **Milestone 7：小屿 AI 语音与实时声波口型同步 ✅ 已完成**
+7. **Milestone 7：小屿 AI 语音与实时声波口型同步（v0.3.0）✅ 已完成**
    - **原生双端合成代理**：Rust Tauri 后端（`src-tauri/src/tts.rs`）与 Vite 开发代理中间件（`scripts/viteTtsMiddleware.mjs`）均实现 `Sec-MS-GEC v2` 微软 Edge 神经音合成与通用 HTTP TTS 代理，在不放宽生产 CSP 的前提下零 CORS 稳定运行。
    - **混合多引擎 + 本地缓存**：新增 `voiceEngine.ts` 与 Dexie v3 `voiceCacheRepo.ts`（150 条 LRU 离线缓存），默认免 Key 使用 Edge 神经音（晓伊 / 晓晓 / 晓臻 / 云希），并支持在设置面板切换 OpenAI 兼容接口（一键填入硅基流动 CosyVoice2 / OpenAI）、本地 REST（GPT-SoVITS / CosyVoice / IndexTTS）及浏览器系统语音，支持试听、语速/音量调节与一键清缓存（备份导出自动脱敏 API Key）。
    - **全场景接入与声波口型联动**：全面接入 `CompanionStage.tsx` 日常/专注/休息/待办气泡（支持自动朗读与单句重播/停止）及 `StoryModal.tsx` 5 话故事章节；`audioEngine.ts` 新增语音轨 `AnalyserNode` 实时 RMS 采样与自动 Audio Ducking，驱动 `companionRigEngine.ts` 随真实语音波形自然开合口型。
