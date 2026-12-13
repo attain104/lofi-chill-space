@@ -7,7 +7,7 @@ import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import { ProductivityDrawer } from './components/ProductivityDrawer';
+import { ProductivityDrawer } from './components/productivity/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { SpaceSettingsPopover } from './components/SpaceSettingsPopover';
