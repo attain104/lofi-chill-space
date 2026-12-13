@@ -1,6 +1,8 @@
+import type { RigHairstyleId } from '../types';
+
+export type { RigHairstyleId };
 export type RigPoseId = 'idle' | 'focus' | 'break' | 'doze';
 export type RigExpressionId = 'calm' | 'happy' | 'sleepy' | 'surprised' | 'blush';
-export type RigHairstyleId = 'bun' | 'long';
 
 export interface RigPoint {
   x: number;

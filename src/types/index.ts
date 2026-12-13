@@ -9,6 +9,7 @@ export type WeatherCondition = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 export type DeskLampMode = 'auto' | 'on' | 'off';
+export type RigHairstyleId = 'bun' | 'long';
 export type VoiceProvider = 'edge' | 'openai' | 'custom-get' | 'custom-post' | 'browser' | 'off';
 
 export interface VoiceSettings {
@@ -80,6 +81,8 @@ export interface SpaceSettings {
   clockVisible: boolean;
   idleFadeSeconds: number;
   companionVisible: boolean;
+  companionHairstyle: RigHairstyleId;
+  companionGlasses: boolean;
   deskLampMode: DeskLampMode;
   voice: VoiceSettings;
 }

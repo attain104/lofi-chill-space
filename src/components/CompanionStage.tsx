@@ -86,9 +86,6 @@ function readInitialRigDebugFlag(): boolean {
   }
 }
 
-const HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
-const GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
-
 export const CompanionStage = memo(function CompanionStage({
   visible,
   palette,
@@ -112,25 +109,11 @@ export const CompanionStage = memo(function CompanionStage({
   const [speaking, setSpeaking] = useState(false);
   const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
   const voiceSettings = useSpaceStore((s) => s.settings.voice);
+  const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
+  const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
+  const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
   const voiceSettingsRef = useRef(voiceSettings);
   voiceSettingsRef.current = voiceSettings;
-
-  // Modular companion customization (persisted locally)
-  const [hairstyle, setHairstyle] = useState<RigHairstyleId>(() => {
-    try {
-      const saved = window.localStorage.getItem(HAIR_STORAGE_KEY);
-      return saved === 'long' ? 'long' : 'bun';
-    } catch {
-      return 'bun';
-    }
-  });
-  const [glassesOn, setGlassesOn] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(GLASSES_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
 
   // Live2D-style Rig Viewer debug drawer (open via ?rigDebug=1, Ctrl+Shift+L, or subtle pill)
   const [debugOpen, setDebugOpen] = useState<boolean>(readInitialRigDebugFlag);
@@ -171,16 +154,6 @@ export const CompanionStage = memo(function CompanionStage({
       active = false;
     };
   }, []);
-
-  // Persist hairstyle / glasses choices
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(HAIR_STORAGE_KEY, hairstyle);
-      window.localStorage.setItem(GLASSES_STORAGE_KEY, glassesOn ? '1' : '0');
-    } catch {
-      // ignore storage errors
-    }
-  }, [hairstyle, glassesOn]);
 
   // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer
   useEffect(() => {
@@ -665,16 +638,15 @@ export const CompanionStage = memo(function CompanionStage({
           fps={fps}
           onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
           onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
-          onChangeHairstyle={(nextHair) => setHairstyle(nextHair)}
+          onChangeHairstyle={(nextHair) =>
+            updateSpaceSettings({ companionHairstyle: nextHair })
+          }
           onToggleGlasses={() => {
-            setGlassesOn((prev) => {
-              const next = !prev;
-              setDebugOverrides((ov) => ({
-                ...ov,
-                visibility: { ...ov.visibility, glasses: true },
-              }));
-              return next;
-            });
+            updateSpaceSettings({ companionGlasses: !glassesOn });
+            setDebugOverrides((ov) => ({
+              ...ov,
+              visibility: { ...ov.visibility, glasses: true },
+            }));
           }}
           onToggleLamp={() => onToggleLamp(!lampLit)}
           onTriggerMotion={triggerMotion}

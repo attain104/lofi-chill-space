@@ -235,6 +235,7 @@ export function SpaceSettingsPopover({
     try {
       const text = await file.text();
       const payload = parseAndValidateBackup(text);
+      useProductivityStore.getState().cancelPendingBuffers();
       const summary = await importLocalBackup(payload);
 
       if (payload.preferences?.spaceSettings) {

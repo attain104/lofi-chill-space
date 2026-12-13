@@ -1,7 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
-import type { SpaceSettings, VoiceSettings } from '../types';
+import type { RigHairstyleId, SpaceSettings, VoiceSettings } from '../types';
+
+export const LEGACY_HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
+export const LEGACY_GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enabled: true,
@@ -25,9 +28,37 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   clockVisible: true,
   idleFadeSeconds: 6,
   companionVisible: true,
+  companionHairstyle: 'bun',
+  companionGlasses: false,
   deskLampMode: 'auto',
   voice: DEFAULT_VOICE_SETTINGS,
 };
+
+function readLegacyHairstyle(): RigHairstyleId {
+  if (typeof window === 'undefined') return DEFAULT_SPACE_SETTINGS.companionHairstyle;
+  try {
+    return window.localStorage.getItem(LEGACY_HAIR_STORAGE_KEY) === 'long' ? 'long' : 'bun';
+  } catch {
+    return DEFAULT_SPACE_SETTINGS.companionHairstyle;
+  }
+}
+
+function readLegacyGlasses(): boolean {
+  if (typeof window === 'undefined') return DEFAULT_SPACE_SETTINGS.companionGlasses;
+  try {
+    return window.localStorage.getItem(LEGACY_GLASSES_STORAGE_KEY) === '1';
+  } catch {
+    return DEFAULT_SPACE_SETTINGS.companionGlasses;
+  }
+}
+
+function createInitialSpaceSettings(): SpaceSettings {
+  return {
+    ...DEFAULT_SPACE_SETTINGS,
+    companionHairstyle: readLegacyHairstyle(),
+    companionGlasses: readLegacyGlasses(),
+  };
+}
 
 interface SpaceStoreState {
   settings: SpaceSettings;
@@ -39,8 +70,23 @@ interface SpaceStoreState {
 export const useSpaceStore = create<SpaceStoreState>()(
   persist(
     (set) => ({
-      settings: DEFAULT_SPACE_SETTINGS,
-      updateSettings: (partial) =>
+      settings: createInitialSpaceSettings(),
+      updateSettings: (partial) => {
+        if (typeof window !== 'undefined') {
+          try {
+            if (partial.companionHairstyle !== undefined) {
+              window.localStorage.setItem(LEGACY_HAIR_STORAGE_KEY, partial.companionHairstyle);
+            }
+            if (partial.companionGlasses !== undefined) {
+              window.localStorage.setItem(
+                LEGACY_GLASSES_STORAGE_KEY,
+                partial.companionGlasses ? '1' : '0',
+              );
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
         set((state) => ({
           settings: {
             ...state.settings,
@@ -55,7 +101,8 @@ export const useSpaceStore = create<SpaceStoreState>()(
                 }
               : state.settings.voice,
           },
-        })),
+        }));
+      },
       updateVoiceSettings: (partial) =>
         set((state) => ({
           settings: {
@@ -75,12 +122,24 @@ export const useSpaceStore = create<SpaceStoreState>()(
           persistedSettings.weatherCity.trim().length > 0
             ? persistedSettings.weatherCity
             : DEFAULT_WEATHER_CITY;
+        const mergedHairstyle: RigHairstyleId =
+          persistedSettings.companionHairstyle !== undefined
+            ? persistedSettings.companionHairstyle === 'long'
+              ? 'long'
+              : 'bun'
+            : readLegacyHairstyle();
+        const mergedGlasses: boolean =
+          persistedSettings.companionGlasses !== undefined
+            ? Boolean(persistedSettings.companionGlasses)
+            : readLegacyGlasses();
         return {
           ...current,
           settings: {
             ...DEFAULT_SPACE_SETTINGS,
             ...persistedSettings,
             weatherCity: mergedCity,
+            companionHairstyle: mergedHairstyle,
+            companionGlasses: mergedGlasses,
             voice: {
               ...DEFAULT_VOICE_SETTINGS,
               ...(persistedSettings.voice ?? {}),

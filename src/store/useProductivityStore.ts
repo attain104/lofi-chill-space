@@ -72,6 +72,7 @@ interface ProductivityStoreState {
   ) => void;
   removeDiary: (date: string) => Promise<void>;
   flushDiaries: () => Promise<void>;
+  cancelPendingBuffers: () => void;
 }
 
 export function sortMemos(memos: MemoNote[]): MemoNote[] {
@@ -387,6 +388,18 @@ export const useProductivityStore = create<ProductivityStoreState>()(
             .filter((d): d is DiaryEntry => Boolean(d))
             .map((d) => upsertDiary(d)),
         );
+      },
+
+      cancelPendingBuffers: () => {
+        for (const timerId of memoSaveTimers.values()) {
+          window.clearTimeout(timerId);
+        }
+        memoSaveTimers.clear();
+        for (const timerId of diarySaveTimers.values()) {
+          window.clearTimeout(timerId);
+        }
+        diarySaveTimers.clear();
+        set({ pendingFocusSec: 0, pendingTodoId: null });
       },
     }),
     {

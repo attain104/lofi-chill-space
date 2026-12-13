@@ -37,6 +37,7 @@ vi.mock('./database', () => ({
   },
 }));
 
+import type { SpaceSettings } from '../types';
 import {
   BACKUP_APP_ID,
   exportLocalBackup,
@@ -100,5 +101,38 @@ describe('local JSON backup & restore', () => {
     expect(dbTables.todos.getRows()).toHaveLength(1);
     expect(dbTables.diaries.getRows()).toHaveLength(1);
     expect(dbTables.companion.getRows()).toHaveLength(1);
+  });
+
+  it('preserves companion outfit fields in backup export while strictly redacting customApiKey', async () => {
+    const spaceSettings: SpaceSettings = {
+      theme: 'dusk',
+      themeAutoMode: 'weather',
+      weatherCity: '上海',
+      autoSceneWithWeather: true,
+      clockPosition: 'bottom-right',
+      clockVisible: true,
+      idleFadeSeconds: 6,
+      companionVisible: true,
+      companionHairstyle: 'long',
+      companionGlasses: true,
+      deskLampMode: 'auto',
+      voice: {
+        enabled: true,
+        provider: 'openai',
+        edgeVoice: 'zh-CN-XiaoyiNeural',
+        rate: 0.98,
+        autoSpeakBubbles: true,
+        customEndpoint: 'https://api.example.com/v1/audio/speech',
+        customApiKey: 'sk-secret',
+        customModel: 'tts-1',
+        customVoice: 'alloy',
+        customBodyTemplate: '',
+      },
+    };
+    const exported = await exportLocalBackup({ spaceSettings });
+
+    expect(exported.preferences?.spaceSettings?.companionHairstyle).toBe('long');
+    expect(exported.preferences?.spaceSettings?.companionGlasses).toBe(true);
+    expect(exported.preferences?.spaceSettings?.voice?.customApiKey).toBe('');
   });
 });
