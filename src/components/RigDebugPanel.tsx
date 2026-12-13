@@ -540,3 +540,5 @@ export function RigDebugPanel({
     </aside>
   );
 }
+
+export default RigDebugPanel;

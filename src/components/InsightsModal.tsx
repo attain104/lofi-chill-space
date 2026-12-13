@@ -499,3 +499,5 @@ function KpiCard({
     </div>
   );
 }
+
+export default InsightsModal;

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import type { CompanionDialogue } from '../../config/companionDialogues';
 import type { ThemePalette } from '../../config/themes';
@@ -24,9 +24,10 @@ import type {
   TimerMode,
 } from '../../types';
 import { CompanionRigCanvas, type RigHitTarget } from '../CompanionRigCanvas';
-import { RigDebugPanel } from '../RigDebugPanel';
 import { CompanionBubble } from './CompanionBubble';
 import { useCompanionDialogue } from './useCompanionDialogue';
+
+const LazyRigDebugPanel = lazy(() => import('../RigDebugPanel'));
 
 export interface CompanionStageProps {
   visible: boolean;
@@ -318,38 +319,40 @@ export const CompanionStage = memo(function CompanionStage({
 
       {/* Live2D-Style Rig Viewer Drawer */}
       {debugOpen && (
-        <RigDebugPanel
-          pose={activePose}
-          expression={activeExpression}
-          hairstyle={hairstyle}
-          glassesOn={glassesOn}
-          lampLit={lampLit}
-          loadedBodyPoses={loadedBodyPoses}
-          loadedHairstyles={loadedHairstyles}
-          overrides={debugOverrides}
-          fps={fps}
-          onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
-          onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
-          onChangeHairstyle={(nextHair) =>
-            updateSpaceSettings({ companionHairstyle: nextHair })
-          }
-          onToggleGlasses={() => {
-            updateSpaceSettings({ companionGlasses: !glassesOn });
-            setDebugOverrides((ov) => ({
-              ...ov,
-              visibility: { ...ov.visibility, glasses: true },
-            }));
-          }}
-          onToggleLamp={() => onToggleLamp(!lampLit)}
-          onTriggerMotion={triggerMotion}
-          onUpdateOverrides={setDebugOverrides}
-          onClose={() => {
-            setDebugPoseOverride(null);
-            setDebugExprOverride(null);
-            setDebugOverrides((ov) => ({ ...ov, enabled: false }));
-            setDebugOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyRigDebugPanel
+            pose={activePose}
+            expression={activeExpression}
+            hairstyle={hairstyle}
+            glassesOn={glassesOn}
+            lampLit={lampLit}
+            loadedBodyPoses={loadedBodyPoses}
+            loadedHairstyles={loadedHairstyles}
+            overrides={debugOverrides}
+            fps={fps}
+            onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
+            onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
+            onChangeHairstyle={(nextHair) =>
+              updateSpaceSettings({ companionHairstyle: nextHair })
+            }
+            onToggleGlasses={() => {
+              updateSpaceSettings({ companionGlasses: !glassesOn });
+              setDebugOverrides((ov) => ({
+                ...ov,
+                visibility: { ...ov.visibility, glasses: true },
+              }));
+            }}
+            onToggleLamp={() => onToggleLamp(!lampLit)}
+            onTriggerMotion={triggerMotion}
+            onUpdateOverrides={setDebugOverrides}
+            onClose={() => {
+              setDebugPoseOverride(null);
+              setDebugExprOverride(null);
+              setDebugOverrides((ov) => ({ ...ov, enabled: false }));
+              setDebugOpen(false);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

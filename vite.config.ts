@@ -5,4 +5,28 @@ import { lofiTtsDevPlugin } from './scripts/viteTtsMiddleware.mjs';
 
 export default defineConfig({
   plugins: [react(), lofiTtsDevPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('node_modules')) return undefined;
+          if (
+            normalized.includes('/react/') ||
+            normalized.includes('/react-dom/') ||
+            normalized.includes('/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (normalized.includes('dexie') || normalized.includes('zustand')) {
+            return 'vendor-storage';
+          }
+          if (normalized.includes('lucide-react') || normalized.includes('@tauri-apps')) {
+            return 'vendor-ui';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });

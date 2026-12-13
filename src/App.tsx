@@ -1,17 +1,12 @@
-import { useCallback, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
-import { AmbiencePopover } from './components/ambience/AmbiencePopover';
 import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/companion/CompanionStage';
 import { CornerClock } from './components/CornerClock';
-import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import { ProductivityDrawer } from './components/productivity/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
-import { SpaceSettingsPopover } from './components/settings/SpaceSettingsPopover';
-import { StoryModal } from './components/StoryModal';
 import { TimerPopover } from './components/TimerPopover';
 import { listAllSessions } from './db';
 import { useAppBootstrap } from './hooks/useAppBootstrap';
@@ -29,6 +24,16 @@ import {
   useSpaceStore,
   useTimerStore,
 } from './store';
+
+const LazyProductivityDrawer = lazy(
+  () => import('./components/productivity/ProductivityDrawer'),
+);
+const LazyAmbiencePopover = lazy(() => import('./components/ambience/AmbiencePopover'));
+const LazySpaceSettingsPopover = lazy(
+  () => import('./components/settings/SpaceSettingsPopover'),
+);
+const LazyInsightsModal = lazy(() => import('./components/InsightsModal'));
+const LazyStoryModal = lazy(() => import('./components/StoryModal'));
 
 export default function App() {
   const spaceSettings = useSpaceStore((s) => s.settings);
@@ -124,6 +129,35 @@ export default function App() {
     await Promise.all([loadProductivity(), loadBond(sessions)]);
     await refreshInsights();
   }, [loadProductivity, loadBond, refreshInsights]);
+
+  // Silently warm up frequently used panels during idle time after first paint (never RigDebugPanel)
+  useEffect(() => {
+    if (loading || error) return;
+    const prefetch = () => {
+      void import('./components/productivity/ProductivityDrawer');
+      void import('./components/ambience/AmbiencePopover');
+    };
+    let idleId: number | null = null;
+    const timerId = window.setTimeout(() => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(prefetch, { timeout: 2000 });
+      } else {
+        prefetch();
+      }
+    }, 2000);
+    return () => {
+      window.clearTimeout(timerId);
+      const win = window as Window & {
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (idleId !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+    };
+  }, [loading, error]);
 
   if (loading) {
     return (
@@ -238,38 +272,44 @@ export default function App() {
       )}
 
       {nav.productivityOpen && !isCompactLayout && (
-        <ProductivityDrawer
-          palette={palette}
-          isIdle={isIdle}
-          tab={nav.productivityTab}
-          diaryDate={nav.diaryDate}
-          todayFocusSec={analytics?.todayDurationSec ?? 0}
-          activeSceneId={ambienceSettings.builtinImageId}
-          weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
-          onTabChange={nav.setProductivityTab}
-          onDiaryDateChange={nav.setDiaryDate}
-          onClose={nav.handleCloseProductivity}
-        />
+        <Suspense fallback={null}>
+          <LazyProductivityDrawer
+            palette={palette}
+            isIdle={isIdle}
+            tab={nav.productivityTab}
+            diaryDate={nav.diaryDate}
+            todayFocusSec={analytics?.todayDurationSec ?? 0}
+            activeSceneId={ambienceSettings.builtinImageId}
+            weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
+            onTabChange={nav.setProductivityTab}
+            onDiaryDateChange={nav.setDiaryDate}
+            onClose={nav.handleCloseProductivity}
+          />
+        </Suspense>
       )}
 
       {nav.ambienceOpen && (
-        <AmbiencePopover
-          palette={palette}
-          initialTab={nav.ambienceTab}
-          onClose={nav.handleCloseAmbience}
-        />
+        <Suspense fallback={null}>
+          <LazyAmbiencePopover
+            palette={palette}
+            initialTab={nav.ambienceTab}
+            onClose={nav.handleCloseAmbience}
+          />
+        </Suspense>
       )}
 
       {nav.settingsOpen && (
-        <SpaceSettingsPopover
-          palette={palette}
-          weather={weather}
-          weatherLoading={weatherLoading}
-          weatherError={weatherError}
-          onRefreshWeather={handleRefreshWeather}
-          onDataRestored={handleDataRestored}
-          onClose={nav.handleCloseSettings}
-        />
+        <Suspense fallback={null}>
+          <LazySpaceSettingsPopover
+            palette={palette}
+            weather={weather}
+            weatherLoading={weatherLoading}
+            weatherError={weatherError}
+            onRefreshWeather={handleRefreshWeather}
+            onDataRestored={handleDataRestored}
+            onClose={nav.handleCloseSettings}
+          />
+        </Suspense>
       )}
 
       {nav.timerOpen && (
@@ -281,22 +321,26 @@ export default function App() {
       )}
 
       {nav.insightsOpen && analytics && (
-        <InsightsModal
-          analytics={analytics}
-          achievements={achievements}
-          diaries={diaries}
-          palette={palette}
-          onOpenDiaryDate={nav.handleOpenDiaryDate}
-          onClose={nav.handleCloseInsights}
-        />
+        <Suspense fallback={null}>
+          <LazyInsightsModal
+            analytics={analytics}
+            achievements={achievements}
+            diaries={diaries}
+            palette={palette}
+            onOpenDiaryDate={nav.handleOpenDiaryDate}
+            onClose={nav.handleCloseInsights}
+          />
+        </Suspense>
       )}
 
       {nav.storyOpen && (
-        <StoryModal
-          palette={palette}
-          initialChapterId={nav.storyChapterId}
-          onClose={nav.handleCloseStory}
-        />
+        <Suspense fallback={null}>
+          <LazyStoryModal
+            palette={palette}
+            initialChapterId={nav.storyChapterId}
+            onClose={nav.handleCloseStory}
+          />
+        </Suspense>
       )}
 
       <BondLevelToast

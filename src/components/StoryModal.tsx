@@ -595,3 +595,5 @@ function StoryChapterReader({
     </div>
   );
 }
+
+export default StoryModal;
