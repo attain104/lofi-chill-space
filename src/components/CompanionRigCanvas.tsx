@@ -151,9 +151,15 @@ export function CompanionRigCanvas({
     }
     const engine = engineRef.current;
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let prefersReducedMotion = Boolean(mediaQuery?.matches);
+    const onMotionPrefChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotion = event.matches;
+    };
+    mediaQuery?.addEventListener?.('change', onMotionPrefChange);
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -187,9 +193,10 @@ export function CompanionRigCanvas({
           pointerY: pointerRef.current.y,
           pointerActive: pointerRef.current.active,
           reactionBoost: reactionRef.current,
+          reducedMotion: prefersReducedMotion,
           debug: s.debugOverrides,
         },
-        prefersReducedMotion ? 0.0001 : rawDt,
+        rawDt,
       );
 
       fpsFrames += 1;
@@ -200,14 +207,13 @@ export function CompanionRigCanvas({
         fpsAccum = 0;
       }
 
-      if (!prefersReducedMotion) {
-        rafId = window.requestAnimationFrame(loop);
-      }
+      rafId = window.requestAnimationFrame(loop);
     };
 
     rafId = window.requestAnimationFrame(loop);
     return () => {
       window.cancelAnimationFrame(rafId);
+      mediaQuery?.removeEventListener?.('change', onMotionPrefChange);
     };
   }, [assets]);
 

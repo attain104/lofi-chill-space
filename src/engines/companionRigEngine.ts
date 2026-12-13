@@ -121,6 +121,8 @@ export interface CompanionRuntimeState {
   pointerActive: boolean;
   /** Temporary excitement/reaction impulse (e.g., clicked character or completed To-Do) */
   reactionBoost: number;
+  /** True when OS/browser requests reduced motion (softens sway without freezing the rig) */
+  reducedMotion?: boolean;
   debug: RigDebugOverrides | null;
 }
 
@@ -135,6 +137,11 @@ function clamp(v: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * clamp(t, 0, 1);
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 /** Asymmetric natural human breathing curve (inhale 42%, soft exhale 58%) */
@@ -261,11 +268,31 @@ export class CompanionRigEngine {
   private pendingDoubleBlink = false;
 
   // Occasional autonomous glance-up & calm notebook gaze shifts during focus mode
-  private focusGlanceTimer = 35;
+  private focusGlanceTimer = 18;
   private focusGlanceRemaining = 0;
-  private focusGazeTimer = 3.2;
-  private focusGazeX = -0.18;
-  private focusGazeY = 0.58;
+  private focusGazeTimer = 2.6;
+  private focusGazeX = -0.22;
+  private focusGazeY = 0.64;
+
+  // Organic living attention state machine for relaxed idle / break poses
+  private idleActionTimer = 2.4;
+  private idleHeadX = 0;
+  private idleHeadY = 0;
+  private idleHeadZ = 0;
+  private idleGazeX = 0;
+  private idleGazeY = 0;
+
+  // Pointer activity detector so mouse follow smoothly hands back to organic idle life
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private pointerIdleAge = 10;
+
+  // Intermittent natural window breeze gusts (visible sway followed by calm stillness)
+  private breezeCooldown = 3.2;
+  private breezeGustAge = 0;
+  private breezeGustDuration = 0;
+  private breezeGustDir = 1;
+  private breezeGustStrength = 0;
 
   // Atmospheric desk particles in rig coordinate space (1344x756)
   private steamPuffs: SteamPuff[] = [];
@@ -471,9 +498,9 @@ export class CompanionRigEngine {
       ? { ...dbg.params }
       : { ...DEFAULT_RIG_PARAMS };
 
-    // Autonomous breathing (calm resting adult cadence: ~10-12 breaths/min)
+    // Autonomous breathing (calm, clearly visible resting adult cadence)
     if (!manualMode || dbg?.autoBreath) {
-      const cycleSec = state.pose === 'doze' ? 6.4 : state.pose === 'focus' ? 5.6 : 4.9;
+      const cycleSec = state.pose === 'doze' ? 6.0 : state.pose === 'focus' ? 5.3 : 4.6;
       const breathVal = naturalBreathWave(this.time / cycleSec);
       target.breath = breathVal;
     }
@@ -485,78 +512,165 @@ export class CompanionRigEngine {
       target.eyeOpenR = manualMode ? Math.min(target.eyeOpenR, openVal) : openVal;
     }
 
+    // Track pointer motion age so active cursor movement gets crisp 2.5D follow,
+    // while a parked cursor gracefully hands control back to organic idle glances.
+    if (state.pointerActive) {
+      if (
+        Math.abs(state.pointerX - this.lastPointerX) > 0.004 ||
+        Math.abs(state.pointerY - this.lastPointerY) > 0.004
+      ) {
+        this.pointerIdleAge = 0;
+        this.lastPointerX = state.pointerX;
+        this.lastPointerY = state.pointerY;
+      } else {
+        this.pointerIdleAge += dt;
+      }
+    } else {
+      this.pointerIdleAge = Math.min(10, this.pointerIdleAge + dt * 2.5);
+    }
+
+    const motionScale = state.reducedMotion ? 0.45 : 1;
+
     // Autonomous behavior when not manually locked
     if (!manualMode) {
-      // Rare, unhurried glance up & non-periodic notebook gaze shifts in focus mode
+      // Unhurried glance up & readable notebook gaze shifts in focus mode
       if (state.pose === 'focus') {
         if (this.focusGlanceRemaining > 0) {
           this.focusGlanceRemaining -= dt;
         } else {
           this.focusGlanceTimer -= dt;
           if (this.focusGlanceTimer <= 0) {
-            this.focusGlanceRemaining = 2.4 + Math.random() * 1.2;
-            this.focusGlanceTimer = 45 + Math.random() * 40;
+            this.focusGlanceRemaining = 2.6 + Math.random() * 1.2;
+            this.focusGlanceTimer = 26 + Math.random() * 24;
           }
         }
         this.focusGazeTimer -= dt;
         if (this.focusGazeTimer <= 0) {
-          this.focusGazeTimer = 2.8 + Math.random() * 4.2;
-          this.focusGazeX = -0.26 + Math.random() * 0.2;
-          this.focusGazeY = 0.52 + Math.random() * 0.14;
+          this.focusGazeTimer = 2.4 + Math.random() * 2.8;
+          this.focusGazeX = -0.52 + Math.random() * 0.7;
+          this.focusGazeY = 0.54 + Math.random() * 0.24;
         }
       } else {
         this.focusGlanceRemaining = 0;
       }
 
+      // Organic idle/break attention shifts (window glance, warm tilt, mug glance)
+      if (state.pose === 'idle' || state.pose === 'break') {
+        this.idleActionTimer -= dt;
+        if (this.idleActionTimer <= 0) {
+          this.idleActionTimer = 3.2 + Math.random() * 4.0;
+          const pick = Math.random();
+          if (pick < 0.3) {
+            // Soft glance toward the window scenery
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            this.idleHeadX = dir * (0.28 + Math.random() * 0.24);
+            this.idleHeadY = -0.14 - Math.random() * 0.14;
+            this.idleHeadZ = dir * (0.15 + Math.random() * 0.14);
+            this.idleGazeX = dir * (0.48 + Math.random() * 0.32);
+            this.idleGazeY = -0.22 - Math.random() * 0.18;
+          } else if (pick < 0.58) {
+            // Gentle curious head tilt toward the user
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            this.idleHeadX = dir * (0.08 + Math.random() * 0.14);
+            this.idleHeadY = -0.02 + (Math.random() - 0.5) * 0.12;
+            this.idleHeadZ = dir * (0.24 + Math.random() * 0.18);
+            this.idleGazeX = -dir * 0.14;
+            this.idleGazeY = 0.04;
+          } else if (pick < 0.8) {
+            // Calm glance down toward desk / tea mug
+            this.idleHeadX = 0.14 + Math.random() * 0.16;
+            this.idleHeadY = 0.2 + Math.random() * 0.14;
+            this.idleHeadZ = 0.1 + Math.random() * 0.1;
+            this.idleGazeX = 0.26 + Math.random() * 0.2;
+            this.idleGazeY = 0.42 + Math.random() * 0.18;
+          } else {
+            // Relaxed centered gaze back to you
+            this.idleHeadX = (Math.random() - 0.5) * 0.14;
+            this.idleHeadY = (Math.random() - 0.5) * 0.1;
+            this.idleHeadZ = (Math.random() - 0.5) * 0.14;
+            this.idleGazeX = (Math.random() - 0.5) * 0.2;
+            this.idleGazeY = (Math.random() - 0.5) * 0.14;
+          }
+        }
+      }
+
       const px = state.pointerActive ? clamp(state.pointerX, -1, 1) : 0;
       const py = state.pointerActive ? clamp(state.pointerY, -1, 1) : 0;
+      const follow = state.pointerActive ? 1 - smoothstep(2.8, 5.6, this.pointerIdleAge) : 0;
+      const ptrW = follow * (state.reducedMotion ? 0.55 : 1);
+      const idleW = (1 - follow * 0.85) * motionScale;
+
       const subtleWanderX =
-        Math.sin(this.time * 0.19) * 0.035 + Math.sin(this.time * 0.31 + 1.4) * 0.02;
-      const subtleWanderY = Math.cos(this.time * 0.17) * 0.025;
+        Math.sin(this.time * 0.34) * 0.065 + Math.sin(this.time * 0.59 + 1.4) * 0.035;
+      const subtleWanderY = Math.cos(this.time * 0.28) * 0.045;
 
       if (state.pose === 'focus') {
         const glancingUp = this.focusGlanceRemaining > 0 || state.speaking;
-        // Keep head & body rock-steady and distraction-free while studying/writing
-        target.headX = glancingUp ? px * 0.28 : -0.08;
-        target.headY = glancingUp ? py * 0.16 : 0.32;
-        target.headZ = glancingUp ? px * 0.09 : -0.06;
-        target.gazeX = glancingUp ? px * 0.55 : this.focusGazeX;
-        target.gazeY = glancingUp ? py * 0.35 : this.focusGazeY;
-        target.breeze = 0.1;
+        // Keep head & torso calm and rock-steady while writing; lift gently when glancing up or speaking
+        target.headX = glancingUp ? px * 0.48 * ptrW : -0.1;
+        target.headY = glancingUp ? -0.04 + py * 0.26 * ptrW : 0.34;
+        target.headZ = glancingUp ? px * 0.2 * ptrW + 0.08 : -0.08;
+        target.bodyX = 0;
+        target.bodyZ = glancingUp ? px * 0.08 * ptrW : 0;
+        target.gazeX = glancingUp ? px * 0.76 * ptrW : this.focusGazeX;
+        target.gazeY = glancingUp ? py * 0.52 * ptrW : this.focusGazeY;
+        target.breeze = 0.22 * motionScale;
         target.writingMotion = 0;
       } else if (state.pose === 'break') {
-        target.headX = px * 0.4 + subtleWanderX;
-        target.headY = -0.04 + py * 0.24 + subtleWanderY;
-        target.headZ = px * 0.14 + Math.sin(this.time * 0.24) * 0.025;
-        target.gazeX = px * 0.68 + subtleWanderX * 0.4;
-        target.gazeY = py * 0.44;
-        target.breeze = 0.18;
+        target.headX = clamp(px * 0.68 * ptrW + (this.idleHeadX * 0.9 + subtleWanderX) * idleW, -1, 1);
+        target.headY = clamp(
+          -0.04 + py * 0.45 * ptrW + (this.idleHeadY * 0.85 + subtleWanderY) * idleW,
+          -1,
+          1,
+        );
+        target.headZ = clamp(
+          px * 0.32 * ptrW + (this.idleHeadZ + Math.sin(this.time * 0.36) * 0.055) * idleW,
+          -1,
+          1,
+        );
+        target.bodyX = 0;
+        target.bodyZ = clamp(px * 0.14 * ptrW + this.idleHeadX * 0.07 * idleW, -0.3, 0.3);
+        target.gazeX = clamp(px * 0.88 * ptrW + this.idleGazeX * idleW, -1, 1);
+        target.gazeY = clamp(py * 0.72 * ptrW + this.idleGazeY * idleW, -1, 1);
+        target.breeze = 0.32 * motionScale;
         target.writingMotion = 0;
       } else if (state.pose === 'doze') {
         // Keep cheek nestled snugly inside her raised right palm while breathing softly
         target.headX = -0.06;
         target.headY = 0.12;
         target.headZ = -0.15;
+        target.bodyX = 0;
+        target.bodyZ = 0;
         target.gazeX = 0;
         target.gazeY = 0.3;
-        target.breeze = 0.08;
+        target.breeze = 0.14 * motionScale;
         target.writingMotion = 0;
       } else {
         // idle
-        target.headX = px * 0.42 + subtleWanderX;
-        target.headY = py * 0.26 + subtleWanderY;
-        target.headZ = px * 0.14 + Math.sin(this.time * 0.22) * 0.025;
-        target.gazeX = px * 0.72;
-        target.gazeY = py * 0.48;
-        target.breeze = 0.18;
+        target.headX = clamp(px * 0.74 * ptrW + (this.idleHeadX + subtleWanderX) * idleW, -1, 1);
+        target.headY = clamp(py * 0.5 * ptrW + (this.idleHeadY + subtleWanderY) * idleW, -1, 1);
+        target.headZ = clamp(
+          px * 0.34 * ptrW + (this.idleHeadZ + Math.sin(this.time * 0.34) * 0.05) * idleW,
+          -1,
+          1,
+        );
+        target.bodyX = 0;
+        target.bodyZ = clamp(px * 0.16 * ptrW + this.idleHeadX * 0.08 * idleW, -0.3, 0.3);
+        target.gazeX = clamp(px * 0.92 * ptrW + this.idleGazeX * idleW, -1, 1);
+        target.gazeY = clamp(py * 0.78 * ptrW + this.idleGazeY * idleW, -1, 1);
+        target.breeze = 0.34 * motionScale;
         target.writingMotion = 0;
       }
 
-      // Whisper-subtle organic tilt only while relaxing in idle/break with music
-      // (never bob headY or rock/slide torso, and stay completely still during focus/doze)
+      // Soft organic head-tilt warmth only while relaxing in idle/break with music
+      // (never bob headY or rock/slide torso, and stay completely calm during focus/doze)
       if (state.musicPlaying && (state.pose === 'idle' || state.pose === 'break')) {
         const moodEnvelope = 0.45 + 0.55 * Math.sin(this.time * 0.21);
-        target.headZ += Math.sin(this.time * 1.05) * 0.03 * moodEnvelope;
+        target.headZ = clamp(
+          target.headZ + Math.sin(this.time * 1.05) * 0.065 * moodEnvelope * motionScale,
+          -1,
+          1,
+        );
       }
 
       // Expression tinting
@@ -601,14 +715,16 @@ export class CompanionRigEngine {
       const u = clamp(this.motionAge / Math.max(0.01, this.motionDuration), 0, 1);
       const env = Math.sin(u * Math.PI);
       if (this.motionType === 'nod') {
-        target.headY = clamp(target.headY + Math.sin(u * Math.PI * 2.2) * 0.55 * env, -1, 1);
+        target.headY = clamp(target.headY + Math.sin(u * Math.PI * 2.2) * 0.65 * env, -1, 1);
+        target.headZ = clamp(target.headZ + 0.16 * env, -1, 1);
       } else if (this.motionType === 'tilt') {
-        target.headZ = clamp(target.headZ + 0.68 * env, -1, 1);
-        target.headX = clamp(target.headX + 0.2 * env, -1, 1);
+        target.headZ = clamp(target.headZ + 0.78 * env, -1, 1);
+        target.headX = clamp(target.headX + 0.28 * env, -1, 1);
+        target.bodyZ = clamp(target.bodyZ + 0.16 * env, -1, 1);
       } else if (this.motionType === 'hop') {
-        hopOffsetY = -Math.abs(Math.sin(u * Math.PI * 2)) * 10 * (1 - u * 0.35);
+        hopOffsetY = -Math.abs(Math.sin(u * Math.PI * 2)) * 12 * (1 - u * 0.35);
       } else if (this.motionType === 'breeze') {
-        extraBreeze = env * 1.1;
+        extraBreeze = env * 1.35;
       }
       if (u >= 1) this.motionType = 'none';
     }
@@ -649,50 +765,79 @@ export class CompanionRigEngine {
     this.prevHeadZ = this.cur.headZ;
     this.prevBodyX = this.cur.bodyX;
 
+    // Intermittent natural window breeze gusts (smooth bell curve, calm stillness between gusts)
+    let intermittentGust = 0;
+    if (!manualMode && !state.reducedMotion) {
+      if (this.breezeGustDuration > 0) {
+        this.breezeGustAge += dt;
+        const u = clamp(this.breezeGustAge / this.breezeGustDuration, 0, 1);
+        const env = Math.pow(Math.sin(u * Math.PI), 1.35);
+        intermittentGust = env * this.breezeGustStrength * this.breezeGustDir;
+        if (u >= 1) {
+          this.breezeGustDuration = 0;
+          this.breezeCooldown = 4.2 + Math.random() * 5.2;
+        }
+      } else {
+        this.breezeCooldown -= dt;
+        if (this.breezeCooldown <= 0) {
+          this.breezeGustAge = 0;
+          this.breezeGustDuration = 2.2 + Math.random() * 1.6;
+          this.breezeGustDir = Math.random() < 0.68 ? 1 : -1;
+          this.breezeGustStrength = 0.55 + Math.random() * 0.45;
+        }
+      }
+    }
+
     const physScale = this.cur.hairPhysics * hairSpec.swayScale;
     const breezeNow = this.cur.breeze + extraBreeze;
-    const gustA =
-      (Math.sin(this.time * 0.78) * 0.6 + Math.sin(this.time * 1.42 + 0.8) * 0.4) * breezeNow;
-    const gustB =
-      (Math.sin(this.time * 0.68 + 1.1) * 0.65 + Math.cos(this.time * 1.24) * 0.35) * breezeNow;
+    const gustWaveA =
+      (Math.sin(this.time * 1.15) * 0.55 + Math.sin(this.time * 2.1 + 0.8) * 0.45) * breezeNow;
+    const gustWaveB =
+      (Math.sin(this.time * 0.98 + 1.1) * 0.6 + Math.cos(this.time * 1.85) * 0.4) * breezeNow;
+    const gustA = gustWaveA + intermittentGust * (0.45 + breezeNow * 1.4);
+    const gustB = gustWaveB + intermittentGust * (0.4 + breezeNow * 1.55);
 
     const k = hairSpec.springStiffness;
     const c = hairSpec.springDamping;
 
-    const bangsSwayX = this.bangsSpringX.step(
-      (-headVelX * 1.75 - bodyVelX * 0.9 + gustA * 1.7) * physScale,
-      k * 1.15,
-      c * 1.05,
-      dt,
+    const bangsSwayX = clamp(
+      this.bangsSpringX.step(
+        (-headVelX * 2.4 - bodyVelX * 1.1 + gustA * 3.1) * physScale,
+        k * 1.15,
+        c * 1.0,
+        dt,
+      ),
+      -5.5,
+      5.5,
     );
     const bangsSwayRot = this.bangsSpringRot.step(
-      (-headVelZ * 0.024 - this.cur.headZ * 0.032 + gustA * 0.015) * physScale,
-      k * 1.08,
-      c,
+      (-headVelZ * 0.036 - this.cur.headZ * 0.044 + gustA * 0.028) * physScale,
+      k * 1.05,
+      c * 0.96,
       dt,
     );
     const sideLRot = this.sideLSpringRot.step(
-      (-headVelX * 0.034 - headVelZ * 0.042 - this.cur.headZ * 0.055 + gustA * 0.028) * physScale,
-      k * 0.86,
-      c * 0.88,
-      dt,
-    );
-    const sideRRot = this.sideRSpringRot.step(
-      (-headVelX * 0.034 - headVelZ * 0.042 - this.cur.headZ * 0.055 + gustB * 0.028) * physScale,
-      k * 0.82,
-      c * 0.86,
-      dt,
-    );
-    const backHairX = this.backHairSpringX.step(
-      (-headVelX * 2.3 - bodyVelX * 1.4 + gustB * 2.5) * physScale,
-      k * 0.72,
+      (-headVelX * 0.052 - headVelZ * 0.058 - this.cur.headZ * 0.072 + gustA * 0.068) * physScale,
+      k * 0.84,
       c * 0.82,
       dt,
     );
-    const backHairRot = this.backHairSpringRot.step(
-      (-headVelZ * 0.028 - this.cur.headZ * 0.045 + gustB * 0.02) * physScale,
-      k * 0.7,
+    const sideRRot = this.sideRSpringRot.step(
+      (-headVelX * 0.052 - headVelZ * 0.058 - this.cur.headZ * 0.072 + gustB * 0.068) * physScale,
+      k * 0.8,
       c * 0.8,
+      dt,
+    );
+    const backHairX = this.backHairSpringX.step(
+      (-headVelX * 3.1 - bodyVelX * 1.6 + gustB * 4.8) * physScale,
+      k * 0.7,
+      c * 0.78,
+      dt,
+    );
+    const backHairRot = this.backHairSpringRot.step(
+      (-headVelZ * 0.04 - this.cur.headZ * 0.062 + gustB * 0.046) * physScale,
+      k * 0.68,
+      c * 0.76,
       dt,
     );
 
@@ -735,25 +880,26 @@ export class CompanionRigEngine {
     const { pivots } = this.manifest;
     const breathDelta = this.cur.breath - 0.5; // -0.5 .. +0.5
     // Keep elbows, forearms & desk contact edge pinned at 0px vertical lift;
-    // breathing expands the chest gently upward from the desk anchor only.
+    // breathing expands the chest gently and visibly upward from the desk anchor only.
     const breathScaleAmp =
-      state.pose === 'focus' ? 0.0045 : state.pose === 'doze' ? 0.007 : 0.006;
+      (state.pose === 'focus' ? 0.0085 : state.pose === 'doze' ? 0.0125 : 0.0115) *
+      (state.reducedMotion ? 0.6 : 1);
     const bodyShiftX = this.cur.bodyX * 7.5;
     const bodyShiftY = hopOffsetY * 0.65;
-    const bodyRotRad = this.cur.bodyZ * 0.026; // ~±1.5°
+    const bodyRotRad = this.cur.bodyZ * 0.036; // ~±2.1° soft desk-grounded lean
     const bodyScaleY = 1 + breathDelta * breathScaleAmp;
     const bodyScaleX = 1 - breathDelta * (breathScaleAmp * 0.28);
     const invBodyScaleX = 1 / bodyScaleX;
     const invBodyScaleY = 1 / bodyScaleY;
 
     // Head local transform relative to neck pivot (rides shoulders cleanly without extra breath bob)
-    const headShiftX = this.cur.headX * 5.2;
-    const headShiftY = this.cur.headY * 5.6 + hopOffsetY * 0.35;
-    const headRotRad = this.cur.headZ * 0.145; // ±8.3° smooth tilt
+    const headShiftX = this.cur.headX * 8.5;
+    const headShiftY = this.cur.headY * 7.8 + hopOffsetY * 0.35;
+    const headRotRad = this.cur.headZ * 0.165; // ±9.5° expressive smooth tilt
     // Subtle 2.5D foreshortening when turning head left/right or pitching up/down
-    const headScaleX = 1 - Math.abs(this.cur.headX) * 0.028;
-    const headScaleY = 1 - Math.abs(this.cur.headY) * 0.022;
-    const headSkewX = -this.cur.headX * 0.022;
+    const headScaleX = 1 - Math.abs(this.cur.headX) * 0.036;
+    const headScaleY = 1 - Math.abs(this.cur.headY) * 0.026;
+    const headSkewX = -this.cur.headX * 0.032;
 
     ctx.save();
     // Apply Body bone transform around desk contact anchor (so elbows stay grounded!)
@@ -771,8 +917,8 @@ export class CompanionRigEngine {
       ctx.translate(-pivots.neck.x, -pivots.neck.y);
 
       const bp = hairSpec.backPivot;
-      const backParallaxX = -this.cur.headX * 7.5 + backHairX;
-      const backParallaxY = -this.cur.headY * 5.5;
+      const backParallaxX = -this.cur.headX * 9.5 + backHairX;
+      const backParallaxY = -this.cur.headY * 6.5;
       ctx.translate(bp.x + backParallaxX, bp.y + backParallaxY);
       ctx.rotate(backHairRot);
       ctx.translate(-bp.x, -bp.y);
@@ -902,7 +1048,7 @@ export class CompanionRigEngine {
     // Optional gold round glasses (inherits full head + feature parallax!)
     if (vis.glasses && state.glassesOn) {
       ctx.save();
-      ctx.translate(this.cur.headX * 2.2, this.cur.headY * 1.4);
+      ctx.translate(this.cur.headX * 3.0, this.cur.headY * 1.9);
       drawImg(this.manifest.accessories.glasses);
       ctx.restore();
     }
@@ -914,7 +1060,7 @@ export class CompanionRigEngine {
       // Left dangling side lock
       ctx.save();
       const sl = hairSpec.sideLeftPivot;
-      ctx.translate(sl.x + this.cur.headX * 7.8 + bangsSwayX * 0.45, sl.y + this.cur.headY * 5.2);
+      ctx.translate(sl.x + this.cur.headX * 7.5 + bangsSwayX * 0.45, sl.y + this.cur.headY * 5.8);
       ctx.rotate(sideLRot);
       ctx.translate(-sl.x, -sl.y);
       drawImg(hairSpec.sideLeft);
@@ -923,7 +1069,7 @@ export class CompanionRigEngine {
       // Right dangling side lock
       ctx.save();
       const sr = hairSpec.sideRightPivot;
-      ctx.translate(sr.x + this.cur.headX * 7.8 + bangsSwayX * 0.45, sr.y + this.cur.headY * 5.2);
+      ctx.translate(sr.x + this.cur.headX * 7.5 + bangsSwayX * 0.45, sr.y + this.cur.headY * 5.8);
       ctx.rotate(sideRRot);
       ctx.translate(-sr.x, -sr.y);
       drawImg(hairSpec.sideRight);
@@ -932,7 +1078,7 @@ export class CompanionRigEngine {
       // Front wispy bangs
       ctx.save();
       const bgp = hairSpec.bangsPivot;
-      ctx.translate(bgp.x + this.cur.headX * 9.0 + bangsSwayX, bgp.y + this.cur.headY * 6.0);
+      ctx.translate(bgp.x + this.cur.headX * 7.8 + bangsSwayX, bgp.y + this.cur.headY * 6.2);
       ctx.rotate(bangsSwayRot);
       ctx.translate(-bgp.x, -bgp.y);
       drawImg(hairSpec.bangs);

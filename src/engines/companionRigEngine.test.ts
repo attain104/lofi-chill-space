@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CompanionRigEngine,
   XIAOYU_RIG_MANIFEST,
@@ -125,13 +125,18 @@ function baseState(overrides: Partial<CompanionRuntimeState> = {}): CompanionRun
     pointerY: 0,
     pointerActive: false,
     reactionBoost: 0,
+    reducedMotion: false,
     debug: null,
     ...overrides,
   };
 }
 
-describe('CompanionRigEngine natural calm motion', () => {
-  it('keeps head and body completely steady in focus pose even with music playing and moving cursor', () => {
+describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps head and body rock-steady in focus pose even with music playing and moving cursor', () => {
     const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
     const assets = createMockAssets();
     const { ctx, draws, resetDraws } = createTrackingContext();
@@ -210,24 +215,131 @@ describe('CompanionRigEngine natural calm motion', () => {
     expect(span(deskAnchorXs)).toBeLessThan(0.001);
     expect(span(deskAnchorYs)).toBeLessThan(0.001);
 
-    // Gentle, natural chest breathing at neck (~1.33px peak-to-peak, well under 2.2px)
+    // Clearly visible yet calm chest breathing at neck (~2.5px peak-to-peak, far below old 10.5px heave)
     const neckBreathSpan = span(neckYs);
-    expect(neckBreathSpan).toBeGreaterThan(0.8);
-    expect(neckBreathSpan).toBeLessThan(2.2);
+    expect(neckBreathSpan).toBeGreaterThan(1.8);
+    expect(neckBreathSpan).toBeLessThan(3.4);
 
     // Skull proportions stay constant across the breath cycle (no face squash/stretch)
     expect(span(headScaleYs)).toBeLessThan(0.001);
   });
 
-  it('never rocks or slides torso horizontally in idle/break when music plays', () => {
+  it('delivers unmistakable 2.5D head turn, hair depth parallax & grounded shoulder follow in idle pose', () => {
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const assets = createMockAssets();
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    const measureAtPointer = (px: number, py: number) => {
+      for (let i = 0; i < 45; i++) {
+        resetDraws();
+        engine.stepAndRender(
+          ctx,
+          assets,
+          baseState({
+            pose: 'idle',
+            musicPlaying: false,
+            pointerActive: true,
+            pointerX: px,
+            pointerY: py,
+          }),
+          0.025,
+        );
+      }
+      const bodyDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.bodies.idle)!;
+      const headDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.sclera)!;
+      const bangsDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.bun.bangs)!;
+      const backDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.bun.back)!;
+
+      const deskPt = applyPoint(
+        bodyDraw.matrix,
+        XIAOYU_RIG_MANIFEST.pivots.torso.x,
+        XIAOYU_RIG_MANIFEST.pivots.torso.y,
+      );
+      const headPt = applyPoint(
+        headDraw.matrix,
+        XIAOYU_RIG_MANIFEST.pivots.headCenter.x,
+        XIAOYU_RIG_MANIFEST.pivots.headCenter.y,
+      );
+      const bangsPt = applyPoint(
+        bangsDraw.matrix,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.x,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.y,
+      );
+      const backPt = applyPoint(
+        backDraw.matrix,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.backPivot.x,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.backPivot.y,
+      );
+      return { snap: engine.getSnapshotParams(), deskPt, headPt, bangsPt, backPt };
+    };
+
+    const left = measureAtPointer(-0.95, -0.5);
+    const right = measureAtPointer(0.95, 0.5);
+
+    // Head visibly turns & tilts across left-to-right cursor sweep
+    expect(right.headPt.x - left.headPt.x).toBeGreaterThan(10);
+    expect(right.snap.headZ - left.snap.headZ).toBeGreaterThan(0.5);
+    // Shoulders subtly lean with gaze while elbows stay pinned to desk
+    expect(right.snap.bodyZ - left.snap.bodyZ).toBeGreaterThan(0.2);
+    expect(Math.abs(right.deskPt.x - left.deskPt.x)).toBeLessThan(0.001);
+    expect(Math.abs(right.deskPt.y - left.deskPt.y)).toBeLessThan(0.001);
+
+    // True 2.5D depth parallax: bangs travel further forward than back hair moves backward
+    const leftDepthSep = left.bangsPt.x - left.backPt.x;
+    const rightDepthSep = right.bangsPt.x - right.backPt.x;
+    expect(rightDepthSep - leftDepthSep).toBeGreaterThan(18);
+  });
+
+  it('stays naturally alive in idle without mouse input via organic glances & intermittent breeze', () => {
+    // Deterministic random sequence that triggers window glance + breeze gust
+    const seq = [0.1, 0.2, 0.6, 0.5, 0.4, 0.8, 0.3, 0.7];
+    let idx = 0;
+    vi.spyOn(Math, 'random').mockImplementation(() => seq[idx++ % seq.length]!);
+
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const assets = createMockAssets();
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    const headXs: number[] = [];
+    const bangsRelativeXs: number[] = [];
+
+    // Run 8 seconds with no mouse movement at all
+    for (let i = 0; i < 320; i++) {
+      resetDraws();
+      engine.stepAndRender(
+        ctx,
+        assets,
+        baseState({ pose: 'idle', pointerActive: false, musicPlaying: false }),
+        0.025,
+      );
+      const headDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.sclera)!;
+      const bangsDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.bun.bangs)!;
+      const headPt = applyPoint(
+        headDraw.matrix,
+        XIAOYU_RIG_MANIFEST.pivots.headCenter.x,
+        XIAOYU_RIG_MANIFEST.pivots.headCenter.y,
+      );
+      const bangsPt = applyPoint(
+        bangsDraw.matrix,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.x,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.y,
+      );
+      headXs.push(headPt.x);
+      bangsRelativeXs.push(bangsPt.x - headPt.x);
+    }
+
+    const span = (vals: number[]) => Math.max(...vals) - Math.min(...vals);
+    expect(span(headXs)).toBeGreaterThan(2.5);
+    expect(span(bangsRelativeXs)).toBeGreaterThan(2.0);
+  });
+
+  it('never adds vertical bobblehead nodding or horizontal torso sliding from music in idle/break', () => {
     for (const pose of ['idle', 'break'] as const) {
+      vi.spyOn(Math, 'random').mockReturnValue(0.45);
       const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+      const engineQuiet = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
       const assets = createMockAssets();
       const { ctx } = createTrackingContext();
-
-      const headYsWithMusic: number[] = [];
-      const engineQuiet = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
-      const headYsQuiet: number[] = [];
 
       for (let i = 0; i < 160; i++) {
         engine.stepAndRender(ctx, assets, baseState({ pose, musicPlaying: true }), 0.025);
@@ -236,16 +348,28 @@ describe('CompanionRigEngine natural calm motion', () => {
         const sQuiet = engineQuiet.getSnapshotParams();
 
         expect(sMusic.bodyX).toBe(0);
-        expect(sMusic.bodyZ).toBe(0);
-        headYsWithMusic.push(sMusic.headY);
-        headYsQuiet.push(sQuiet.headY);
-      }
-
-      // Music must not add vertical bobblehead nodding to headY
-      for (let i = 0; i < headYsWithMusic.length; i++) {
-        expect(Math.abs(headYsWithMusic[i]! - headYsQuiet[i]!)).toBeLessThan(1e-6);
+        expect(Math.abs(sMusic.bodyZ - sQuiet.bodyZ)).toBeLessThan(1e-6);
+        expect(Math.abs(sMusic.headY - sQuiet.headY)).toBeLessThan(1e-6);
       }
     }
+  });
+
+  it('stays responsive instead of freezing when reducedMotion is enabled', () => {
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const assets = createMockAssets();
+    const { ctx } = createTrackingContext();
+
+    for (let i = 0; i < 40; i++) {
+      engine.stepAndRender(
+        ctx,
+        assets,
+        baseState({ pose: 'idle', pointerActive: true, pointerX: 0.9, reducedMotion: true }),
+        0.025,
+      );
+    }
+    const snap = engine.getSnapshotParams();
+    expect(snap.headX).toBeGreaterThan(0.2);
+    expect(snap.gazeX).toBeGreaterThan(0.35);
   });
 
   it('preserves manual debug overrides in RigDebugPanel mode', () => {
