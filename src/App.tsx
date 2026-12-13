@@ -10,7 +10,7 @@ import { MiniMusicPlayer } from './components/MiniMusicPlayer';
 import { ProductivityDrawer } from './components/productivity/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
-import { SpaceSettingsPopover } from './components/SpaceSettingsPopover';
+import { SpaceSettingsPopover } from './components/settings/SpaceSettingsPopover';
 import { StoryModal } from './components/StoryModal';
 import { TimerPopover } from './components/TimerPopover';
 import { listAllSessions } from './db';
