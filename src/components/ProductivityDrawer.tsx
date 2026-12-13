@@ -62,11 +62,11 @@ export function ProductivityDrawer({
   onDiaryDateChange,
   onClose,
 }: ProductivityDrawerProps) {
-  const todos = useProductivityStore((s) => s.todos);
-  const memos = useProductivityStore((s) => s.memos);
-  const diaries = useProductivityStore((s) => s.diaries);
-
-  const openCount = useMemo(() => todos.filter((t) => !t.completed).length, [todos]);
+  const openCount = useProductivityStore((s) =>
+    s.todos.reduce((n, t) => n + (t.completed ? 0 : 1), 0),
+  );
+  const memoCount = useProductivityStore((s) => s.memos.length);
+  const diaryCount = useProductivityStore((s) => s.diaries.length);
 
   return (
     <aside
@@ -92,8 +92,8 @@ export function ProductivityDrawer({
           {(
             [
               { id: 'todos', label: '待办', icon: ListTodo, count: openCount },
-              { id: 'memos', label: '便签', icon: StickyNote, count: memos.length },
-              { id: 'diary', label: '日记', icon: BookOpenText, count: diaries.length },
+              { id: 'memos', label: '便签', icon: StickyNote, count: memoCount },
+              { id: 'diary', label: '日记', icon: BookOpenText, count: diaryCount },
             ] as const
           ).map((item) => {
             const Icon = item.icon;

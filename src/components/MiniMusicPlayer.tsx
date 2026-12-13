@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   ListOrdered,
   Pause,
@@ -62,7 +62,50 @@ function VinylDiscIcon({
   );
 }
 
-export function MiniMusicPlayer({
+function MusicProgressBar({
+  accent,
+  border,
+  compact,
+  isMusicPlaying,
+}: {
+  accent: string;
+  border: string;
+  compact: boolean;
+  isMusicPlaying: boolean;
+}) {
+  const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
+    audioEngine.getMusicProgress(),
+  );
+
+  useEffect(() => {
+    return audioEngine.subscribeMusicProgress(setProgress);
+  }, []);
+
+  const progressRatio =
+    progress.durationSec && progress.durationSec > 0
+      ? Math.min(1, Math.max(0, progress.currentSec / progress.durationSec))
+      : 0;
+
+  return (
+    <div
+      className={`absolute bottom-0 left-0 right-0 ${
+        compact ? 'h-[2px]' : 'h-[2.5px]'
+      } pointer-events-none`}
+      style={{ backgroundColor: `${border}55` }}
+    >
+      <div
+        className="h-full transition-all duration-300"
+        style={{
+          width: `${progressRatio * 100}%`,
+          backgroundColor: accent,
+          boxShadow: !compact && isMusicPlaying ? `0 0 8px ${accent}` : undefined,
+        }}
+      />
+    </div>
+  );
+}
+
+export const MiniMusicPlayer = memo(function MiniMusicPlayer({
   palette,
   isIdle,
   compact = false,
@@ -76,14 +119,6 @@ export function MiniMusicPlayer({
   const prevMusicTrack = useAmbienceStore((s) => s.prevMusicTrack);
   const cycleMusicRepeatMode = useAmbienceStore((s) => s.cycleMusicRepeatMode);
 
-  const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
-    audioEngine.getMusicProgress(),
-  );
-
-  useEffect(() => {
-    return audioEngine.subscribeMusicProgress(setProgress);
-  }, []);
-
   const playlist = useMemo(
     () => buildMusicPlaylist(customMusicTracks),
     [customMusicTracks],
@@ -94,11 +129,6 @@ export function MiniMusicPlayer({
   const isMusicPlaying = settings.musicPlaying && Boolean(activeTrack);
   const repeatMeta = REPEAT_META[settings.musicRepeatMode];
   const RepeatIcon = repeatMeta.icon;
-
-  const progressRatio =
-    progress.durationSec && progress.durationSec > 0
-      ? Math.min(1, Math.max(0, progress.currentSec / progress.durationSec))
-      : 0;
 
   if (!activeTrack) return null;
 
@@ -178,18 +208,12 @@ export function MiniMusicPlayer({
             </button>
           </div>
 
-          <div
-            className="absolute bottom-0 left-0 right-0 h-[2px] pointer-events-none"
-            style={{ backgroundColor: `${palette.border}55` }}
-          >
-            <div
-              className="h-full transition-all duration-300"
-              style={{
-                width: `${progressRatio * 100}%`,
-                backgroundColor: palette.accent,
-              }}
-            />
-          </div>
+          <MusicProgressBar
+            accent={palette.accent}
+            border={palette.border}
+            compact
+            isMusicPlaying={isMusicPlaying}
+          />
         </div>
       </aside>
     );
@@ -310,20 +334,13 @@ export function MiniMusicPlayer({
         </div>
 
         {/* Warm glowing filament progress bar */}
-        <div
-          className="absolute bottom-0 left-0 right-0 h-[2.5px] pointer-events-none"
-          style={{ backgroundColor: `${palette.border}55` }}
-        >
-          <div
-            className="h-full transition-all duration-300"
-            style={{
-              width: `${progressRatio * 100}%`,
-              backgroundColor: palette.accent,
-              boxShadow: isMusicPlaying ? `0 0 8px ${palette.accent}` : undefined,
-            }}
-          />
-        </div>
+        <MusicProgressBar
+          accent={palette.accent}
+          border={palette.border}
+          compact={false}
+          isMusicPlaying={isMusicPlaying}
+        />
       </div>
     </aside>
   );
-}
+});

@@ -45,7 +45,7 @@ import {
   type AwayCheckAction,
 } from './store';
 import type { AmbienceTab, ProductivityTab } from './types/ui';
-import { formatCompactTimer, toLocalDateKey } from './utils/date';
+import { toLocalDateKey } from './utils/date';
 import {
   getWindowAlwaysOnTop,
   isDesktopRuntime,
@@ -58,12 +58,9 @@ export default function App() {
   const spaceSettings = useSpaceStore((s) => s.settings);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
 
-  const timerSettings = useTimerStore((s) => s.settings);
-  const timerMode = timerSettings.mode;
+  const timerMode = useTimerStore((s) => s.settings.mode);
   const timerStatus = useTimerStore((s) => s.status);
   const timerPhase = useTimerStore((s) => s.phase);
-  const timerElapsedSec = useTimerStore((s) => s.elapsedSec);
-  const timerRemainingSec = useTimerStore((s) => s.remainingSec);
   const startTimer = useTimerStore((s) => s.startTimer);
   const pauseTimer = useTimerStore((s) => s.pauseTimer);
   const resumeTimer = useTimerStore((s) => s.resumeTimer);
@@ -84,8 +81,8 @@ export default function App() {
   const activeTodoTitle = useProductivityStore((s) =>
     s.activeTodoId ? (s.todos.find((t) => t.id === s.activeTodoId)?.title ?? null) : null,
   );
-  const openTodoCount = useProductivityStore(
-    (s) => s.todos.filter((t) => !t.completed).length,
+  const openTodoCount = useProductivityStore((s) =>
+    s.todos.reduce((n, t) => n + (t.completed ? 0 : 1), 0),
   );
 
   const bondProgress = useBondStore((s) => s.progress);
@@ -484,7 +481,7 @@ export default function App() {
   // Companion cheer & small EXP reward when completing a To-Do item
   useEffect(() => {
     return useProductivityStore.subscribe((state, prev) => {
-      if (!prev.loaded || !state.loaded) return;
+      if (!prev.loaded || !state.loaded || state.todos === prev.todos) return;
       const newlyDone = state.todos.find((t) => {
         if (!t.completed) return false;
         const old = prev.todos.find((p) => p.id === t.id);
@@ -558,42 +555,6 @@ export default function App() {
     }
   }, [loading, refreshInsights]);
 
-  const activeTimerLabel =
-    timerMode !== 'passive' && (timerStatus === 'running' || timerStatus === 'paused')
-      ? timerMode === 'pomodoro'
-        ? formatCompactTimer(timerRemainingSec)
-        : formatCompactTimer(timerElapsedSec, '+')
-      : null;
-
-  const timerProgressRatio = useMemo(() => {
-    if (timerMode === 'pomodoro') {
-      const totalSec =
-        (timerPhase === 'focus'
-          ? timerSettings.pomodoroMinutes
-          : timerSettings.breakMinutes) * 60;
-      if (totalSec <= 0) return 0;
-      return timerStatus === 'idle'
-        ? 0
-        : Math.min(1, Math.max(0, 1 - timerRemainingSec / totalSec));
-    }
-    if (timerMode === 'stopwatch' && timerSettings.stopwatchGoalMinutes > 0) {
-      return Math.min(
-        1,
-        Math.max(0, timerElapsedSec / (timerSettings.stopwatchGoalMinutes * 60)),
-      );
-    }
-    return timerStatus === 'running' ? (timerElapsedSec % 60) / 60 : 0;
-  }, [
-    timerMode,
-    timerPhase,
-    timerStatus,
-    timerElapsedSec,
-    timerRemainingSec,
-    timerSettings.pomodoroMinutes,
-    timerSettings.breakMinutes,
-    timerSettings.stopwatchGoalMinutes,
-  ]);
-
   const todayPomodoros =
     analytics?.dailySeries[analytics.dailySeries.length - 1]?.completedGoals ?? 0;
 
@@ -632,6 +593,73 @@ export default function App() {
     [ambienceOpen, ambienceTab, closeAllPanels],
   );
 
+  const handleToggleLamp = useCallback(
+    (nextLit: boolean) => {
+      updateSpaceSettings({ deskLampMode: nextLit ? 'on' : 'off' });
+    },
+    [updateSpaceSettings],
+  );
+
+  const handleBreakReply = useCallback(() => {
+    void grantBondExp(5);
+  }, [grantBondExp]);
+
+  const handleToggleAmbience = useCallback(() => {
+    openAmbiencePanel('ambient');
+  }, [openAmbiencePanel]);
+
+  const handleOpenPlaylist = useCallback(() => {
+    openAmbiencePanel('music');
+  }, [openAmbiencePanel]);
+
+  const handleToggleSettings = useCallback(() => {
+    const next = !settingsOpen;
+    closeAllPanels();
+    setSettingsOpen(next);
+  }, [settingsOpen, closeAllPanels]);
+
+  const handleOpenInsights = useCallback(() => {
+    closeAllPanels();
+    void refreshInsights();
+    setInsightsOpen(true);
+  }, [closeAllPanels, refreshInsights]);
+
+  const handleToggleProductivity = useCallback(() => {
+    closeAllPanels();
+    setProductivityOpen((v) => !v);
+  }, [closeAllPanels]);
+
+  const handleOpenStory = useCallback(() => {
+    closeAllPanels();
+    setStoryChapterId(null);
+    setStoryOpen(true);
+  }, [closeAllPanels]);
+
+  const handleToggleWindowPin = useCallback(() => {
+    const next = !windowPinned;
+    setWindowPinned(next);
+    void setWindowAlwaysOnTop(next).then((ok) => {
+      if (!ok) setWindowPinned(!next);
+    });
+  }, [windowPinned]);
+
+  const handleToggleWindowCompact = useCallback(() => {
+    const next = !windowCompact;
+    setWindowCompact(next);
+    void setCompactWindowMode(next);
+  }, [windowCompact]);
+
+  const handleOpenTimerPanel = useCallback(() => {
+    closeAllPanels();
+    setTimerOpen(true);
+  }, [closeAllPanels]);
+
+  const handleOpenFocusTask = useCallback(() => {
+    closeAllPanels();
+    setProductivityTab('todos');
+    setProductivityOpen(true);
+  }, [closeAllPanels]);
+
   if (loading) {
     return (
       <div
@@ -661,28 +689,11 @@ export default function App() {
       isIdle={isIdle}
       compact={isCompactLayout}
       palette={palette}
-      timerMode={timerMode}
-      timerStatus={timerStatus}
-      timerPhase={timerPhase}
-      timerProgressRatio={timerProgressRatio}
-      standbyLabel={
-        timerMode === 'pomodoro'
-          ? formatCompactTimer(timerSettings.pomodoroMinutes * 60)
-          : '00:00'
-      }
-      activeTimerLabel={activeTimerLabel}
       focusTaskTitle={timerMode !== 'passive' ? activeTodoTitle : null}
       todayPomodoros={todayPomodoros}
       onQuickToggleTimer={handleQuickToggleTimer}
-      onOpenTimerPanel={() => {
-        closeAllPanels();
-        setTimerOpen(true);
-      }}
-      onOpenFocusTask={() => {
-        closeAllPanels();
-        setProductivityTab('todos');
-        setProductivityOpen(true);
-      }}
+      onOpenTimerPanel={handleOpenTimerPanel}
+      onOpenFocusTask={handleOpenFocusTask}
     />
   );
 
@@ -692,7 +703,7 @@ export default function App() {
       isIdle={isIdle}
       compact={isCompactLayout}
       clockPosition={spaceSettings.clockPosition}
-      onOpenPlaylist={() => openAmbiencePanel('music')}
+      onOpenPlaylist={handleOpenPlaylist}
     />
   );
 
@@ -717,10 +728,8 @@ export default function App() {
         timerStatus={timerStatus}
         timerPhase={timerPhase}
         whisperEvent={companionWhisper}
-        onToggleLamp={(nextLit) =>
-          updateSpaceSettings({ deskLampMode: nextLit ? 'on' : 'off' })
-        }
-        onBreakReply={() => void grantBondExp(5)}
+        onToggleLamp={handleToggleLamp}
+        onBreakReply={handleBreakReply}
       />
 
       <SpaceHudBar
@@ -734,45 +743,20 @@ export default function App() {
         weatherBadge={weatherBadge}
         palette={palette}
         onQuickToggleAudio={toggleAllAudio}
-        onToggleAmbience={() => openAmbiencePanel('ambient')}
-        onToggleSettings={() => {
-          const next = !settingsOpen;
-          closeAllPanels();
-          setSettingsOpen(next);
-        }}
-        onOpenInsights={() => {
-          closeAllPanels();
-          void refreshInsights();
-          setInsightsOpen(true);
-        }}
+        onToggleAmbience={handleToggleAmbience}
+        onToggleSettings={handleToggleSettings}
+        onOpenInsights={handleOpenInsights}
         productivityOpen={productivityOpen}
         openTodoCount={openTodoCount}
-        onToggleProductivity={() => {
-          closeAllPanels();
-          setProductivityOpen((v) => !v);
-        }}
+        onToggleProductivity={handleToggleProductivity}
         bondLevel={bondProgress.bondLevel}
         unreadStoryCount={unreadStoryCount}
-        onOpenStory={() => {
-          closeAllPanels();
-          setStoryChapterId(null);
-          setStoryOpen(true);
-        }}
+        onOpenStory={handleOpenStory}
         isDesktop={isDesktop}
         windowPinned={windowPinned}
         windowCompact={windowCompact}
-        onToggleWindowPin={() => {
-          const next = !windowPinned;
-          setWindowPinned(next);
-          void setWindowAlwaysOnTop(next).then((ok) => {
-            if (!ok) setWindowPinned(!next);
-          });
-        }}
-        onToggleWindowCompact={() => {
-          const next = !windowCompact;
-          setWindowCompact(next);
-          void setCompactWindowMode(next);
-        }}
+        onToggleWindowPin={handleToggleWindowPin}
+        onToggleWindowCompact={handleToggleWindowCompact}
       />
 
       {/* Unified non-overlapping bottom companion bar in compact mini-window vs independent corners in full window */}

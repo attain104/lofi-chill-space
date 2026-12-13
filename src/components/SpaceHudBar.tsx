@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   BookHeart,
   CalendarDays,
@@ -40,7 +41,7 @@ interface SpaceHudBarProps {
   onToggleWindowCompact?: () => void;
 }
 
-export function SpaceHudBar({
+export const SpaceHudBar = memo(function SpaceHudBar({
   isIdle,
   isCompact,
   ambientPlaying,
@@ -395,7 +396,7 @@ export function SpaceHudBar({
       </nav>
     </header>
   );
-}
+});
 
 function AudioEqBars({ accent }: { accent: string }) {
   return (

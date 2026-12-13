@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Clock, Crosshair, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
-import type { CornerPosition, TimerMode } from '../types';
+import { useCornerTimerReadout } from '../hooks/useCornerTimerReadout';
+import type { CornerPosition } from '../types';
 import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 
 interface CornerClockProps {
@@ -10,12 +11,6 @@ interface CornerClockProps {
   isIdle: boolean;
   compact?: boolean;
   palette: ThemePalette;
-  timerMode: TimerMode;
-  timerStatus: 'idle' | 'running' | 'paused' | 'completed';
-  timerPhase: 'focus' | 'break';
-  timerProgressRatio: number;
-  standbyLabel: string;
-  activeTimerLabel: string | null;
   focusTaskTitle?: string | null;
   todayPomodoros?: number;
   onQuickToggleTimer?: () => void;
@@ -53,35 +48,44 @@ const POSITION_CLASSES: Record<CornerPosition, string> = {
 
 const DIAL_TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
-export function CornerClock({
+export const CornerClock = memo(function CornerClock({
   position,
   visible,
   isIdle,
   compact = false,
   palette,
-  timerMode,
-  timerStatus,
-  timerPhase,
-  timerProgressRatio,
-  standbyLabel,
-  activeTimerLabel,
   focusTaskTitle,
   todayPomodoros = 0,
   onQuickToggleTimer,
   onOpenTimerPanel,
   onOpenFocusTask,
 }: CornerClockProps) {
+  const {
+    timerMode,
+    timerStatus,
+    timerPhase,
+    standbyLabel,
+    activeTimerLabel,
+    timerProgressRatio,
+  } = useCornerTimerReadout();
+
   const [clockInfo, setClockInfo] = useState(() => formatClockInfo(new Date()));
+  const hasActiveTimer = activeTimerLabel !== null;
 
   useEffect(() => {
-    if (!visible && !activeTimerLabel) return;
+    if (!visible && !hasActiveTimer) return;
 
-    const update = () => setClockInfo(formatClockInfo(new Date()));
+    const update = () => {
+      const next = formatClockInfo(new Date());
+      setClockInfo((prev) =>
+        prev.hhmm === next.hhmm && prev.period === next.period ? prev : next,
+      );
+    };
     update();
 
     const intervalId = window.setInterval(update, 10_000);
     return () => window.clearInterval(intervalId);
-  }, [visible, activeTimerLabel]);
+  }, [visible, hasActiveTimer]);
 
   const showActiveTimerBadge =
     timerMode !== 'passive' && (activeTimerLabel !== null || timerStatus === 'idle');
@@ -422,4 +426,4 @@ export function CornerClock({
       )}
     </aside>
   );
-}
+});

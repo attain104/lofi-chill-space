@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { ThemePalette } from '../config/themes';
 import { getAmbienceAsset } from '../db';
 import type {
@@ -45,7 +45,10 @@ const THEME_ATMOSPHERE_OVERLAY: Record<SpaceTheme, string> = {
  * - Multi-layer weather/water/starlight canvas particles
  * - Handcrafted wooden window sash & cozy room vignette
  */
-export function AmbienceLayer({ settings, palette }: AmbienceLayerProps) {
+export const AmbienceLayer = memo(function AmbienceLayer({
+  settings,
+  palette,
+}: AmbienceLayerProps) {
   const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -256,4 +259,4 @@ export function AmbienceLayer({ settings, palette }: AmbienceLayerProps) {
       />
     </div>
   );
-}
+});

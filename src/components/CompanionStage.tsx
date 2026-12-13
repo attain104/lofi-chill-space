@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coffee,
   Feather,
@@ -89,7 +89,7 @@ function readInitialRigDebugFlag(): boolean {
 const HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
 const GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
 
-export function CompanionStage({
+export const CompanionStage = memo(function CompanionStage({
   visible,
   palette,
   theme,
@@ -689,4 +689,4 @@ export function CompanionStage({
       )}
     </>
   );
-}
+});
