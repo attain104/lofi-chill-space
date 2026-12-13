@@ -3,7 +3,7 @@ import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
 import { AmbiencePopover } from './components/ambience/AmbiencePopover';
 import { BondLevelToast } from './components/BondLevelToast';
-import { CompanionStage } from './components/CompanionStage';
+import { CompanionStage } from './components/companion/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
