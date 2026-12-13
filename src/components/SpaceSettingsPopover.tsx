@@ -47,7 +47,7 @@ import type {
   ThemeAutoMode,
   VoiceProvider,
 } from '../types';
-import { toLocalDateKey } from './ProductivityDrawer';
+import { toLocalDateKey } from '../utils/date';
 
 interface SpaceSettingsPopoverProps {
   palette: ThemePalette;

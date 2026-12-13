@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { DIARY_MOOD_META, SCENE_NAME_MAP } from '../config/diaryMeta';
 import type { ThemePalette } from '../config/themes';
 import {
   DIARY_CONTENT_MAX,
@@ -24,9 +25,17 @@ import {
   useProductivityStore,
 } from '../store';
 import type { BuiltinBackgroundId, DiaryMood, MemoNote, TodoItem } from '../types';
+import type { ProductivityTab } from '../types/ui';
+import {
+  formatFocusDuration,
+  formatRelativeTime,
+  shiftDateKey,
+  toLocalDateKey,
+} from '../utils/date';
 import { WatercolorTomatoIcon } from './TomatoIcons';
 
-export type ProductivityTab = 'todos' | 'memos' | 'diary';
+export { formatFocusDuration, toLocalDateKey };
+export type { ProductivityTab };
 
 interface ProductivityDrawerProps {
   palette: ThemePalette;
@@ -39,58 +48,6 @@ interface ProductivityDrawerProps {
   onTabChange: (tab: ProductivityTab) => void;
   onDiaryDateChange: (date: string) => void;
   onClose: () => void;
-}
-
-export const DIARY_MOOD_META: Record<DiaryMood, { label: string; glyph: string }> = {
-  calm: { label: '宁静', glyph: '☁' },
-  focused: { label: '心流', glyph: '✦' },
-  warm: { label: '温暖', glyph: '☀' },
-  inspired: { label: '灵感', glyph: '✧' },
-  tired: { label: '微倦', glyph: '☾' },
-};
-
-const SCENE_NAME_MAP: Record<BuiltinBackgroundId, string> = {
-  none: '纯色静室',
-  'window-rain': '窗畔细雨',
-  'misty-hills': '薄雾远山',
-  'bamboo-courtyard': '静竹庭院',
-  'starlit-horizon': '暮夜星野',
-  'sakura-dusk': '樱吹暮色',
-  'hearth-cabin': '冬夜暖炉',
-};
-
-export function toLocalDateKey(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function shiftDateKey(dateKey: string, deltaDays: number): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  dt.setDate(dt.getDate() + deltaDays);
-  return toLocalDateKey(dt);
-}
-
-export function formatFocusDuration(sec: number): string {
-  if (sec <= 0) return '0 分';
-  const totalMin = Math.floor(sec / 60);
-  if (totalMin < 1) return '<1 分';
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  return hours > 0 ? `${hours} 时 ${String(mins).padStart(2, '0')} 分` : `${mins} 分`;
-}
-
-function formatRelativeTime(ts: number): string {
-  const diff = Date.now() - ts;
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  const d = new Date(ts);
-  const now = new Date();
-  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  if (d.toDateString() === now.toDateString()) return `今天 ${hhmm}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hhmm}`;
 }
 
 export function ProductivityDrawer({

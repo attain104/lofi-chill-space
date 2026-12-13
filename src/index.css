@@ -227,61 +227,6 @@ input[type='range'].cs-range::-moz-range-thumb {
   animation: csHearthFlicker 4.4s ease-in-out infinite;
 }
 
-@keyframes csLampFlicker {
-  0%,
-  100% {
-    opacity: 0.92;
-    transform: scale(1);
-  }
-  45% {
-    opacity: 1;
-    transform: scale(1.018);
-  }
-  75% {
-    opacity: 0.95;
-    transform: scale(0.994);
-  }
-}
-
-.cs-lamp-flicker {
-  animation: csLampFlicker 5.2s ease-in-out infinite;
-}
-
-@keyframes csBreathe {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-2.4px);
-  }
-}
-
-.cs-breathe {
-  animation: csBreathe 4.8s ease-in-out infinite;
-}
-
-@keyframes csCompanionSway {
-  0%,
-  100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-  25% {
-    transform: translateY(-2.2px) rotate(0.38deg);
-  }
-  50% {
-    transform: translateY(-0.6px) rotate(0deg);
-  }
-  75% {
-    transform: translateY(-2.4px) rotate(-0.35deg);
-  }
-}
-
-.cs-companion-sway {
-  transform-origin: 50% 95%;
-  animation: csCompanionSway 4.4s ease-in-out infinite;
-}
-
 @keyframes csMarqueeBounce {
   0%,
   18% {
@@ -367,9 +312,6 @@ input[type='range'].cs-range::-moz-range-thumb {
   .cs-warm-shimmer,
   .cs-sunbeam-sway,
   .cs-hearth-flicker,
-  .cs-lamp-flicker,
-  .cs-breathe,
-  .cs-companion-sway,
   .cs-marquee-active,
   .cs-spin-slow,
   .cs-note-float,

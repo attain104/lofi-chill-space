@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
-import { AmbiencePopover, type AmbienceTab } from './components/AmbiencePopover';
+import { AmbiencePopover } from './components/AmbiencePopover';
 import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { InsightsModal } from './components/InsightsModal';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import {
-  ProductivityDrawer,
-  toLocalDateKey,
-  type ProductivityTab,
-} from './components/ProductivityDrawer';
+import { ProductivityDrawer } from './components/ProductivityDrawer';
 import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { SpaceSettingsPopover } from './components/SpaceSettingsPopover';
@@ -48,6 +44,8 @@ import {
   useTimerStore,
   type AwayCheckAction,
 } from './store';
+import type { AmbienceTab, ProductivityTab } from './types/ui';
+import { formatCompactTimer, toLocalDateKey } from './utils/date';
 import {
   getWindowAlwaysOnTop,
   isDesktopRuntime,
@@ -55,12 +53,6 @@ import {
   setWindowAlwaysOnTop,
   subscribeWindowAlwaysOnTop,
 } from './utils/desktopWindow';
-
-function formatCompactTimer(sec: number, prefix = ''): string {
-  const mins = Math.floor(sec / 60);
-  const rem = sec % 60;
-  return `${prefix}${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
 
 export default function App() {
   const spaceSettings = useSpaceStore((s) => s.settings);

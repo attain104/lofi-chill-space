@@ -31,9 +31,10 @@ import type {
   BuiltinBackgroundId,
   MusicRepeatMode,
 } from '../types';
+import type { AmbienceTab } from '../types/ui';
 import { MarqueeText } from './MarqueeText';
 
-export type AmbienceTab = 'ambient' | 'music' | 'scene';
+export type { AmbienceTab };
 
 interface AmbiencePopoverProps {
   palette: ThemePalette;
