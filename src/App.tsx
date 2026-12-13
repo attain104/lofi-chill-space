@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { AchievementToast } from './components/AchievementToast';
 import { AmbienceLayer } from './components/AmbienceLayer';
-import { AmbiencePopover } from './components/AmbiencePopover';
+import { AmbiencePopover } from './components/ambience/AmbiencePopover';
 import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/CompanionStage';
 import { CornerClock } from './components/CornerClock';
