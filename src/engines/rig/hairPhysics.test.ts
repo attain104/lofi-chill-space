@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_RIG_PARAMS, type RigParams } from '../companionRigTypes';
+import { HairPhysicsSimulator } from './hairPhysics';
+import { XIAOYU_RIG_MANIFEST } from './manifest';
+import { Spring1D } from './mathAndSpring';
+
+function makeParams(overrides: Partial<RigParams> = {}): RigParams {
+  return {
+    ...DEFAULT_RIG_PARAMS,
+    breeze: 0,
+    hairPhysics: 1,
+    ...overrides,
+  };
+}
+
+describe('HairPhysicsSimulator & Spring1D', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('converges Spring1D smoothly toward target under damping without divergence', () => {
+    const spring = new Spring1D();
+    for (let i = 0; i < 200; i++) {
+      spring.step(1, 68, 8.8, 0.016);
+    }
+    expect(spring.value).toBeCloseTo(1, 2);
+    expect(Math.abs(spring.velocity)).toBeLessThan(0.05);
+  });
+
+  it('produces inertial hair sway opposite to head movement and amplifies for long hairstyle', () => {
+    const bunSim = new HairPhysicsSimulator();
+    const longSim = new HairPhysicsSimulator();
+
+    // Gentle head turn right -> springs lag behind (negative swayX) without hitting clamp
+    let bunBangsPeak = 0;
+    let longBangsPeak = 0;
+    let bunBackPeak = 0;
+    let longBackPeak = 0;
+    for (let i = 1; i <= 24; i++) {
+      const headX = Math.min(0.6, i * 0.025);
+      const bunOut = bunSim.step(
+        0.025,
+        i * 0.025,
+        makeParams({ headX }),
+        XIAOYU_RIG_MANIFEST.hairstyles.bun,
+        0,
+        true,
+        false,
+      );
+      const longOut = longSim.step(
+        0.025,
+        i * 0.025,
+        makeParams({ headX }),
+        XIAOYU_RIG_MANIFEST.hairstyles.long,
+        0,
+        true,
+        false,
+      );
+      bunBangsPeak = Math.min(bunBangsPeak, bunOut.bangsSwayX);
+      longBangsPeak = Math.min(longBangsPeak, longOut.bangsSwayX);
+      bunBackPeak = Math.min(bunBackPeak, bunOut.backHairX);
+      longBackPeak = Math.min(longBackPeak, longOut.backHairX);
+    }
+
+    expect(bunBangsPeak).toBeLessThan(-0.5);
+    expect(longBangsPeak).toBeLessThan(bunBangsPeak);
+    expect(longBackPeak).toBeLessThan(bunBackPeak);
+  });
+
+  it('triggers intermittent window breeze gusts in normal mode but suppresses them under reducedMotion', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.2);
+
+    const normalSim = new HairPhysicsSimulator();
+    const reducedSim = new HairPhysicsSimulator();
+
+    let maxNormalBackX = 0;
+    let maxReducedBackX = 0;
+
+    // Step 5.5s (past initial 3.2s breezeCooldown) with static head and zero base breeze
+    for (let i = 1; i <= 220; i++) {
+      const t = i * 0.025;
+      const normalOut = normalSim.step(
+        0.025,
+        t,
+        makeParams({ breeze: 0 }),
+        XIAOYU_RIG_MANIFEST.hairstyles.bun,
+        0,
+        false,
+        false,
+      );
+      const reducedOut = reducedSim.step(
+        0.025,
+        t,
+        makeParams({ breeze: 0 }),
+        XIAOYU_RIG_MANIFEST.hairstyles.bun,
+        0,
+        false,
+        true,
+      );
+      maxNormalBackX = Math.max(maxNormalBackX, Math.abs(normalOut.backHairX));
+      maxReducedBackX = Math.max(maxReducedBackX, Math.abs(reducedOut.backHairX));
+    }
+
+    expect(maxNormalBackX).toBeGreaterThan(0.5);
+    expect(maxReducedBackX).toBeLessThan(1e-6);
+  });
+});

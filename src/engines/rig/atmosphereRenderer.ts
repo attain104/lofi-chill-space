@@ -1,0 +1,130 @@
+import type { RigManifest } from '../companionRigTypes';
+import type { CompanionRuntimeState } from './manifest';
+
+interface SteamPuff {
+  x: number;
+  y: number;
+  age: number;
+  maxAge: number;
+  r: number;
+  driftPhase: number;
+  driftAmp: number;
+}
+
+interface DustMote {
+  nx: number;
+  ny: number;
+  vx: number;
+  vy: number;
+  r: number;
+  phase: number;
+}
+
+export class DeskAtmosphereRenderer {
+  private readonly manifest: RigManifest;
+  private steamPuffs: SteamPuff[] = [];
+  private steamSpawnAcc = 0;
+  private dustMotes: DustMote[];
+
+  constructor(manifest: RigManifest) {
+    this.manifest = manifest;
+    this.dustMotes = Array.from({ length: 16 }, () => ({
+      nx: 0.14 + Math.random() * 0.24,
+      ny: 0.44 + Math.random() * 0.42,
+      vx: (Math.random() - 0.5) * 0.006,
+      vy: -0.004 - Math.random() * 0.006,
+      r: 1.2 + Math.random() * 1.6,
+      phase: Math.random() * Math.PI * 2,
+    }));
+  }
+
+  renderDeskAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    state: CompanionRuntimeState,
+    dt: number,
+    hasBreakBody: boolean,
+  ) {
+    const W = this.manifest.width;
+    const H = this.manifest.height;
+    const { pivots } = this.manifest;
+
+    // 1) Warm lamp radial glow & subtle golden bounce on desk/left shoulder when lit
+    if (state.lampLit) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const pulse = 0.94 + Math.sin(time * 1.45) * 0.06;
+      const lx = pivots.lampBulb.x;
+      const ly = pivots.lampBulb.y;
+      const lampGrad = ctx.createRadialGradient(lx, ly, 8, lx + 45, ly + 85, 360);
+      lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse})`);
+      lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse})`);
+      lampGrad.addColorStop(1, 'rgba(252, 198, 112, 0)');
+      ctx.fillStyle = lampGrad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+
+      // Floating golden dust motes inside the brass lamp light cone
+      for (const m of this.dustMotes) {
+        m.nx += m.vx * dt + Math.sin(time * 0.85 + m.phase) * 0.00018;
+        m.ny += m.vy * dt;
+        if (m.ny < 0.42 || m.nx < 0.13 || m.nx > 0.39) {
+          m.nx = 0.17 + Math.random() * 0.19;
+          m.ny = 0.85 + Math.random() * 0.05;
+        }
+        const dx = (m.nx - 0.255) / 0.13;
+        const dy = (m.ny - 0.65) / 0.21;
+        const coneMask = Math.max(0, 1 - Math.hypot(dx, dy));
+        const twinkle = 0.55 + 0.45 * Math.sin(time * 2.1 + m.phase);
+        const alpha = coneMask * twinkle * 0.58;
+        if (alpha <= 0.02) continue;
+        ctx.fillStyle = `rgba(255, 234, 178, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(m.nx * W, m.ny * H, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2) Live curling hot tea steam rising cleanly from exact mug rim (desk OR hands in break!)
+    this.steamSpawnAcc += dt;
+    if (this.steamSpawnAcc >= 0.38) {
+      this.steamSpawnAcc = 0;
+      const rim =
+        state.pose === 'break' && hasBreakBody ? pivots.mugBreakRim : pivots.mugDeskRim;
+      this.steamPuffs.push({
+        x: rim.x + (Math.random() - 0.5) * 18,
+        y: rim.y,
+        age: 0,
+        maxAge: 2.9 + Math.random() * 1.1,
+        r: 9 + Math.random() * 4,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftAmp: 7 + Math.random() * 6,
+      });
+    }
+
+    for (let i = this.steamPuffs.length - 1; i >= 0; i--) {
+      const pf = this.steamPuffs[i];
+      if (!pf) continue;
+      pf.age += dt;
+      if (pf.age >= pf.maxAge) {
+        this.steamPuffs.splice(i, 1);
+        continue;
+      }
+      const t = pf.age / pf.maxAge;
+      const rise = t * 115;
+      const cx = pf.x + Math.sin(t * 4.4 + pf.driftPhase) * pf.driftAmp * (0.45 + t);
+      const cy = pf.y - rise;
+      const rad = pf.r * (1 + t * 2.5);
+      const alpha = Math.sin(t * Math.PI) * 0.2;
+
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      grad.addColorStop(0, `rgba(255, 250, 244, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(248, 242, 234, ${alpha * 0.42})`);
+      grad.addColorStop(1, 'rgba(248, 242, 234, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
