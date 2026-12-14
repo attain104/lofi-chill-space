@@ -23,7 +23,7 @@
 - **陪伴角色与 2.5D 类 Live2D 骨骼演出（v0.2.0 全新升级）**：第一人称沉浸式窗前书房前景——实木书桌、木窗框、纱帘与桌景静物稳稳落底纹丝不动，透过 55% 原生透明开窗无缝呈现 6 套窗外风景；书桌前伙伴「小屿」由 **28 层 0px 像素对齐原生透明 RGBA WebP（全套仅 581.2 KB）+ 纯前端 2.5D 骨骼物理引擎**实时驱动，支持：
   - **4 套动作姿态差分**：放松待机、专注执笔写字、休息双手捧茶（桌面茶杯自动隐藏，活水汽无缝切至手心杯沿升起）、托腮打盹；
   - **5 套表情与 60fps 生命微动**：温柔 / 弯眼笑 / 害羞腮红 / 困倦 / 微惊，配合鼠标瞳孔视线追踪、快闭慢开自然眨眼、对话气泡开口微动、非对称呼吸与前发/左右鬓角/后发独立二阶阻尼弹簧物理；
-  - **模块化换装与交互**：支持 **经典丸子头 ↔ 温柔披肩长发** 发型热切换、**金丝圆眼镜** 佩戴开关、点击黄铜台灯切换真实亮/灭灯态与暖光浮尘，以及内置 **`Live2D-Style Rig Viewer`** 可视化调参面板（底部胶囊 / `Ctrl+Shift+L` / `?rigDebug=1`）。
+  - **模块化换装与交互**：支持 **经典丸子头 ↔ 温柔披肩长发** 发型热切换、**金丝圆眼镜** 佩戴开关、点击黄铜台灯切换真实亮/灭灯态与暖光浮尘，以及内置 **`Live2D-Style Rig Viewer`** 可视化调参面板（顶栏右侧画板键 / 悬停小屿 600ms 浮现「✎ 装扮」标签 / `Ctrl+Shift+L` / `?rigDebug=1`）。
 - **小窗角落挂机友好**：响应式 HUD 布局，方便缩小浏览器窗口或后续通过 Tauri / Electron 打包为置顶桌面小窗。
 
 ### 2. 四角模块化生产力工具箱
@@ -53,6 +53,8 @@
 
 ```text
 D:\lofi-chill-space
+├── docs/
+│   └── ui-rebuild/                  # 「和纸文具 × 雕塑黄铜」UI 重建设计规范（DESIGN_SPEC.md）与分阶段任务书（HANDOFF.md）
 ├── public/
 │   └── art/
 │       ├── scenes/                  # 6 套吉卜力手绘水粉窗外风景 WebP（雨巷/远山/竹院/星湖/樱暮/雪林）
@@ -60,6 +62,7 @@ D:\lofi-chill-space
 │       └── companion/               # 故事阅读器立绘与旧版书桌姿态 WebP
 ├── scripts/
 │   ├── generate-rig-variants.mjs    # Nano Banana 3 官方 API 0px 坐标锁定差分扩展脚本（发型/姿态/穿搭）
+│   ├── lint-ui.mjs                  # 零依赖 UI Token 防回退守卫（拦截硬编码 bg-black/white、palette 拼接与旧别名）
 │   └── viteTtsMiddleware.mjs        # Vite 开发态零依赖 Edge Neural (Sec-MS-GEC v2) 与 HTTP TTS 本地代理中间件
 ├── src-tauri/                       # Tauri v2 桌面端外壳（系统托盘、窗口置顶、小窗伴学、Rust 原生 Edge/HTTP AI 语音合成 tts.rs）
 ├── src/
@@ -102,25 +105,26 @@ D:\lofi-chill-space
 │   │   ├── useIdleState.ts          # 键鼠静默检测，驱动四角 HUD 自动呼吸隐退
 │   │   └── useCompactViewport.ts    # 小窗 / 窄屏自动检测，驱动角落伴学紧凑布局
 │   └── components/
+│       ├── ui/                      # 零依赖「和纸文具 × 雕塑黄铜」基础组件库（Surface / Button / IconButton / Seal / SegmentedControl / TactileSwitch / AnalogSlider / Stepper / Select / Toast / ToastHost / DeskObjectPlate）
 │       ├── AmbienceLayer.tsx        # 全屏吉卜力窗景视差舞台 + 主题氛围光影
-│       ├── CompanionStage.tsx       # 沉浸式窗前书房陪伴舞台、状态机联动、带 AI 语音朗读控件的对话气泡与调参入口
+│       ├── companion/               # CompanionStage 沉浸式书桌舞台、悬停「装扮」标签与 CompanionBubble 对话气泡
 │       ├── CompanionRigCanvas.tsx   # 16:9 贴底落稳高帧率 2.5D 骨骼画布、实时语音声波口型输入与像素级精准点击热区（台灯/角色/笔记/茶杯）
 │       ├── RigDebugPanel.tsx        # 内置 Live2D-Style Rig Viewer（全参数滑块、差分热切换、动作触发、图层检视与 JSON 导出）
 │       ├── AmbientParticlesCanvas.tsx # 60fps Canvas 雨滴/落叶/樱花/飘雪/星轨与点击涟漪粒子
-│       ├── SpaceHudBar.tsx          # 精简顶部协作状态栏（小窗模式下自动收束为极简悬浮角标）
-│       ├── SpaceSettingsPopover.tsx # 空间设置面板（手/时/天气主题联动、伙伴与台灯、小屿 AI 语音配置与试听、时钟偏好、JSON 备份恢复）
-│       ├── CornerClock.tsx          # 角落手绘番茄进度卡片与磨砂时钟（支持小窗防重叠紧凑态）
+│       ├── SpaceHudBar.tsx          # 左书桌铭牌 + 右纯图标琴键 Dock（小窗合并为左侧迷你状态点 + 右侧 [声景][待办][计时] ┆ [⋯] 菜单）
+│       ├── settings/                # SpaceSettingsPopover 及 5 个设置分区（色温天气 / 伙伴台灯 / AI 语音 / 时钟淡出 / 本地备份）
+│       ├── CornerClock.tsx          # 基于 DeskObjectPlate 的 12 刻度模拟表盘器物底座（支持左右镜像与小窗 44px 正圆态）
 │       ├── TomatoIcons.tsx          # 手绘水彩风番茄 SVG 图标与收获队列组件
-│       ├── AmbiencePopover.tsx      # 「自然声景 / Lo-Fi 音乐 / 窗外风景」三分页独立混音控制面板
-│       ├── TimerPopover.tsx         # 番茄钟/正计时参数、今日番茄收获与提醒强度面板
-│       ├── ReminderOverlay.tsx      # 柔和边缘光晕、番茄收获弹窗与正计时休眠/挂机核验弹窗
-│       ├── InsightsModal.tsx        # 陪伴打卡日历（可点击联动日记）、番茄收获篮与成就陈列馆
-│       ├── ProductivityDrawer.tsx   # 右侧「待办清单 + 随手便签 + 窗前日记」玻璃态抽屉
-│       ├── MiniMusicPlayer.tsx      # 边缘轻量 Lo-Fi 音乐播放器胶囊（支持小窗紧凑态与跑马灯）
+│       ├── ambience/                # AmbiencePopover 及「自然声景 / Lo-Fi 音乐 / 窗外风景」三分页混音面板
+│       ├── TimerPopover.tsx         # 番茄钟/正计时参数（SegmentedControl + Stepper + Select）、今日番茄收获与提醒方式面板
+│       ├── ReminderOverlay.tsx      # 底部正中 reminder 通道轻提醒胶囊、番茄收获弹窗与正计时休眠/挂机核验弹窗
+│       ├── InsightsModal.tsx        # 陪伴打卡日历（可点击联动日记）、番茄收获篮与成就陈列馆（tabs 下划线切换）
+│       ├── productivity/            # ProductivityDrawer 右侧「待办清单 + 随手便签 + 窗前日记」和纸抽屉
+│       ├── MiniMusicPlayer.tsx      # 基于 DeskObjectPlate 的 6s 慢转黑胶器物底座（原地暂停 + 底部 2px 进度线 + 小窗悬停胶囊提示）
 │       ├── MarqueeText.tsx          # 溢出自动平缓滚动曲目名组件
 │       ├── StoryModal.tsx           # 羁绊等级总览与 5 话 ADV 轻视觉小说故事阅读器（集成 AI 语音轻声朗读与 Audio Ducking）
-│       ├── BondLevelToast.tsx       # 羁绊升级与新内容解锁通知卡片
-│       └── AchievementToast.tsx     # 右下/左下角成就解锁通知卡片
+│       ├── BondLevelToast.tsx       # 顶部正中 notice 通道羁绊升级胶囊通知（带左侧丝带、4.5s 自动关闭与悬停暂停）
+│       └── AchievementToast.tsx     # 顶部正中 notice 通道成就解锁胶囊通知（带迷你印章图标、4.5s 自动关闭与悬停暂停）
 └── package.json
 ```
 
@@ -153,6 +157,10 @@ D:\lofi-chill-space
    - **原生双端合成代理**：Rust Tauri 后端（`src-tauri/src/tts.rs`）与 Vite 开发代理中间件（`scripts/viteTtsMiddleware.mjs`）均实现 `Sec-MS-GEC v2` 微软 Edge 神经音合成与通用 HTTP TTS 代理，在不放宽生产 CSP 的前提下零 CORS 稳定运行。
    - **混合多引擎 + 本地缓存**：新增 `voiceEngine.ts` 与 Dexie v3 `voiceCacheRepo.ts`（150 条 LRU 离线缓存），默认免 Key 使用 Edge 神经音（晓伊 / 晓晓 / 晓臻 / 云希），并支持在设置面板切换 OpenAI 兼容接口（一键填入硅基流动 CosyVoice2 / OpenAI）、本地 REST（GPT-SoVITS / CosyVoice / IndexTTS）及浏览器系统语音，支持试听、语速/音量调节与一键清缓存（备份导出自动脱敏 API Key）。
    - **全场景接入与声波口型联动**：全面接入 `CompanionStage.tsx` 日常/专注/休息/待办气泡（支持自动朗读与单句重播/停止）及 `StoryModal.tsx` 5 话故事章节；`audioEngine.ts` 新增语音轨 `AnalyserNode` 实时 RMS 采样与自动 Audio Ducking，驱动 `companionRigEngine.ts` 随真实语音波形自然开合口型。
+8. **Milestone 8：「和纸文具 × 雕塑黄铜」UI 与按钮系统重建 ✅ 已完成**
+   - **明暗双材质 Token 层**：`src/index.css` 与 `tailwind.config.js` 全面重构为 RGB 通道语义令牌（`data-theme` / `data-compact` / `data-idle` 桥接与单帧防反色闪烁切换），分离浅色和纸（暖棕/墨绿着色投影、纤维颗粒、白色顶部高光）与深色漆木/夜灯（通透模糊、黑硬边、暖冷墨色内高光）两套材质，以 `--cs-hover` 墨色叠加根治深色悬停不可见问题。
+   - **零依赖基础组件库（`src/components/ui/`）**：落地 `Surface`、`Button`（三段黄铜渐变 `primary` / `tonal` / `outline` / `ghost` / `danger`）、`IconButton`、`Seal`、`SegmentedControl`（纯 CSS 滑块 `groove` + 下划线 `tabs`，统一全站 5 种杂乱 Tab 并支持方向键无障碍切换）、`TactileSwitch`、`AnalogSlider`、`Stepper`（长按连发与方向键）、`Select`、`Toast`、`ToastHost` 与 `DeskObjectPlate`，全库清零原生 `checkbox`/`number` 及内联 `palette.*` 拼接。
+   - **主屏门面重排与防回退守卫**：`SpaceHudBar` 降噪为左铭牌 + 右纯图标琴键并执行静置 accent ≤ 3 处预算（小窗合并为 `[声景][待办][计时] ┆ [⋯]`）；`MiniMusicPlayer` 与 `CornerClock` 统一接入对称 `DeskObjectPlate`（标准 56px / 小窗 44px 圆器）；`ToastHost` 划定顶部通知与底部提醒双通道并迁移 2.5D 调参入口至右侧琴键与小屿 600ms 悬停「装扮」标签；新增 `npm run lint:ui`（`scripts/lint-ui.mjs`）防回退检查。
 
 ---
 
@@ -168,8 +176,9 @@ npm install
 # 启动开发服务器（自带本地 AI 语音代理；访问 http://localhost:5173/?rigDebug=1 或按 Ctrl+Shift+L 打开 2.5D 骨骼调参面板）
 npm run dev
 
-# 类型检查
+# 类型检查与 UI Token 防回退检查
 npm run lint
+npm run lint:ui
 
 # 运行前端单元测试（Vitest）与 Rust 后端单元测试（Cargo）
 npm test
