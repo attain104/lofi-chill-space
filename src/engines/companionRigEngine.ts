@@ -9,7 +9,11 @@ import { RigBehaviorController } from './rig/behaviorController';
 import { HairPhysicsSimulator } from './rig/hairPhysics';
 import {
   collectManifestUrls,
+  ERI_RIG_MANIFEST,
+  getRigManifest,
+  listRigPacks,
   preloadRigAssets,
+  RIG_PACKS,
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
@@ -19,6 +23,10 @@ import { renderRigHierarchy } from './rig/rigRenderer';
 
 export {
   XIAOYU_RIG_MANIFEST,
+  ERI_RIG_MANIFEST,
+  RIG_PACKS,
+  listRigPacks,
+  getRigManifest,
   collectManifestUrls,
   preloadRigAssets,
   type CompanionRuntimeState,
@@ -27,11 +35,12 @@ export {
 
 /**
  * High-framerate 2.5D Live2D-style parametric renderer & secondary spring physics simulator.
- * All layers share the exact 1344x756 coordinate space (0px registration drift).
+ * All layers share the exact manifest coordinate space (0px registration drift).
  */
 export class CompanionRigEngine {
   private readonly manifest: RigManifest;
   private time = 0;
+  private lampFade: number | null = null;
 
   private readonly behavior = new RigBehaviorController();
   private readonly hairPhysics = new HairPhysicsSimulator();
@@ -72,9 +81,10 @@ export class CompanionRigEngine {
 
     // 3) Step secondary hair spring physics driven by head velocity + window breeze
     const requestedHair = this.manifest.hairstyles[state.hairstyle] ?? this.manifest.hairstyles.bun;
-    const hairSpec = assets.images.has(requestedHair.back)
-      ? requestedHair
-      : this.manifest.hairstyles.bun;
+    const hairSpec =
+      requestedHair && assets.images.has(requestedHair.back)
+        ? requestedHair
+        : this.manifest.hairstyles.bun;
 
     const hairOutput = this.hairPhysics.step(
       dt,
@@ -86,8 +96,20 @@ export class CompanionRigEngine {
       Boolean(state.reducedMotion),
     );
 
-    // 4) Render to 1344x756 logical canvas coordinates
-    const hasBreakBody = renderRigHierarchy({
+    // Smoothly cross-fade real relit desk illumination when lampLit toggles
+    const targetLampFade = state.lampLit ? 1 : 0;
+    if (this.lampFade === null) {
+      this.lampFade = targetLampFade;
+    } else {
+      const step = clamp(dt * 3.8, 0, 1);
+      this.lampFade += (targetLampFade - this.lampFade) * step;
+      if (Math.abs(targetLampFade - this.lampFade) < 0.005) {
+        this.lampFade = targetLampFade;
+      }
+    }
+
+    // 4) Render to logical canvas coordinates
+    const { hasBreakBody, hasLitDesk } = renderRigHierarchy({
       ctx,
       manifest: this.manifest,
       assets,
@@ -97,11 +119,13 @@ export class CompanionRigEngine {
       hairPhysics: hairOutput,
       talkVowel,
       hopOffsetY,
+      time: this.time,
+      lampFade: this.lampFade,
       manualMode,
       vis,
     });
 
     // ---- LAYER D: Warm brass desk lamp light cone, subtle rim warmth & live tea steam ----
-    this.atmosphere.renderDeskAtmosphere(ctx, this.time, state, dt, hasBreakBody);
+    this.atmosphere.renderDeskAtmosphere(ctx, this.time, state, dt, hasBreakBody, hasLitDesk);
   }
 }

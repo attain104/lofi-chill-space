@@ -9,12 +9,15 @@ import type {
   RigDebugOverrides,
   RigExpressionId,
   RigHairstyleId,
+  RigHitRect,
+  RigManifest,
   RigPoseId,
 } from '../engines/companionRigTypes';
 
 export type RigHitTarget = 'lamp' | 'companion' | 'notebook' | 'mug' | 'none';
 
 interface CompanionRigCanvasProps {
+  manifest?: RigManifest;
   assets: LoadedRigAssets;
   pose: RigPoseId;
   expression: RigExpressionId;
@@ -31,39 +34,50 @@ interface CompanionRigCanvasProps {
   onFpsUpdate?: (fps: number) => void;
 }
 
+function inHitRect(rx: number, ry: number, rect: RigHitRect): boolean {
+  return rx >= rect.minX && rx <= rect.maxX && ry >= rect.minY && ry <= rect.maxY;
+}
+
 /**
- * Resolve exact 1344x756 logical hit regions so clicks on the lamp, Xiaoyu,
- * notebook, or mug remain 100% pixel-accurate regardless of window aspect ratio.
+ * Resolve exact logical hit regions from the active manifest so clicks on the lamp,
+ * companion, notebook, or mug remain pixel-accurate across theme packs and aspect ratios.
  */
-function hitTestRigCoords(rx: number, ry: number, pose: RigPoseId): RigHitTarget {
-  // Brass desk lamp on left
-  if (rx >= 150 && rx <= 368 && ry >= 360 && ry <= 705) {
+function hitTestRigCoords(
+  rx: number,
+  ry: number,
+  pose: RigPoseId,
+  manifest: RigManifest,
+): RigHitTarget {
+  const regions = manifest.hitRegions ?? XIAOYU_RIG_MANIFEST.hitRegions!;
+  if (inHitRect(rx, ry, regions.lamp)) {
     return 'lamp';
   }
-  // Xiaoyu head & torso center
-  if (rx >= 460 && rx <= 885 && ry >= 85 && ry <= 665) {
+  if (inHitRect(rx, ry, regions.companion)) {
     return 'companion';
   }
-  // Open notebook in front
-  if (rx >= 310 && rx <= 615 && ry >= 640 && ry <= 748) {
+  if (inHitRect(rx, ry, regions.notebook)) {
     return 'notebook';
   }
-  // Ceramic tea mug on right (only when sitting on desk)
-  if (pose !== 'break' && rx >= 915 && rx <= 1050 && ry >= 600 && ry <= 725) {
+  if (pose !== 'break' && inHitRect(rx, ry, regions.mug)) {
     return 'mug';
   }
   return 'none';
 }
 
-const HIT_TITLES: Record<RigHitTarget, string | undefined> = {
-  lamp: '点击开关书桌台灯',
-  companion: '和小屿聊两句 / 轻触互动',
-  notebook: '翻看笔记与小屿聊聊',
-  mug: '摸摸刚泡好的热茶',
-  none: undefined,
-};
+function buildHitTitles(manifest: RigManifest): Record<RigHitTarget, string | undefined> {
+  const name = manifest.characterName || '伙伴';
+  const lamp = manifest.lampLabel || '台灯';
+  return {
+    lamp: `点击开关${lamp}`,
+    companion: `和${name}聊两句 / 轻触互动`,
+    notebook: `和${name}互动聊聊`,
+    mug: '摸摸刚泡好的热饮',
+    none: undefined,
+  };
+}
 
 export function CompanionRigCanvas({
+  manifest = XIAOYU_RIG_MANIFEST,
   assets,
   pose,
   expression,
@@ -80,7 +94,7 @@ export function CompanionRigCanvas({
   onFpsUpdate,
 }: CompanionRigCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<CompanionRigEngine | null>(null);
+  const engineRef = useRef<{ packId: string; engine: CompanionRigEngine } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
 
   useEffect(() => {
@@ -118,7 +132,7 @@ export function CompanionRigCanvas({
   useEffect(() => {
     if (!pendingMotion || pendingMotion.id === lastMotionIdRef.current) return;
     lastMotionIdRef.current = pendingMotion.id;
-    engineRef.current?.triggerMotion(pendingMotion.type);
+    engineRef.current?.engine.triggerMotion(pendingMotion.type);
     if (pendingMotion.type === 'nod' || pendingMotion.type === 'hop') {
       reactionRef.current = 1;
     }
@@ -152,10 +166,10 @@ export function CompanionRigCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (!engineRef.current) {
-      engineRef.current = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    if (!engineRef.current || engineRef.current.packId !== manifest.id) {
+      engineRef.current = { packId: manifest.id, engine: new CompanionRigEngine(manifest) };
     }
-    const engine = engineRef.current;
+    const { engine } = engineRef.current;
 
     const mediaQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -221,15 +235,15 @@ export function CompanionRigCanvas({
       window.cancelAnimationFrame(rafId);
       mediaQuery?.removeEventListener?.('change', onMotionPrefChange);
     };
-  }, [assets]);
+  }, [assets, manifest]);
 
   const toRigPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const x = ((clientX - rect.left) / rect.width) * XIAOYU_RIG_MANIFEST.width;
-    const y = ((clientY - rect.top) / rect.height) * XIAOYU_RIG_MANIFEST.height;
+    const x = ((clientX - rect.left) / rect.width) * manifest.width;
+    const y = ((clientY - rect.top) / rect.height) * manifest.height;
     return { x, y };
   };
 
@@ -239,19 +253,19 @@ export function CompanionRigCanvas({
       setHoverTarget('none');
       return;
     }
-    setHoverTarget(hitTestRigCoords(pt.x, pt.y, pose));
+    setHoverTarget(hitTestRigCoords(pt.x, pt.y, pose, manifest));
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const pt = toRigPoint(e.clientX, e.clientY);
     if (!pt) return;
-    const hit = hitTestRigCoords(pt.x, pt.y, pose);
+    const hit = hitTestRigCoords(pt.x, pt.y, pose, manifest);
     if (hit === 'none') return;
     if (hit === 'companion') {
       reactionRef.current = 1;
-      engineRef.current?.triggerMotion('nod');
+      engineRef.current?.engine.triggerMotion('nod');
     } else if (hit === 'mug') {
-      engineRef.current?.triggerMotion('breeze');
+      engineRef.current?.engine.triggerMotion('breeze');
     }
     onHitTarget(hit);
   };
@@ -264,9 +278,9 @@ export function CompanionRigCanvas({
       {/* 16:9 bottom-anchored cover stage: wooden desk stays flush & grounded at every aspect ratio */}
       <canvas
         ref={canvasRef}
-        width={XIAOYU_RIG_MANIFEST.width}
-        height={XIAOYU_RIG_MANIFEST.height}
-        title={HIT_TITLES[hoverTarget]}
+        width={manifest.width}
+        height={manifest.height}
+        title={buildHitTitles(manifest)[hoverTarget]}
         onPointerMove={handleCanvasMove}
         onPointerLeave={() => setHoverTarget('none')}
         onClick={handleCanvasClick}

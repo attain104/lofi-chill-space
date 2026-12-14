@@ -3,8 +3,9 @@ import { Pencil } from 'lucide-react';
 import type { CompanionDialogue } from '../../config/companionDialogues';
 import type { ThemePalette } from '../../config/themes';
 import {
+  getRigManifest,
+  listRigPacks,
   preloadRigAssets,
-  XIAOYU_RIG_MANIFEST,
   type LoadedRigAssets,
 } from '../../engines/companionRigEngine';
 import {
@@ -87,9 +88,12 @@ export const CompanionStage = memo(function CompanionStage({
   onBreakReply,
 }: CompanionStageProps) {
   const [assets, setAssets] = useState<LoadedRigAssets>({ images: new Map(), ready: false });
+  const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
+  const activeManifest = useMemo(() => getRigManifest(companionPack), [companionPack]);
+  const availablePacks = useMemo(() => listRigPacks(), []);
 
   // Contextual hover tag ("✎ 装扮") shown after hovering Xiaoyu for 600ms
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
@@ -119,16 +123,16 @@ export const CompanionStage = memo(function CompanionStage({
     setPendingMotion({ id: motionSeqRef.current, type });
   }, []);
 
-  // Preload all 0px-aligned RGBA WebP rig layers once
+  // Preload all 0px-aligned RGBA WebP rig layers for the active companion theme pack
   useEffect(() => {
     let active = true;
-    void preloadRigAssets(XIAOYU_RIG_MANIFEST).then((loaded) => {
+    void preloadRigAssets(activeManifest).then((loaded) => {
       if (active) setAssets(loaded);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeManifest]);
 
   // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer
   useEffect(() => {
@@ -212,23 +216,41 @@ export const CompanionStage = memo(function CompanionStage({
 
   const loadedBodyPoses = useMemo(() => {
     const set = new Set<RigPoseId>();
-    for (const [poseKey, url] of Object.entries(XIAOYU_RIG_MANIFEST.bodies) as Array<
-      [RigPoseId, string]
-    >) {
-      if (assets.images.has(url)) set.add(poseKey);
+    const poseKeys: RigPoseId[] = ['idle', 'focus', 'break', 'doze'];
+    for (const poseKey of poseKeys) {
+      if (assets.images.has(activeManifest.bodies[poseKey])) set.add(poseKey);
     }
     return set;
-  }, [assets]);
+  }, [assets, activeManifest]);
 
   const loadedHairstyles = useMemo(() => {
     const set = new Set<RigHairstyleId>();
-    for (const [hairKey, spec] of Object.entries(XIAOYU_RIG_MANIFEST.hairstyles) as Array<
-      [RigHairstyleId, (typeof XIAOYU_RIG_MANIFEST.hairstyles)[RigHairstyleId]]
+    for (const [hairKey, spec] of Object.entries(activeManifest.hairstyles) as Array<
+      [RigHairstyleId, (typeof activeManifest.hairstyles)[RigHairstyleId]]
     >) {
-      if (assets.images.has(spec.back)) set.add(hairKey);
+      if (spec && assets.images.has(spec.back)) set.add(hairKey);
     }
     return set;
-  }, [assets]);
+  }, [assets, activeManifest]);
+
+  const handleSelectPack = useCallback(
+    (nextPackId: string) => {
+      const nextManifest = getRigManifest(nextPackId);
+      const currentVoice = useSpaceStore.getState().settings.voice;
+      const shouldSyncDefaultVoice =
+        currentVoice.provider === 'edge' &&
+        nextManifest.recommendedEdgeVoice &&
+        (currentVoice.edgeVoice === 'zh-CN-XiaoyiNeural' ||
+          currentVoice.edgeVoice === 'zh-CN-XiaoxiaoNeural');
+      updateSpaceSettings({
+        companionPack: nextPackId,
+        ...(shouldSyncDefaultVoice
+          ? { voice: { ...currentVoice, edgeVoice: nextManifest.recommendedEdgeVoice! } }
+          : {}),
+      });
+    },
+    [updateSpaceSettings],
+  );
 
   const handleHitTarget = useCallback(
     (target: RigHitTarget) => {
@@ -256,8 +278,9 @@ export const CompanionStage = memo(function CompanionStage({
 
   return (
     <>
-      {/* Full-bleed grounded 16:9 study desk + 2.5D Live2D-style Xiaoyu */}
+      {/* Full-bleed grounded 16:9 study desk + 2.5D Live2D-style Companion */}
       <CompanionRigCanvas
+        manifest={activeManifest}
         assets={assets}
         pose={activePose}
         expression={activeExpression}
@@ -339,6 +362,10 @@ export const CompanionStage = memo(function CompanionStage({
       {debugOpen && (
         <Suspense fallback={null}>
           <LazyRigDebugPanel
+            manifest={activeManifest}
+            packId={activeManifest.id}
+            availablePacks={availablePacks}
+            onChangePack={handleSelectPack}
             pose={activePose}
             expression={activeExpression}
             hairstyle={hairstyle}

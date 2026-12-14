@@ -16,7 +16,9 @@ import {
   Waves,
 } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
+import { getRigManifest } from '../engines/companionRigEngine';
 import type { WeatherSnapshot } from '../engines/weatherThemeEngine';
+import { useSpaceStore } from '../store';
 import { cn, IconButton, Surface } from './ui';
 
 interface SpaceHudBarProps {
@@ -123,11 +125,14 @@ export const SpaceHudBar = memo(function SpaceHudBar({
       ? 'bg-ok'
       : 'bg-ok/70';
 
+  const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+  const companionName = getRigManifest(companionPack).characterName;
+
   const statusLabel = weatherLoading
-    ? '小屿 同步中'
+    ? `${companionName} 同步中`
     : liveActive
-      ? '小屿 陪伴中'
-      : '小屿 在线';
+      ? `${companionName} 陪伴中`
+      : `${companionName} 在线`;
 
   const parsedWeather = weatherBadge
     ? {

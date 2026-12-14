@@ -9,6 +9,29 @@ export interface RigPoint {
   y: number;
 }
 
+export interface RigHitRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface RigHitRegions {
+  lamp: RigHitRect;
+  companion: RigHitRect;
+  notebook: RigHitRect;
+  mug: RigHitRect;
+}
+
+export interface RigForegroundArms {
+  /** Isolated writing hand + fountain pen animated over bodies.focusBase */
+  focusPen?: string;
+  /** Wrist/cuff pivot for gentle cursive pen-writing oscillation */
+  focusPenPivot?: RigPoint;
+  /** Isolated raised palm/fingers rendered after head-base in doze pose so cheek never clips palm */
+  dozeHand?: string;
+}
+
 export interface RigParams {
   /** Head horizontal 2.5D yaw (-1 left .. +1 right) */
   headX: number;
@@ -83,8 +106,19 @@ export interface HairStyleAssets {
 }
 
 export interface RigManifest {
+  id: string;
+  label: string;
+  characterName: string;
+  focusPoseLabel?: string;
+  glassesLabel?: string;
+  lampLabel?: string;
+  recommendedEdgeVoice?: string;
   width: number;
   height: number;
+  /** Exact horizontal back-edge y of the wooden desk used to clip back hair cleanly behind the desk */
+  deskBackEdgeY: number;
+  /** Logical canvas hit boxes so different theme packs can position props independently */
+  hitRegions?: RigHitRegions;
   pivots: {
     torso: RigPoint;
     neck: RigPoint;
@@ -106,11 +140,17 @@ export interface RigManifest {
   };
   staticLayers: {
     roomDesk: string;
+    /** Optional relit room-desk layer smoothly cross-faded when lampLit is true */
+    roomDeskLit?: string;
     lampOn: string;
     lampOff: string;
     mugDesk: string;
   };
-  bodies: Record<RigPoseId, string>;
+  bodies: Record<RigPoseId, string> & {
+    /** Optional pen-free focus torso paired with foregroundArms.focusPen */
+    focusBase?: string;
+  };
+  foregroundArms?: RigForegroundArms;
   head: {
     base: string;
     sclera: string;
@@ -124,7 +164,9 @@ export interface RigManifest {
     mouthTalk: string;
     mouthSurprised: string;
   };
-  hairstyles: Record<RigHairstyleId, HairStyleAssets>;
+  hairstyles: Partial<Record<RigHairstyleId, HairStyleAssets>> & {
+    bun: HairStyleAssets;
+  };
   accessories: {
     glasses: string;
   };

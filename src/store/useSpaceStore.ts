@@ -28,6 +28,7 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   clockVisible: true,
   idleFadeSeconds: 6,
   companionVisible: true,
+  companionPack: 'xiaoyu',
   companionHairstyle: 'bun',
   companionGlasses: false,
   deskLampMode: 'auto',
@@ -138,6 +139,7 @@ export const useSpaceStore = create<SpaceStoreState>()(
             ...DEFAULT_SPACE_SETTINGS,
             ...persistedSettings,
             weatherCity: mergedCity,
+            companionPack: persistedSettings.companionPack ?? DEFAULT_SPACE_SETTINGS.companionPack,
             companionHairstyle: mergedHairstyle,
             companionGlasses: mergedGlasses,
             voice: {

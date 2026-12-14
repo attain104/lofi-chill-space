@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  collectManifestUrls,
   CompanionRigEngine,
+  getRigManifest,
+  listRigPacks,
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
@@ -40,6 +43,7 @@ interface ClipRectRecord {
 
 interface DrawRecord {
   url: string;
+  alpha: number;
   matrix: Matrix2D;
   clipRects: ClipRectRecord[];
 }
@@ -98,6 +102,7 @@ function createTrackingContext() {
     drawImage: (img: { __url?: string }) => {
       draws.push({
         url: img.__url ?? '',
+        alpha: ctx.globalAlpha,
         matrix: [...current] as Matrix2D,
         clipRects: [...activeClips],
       });
@@ -492,5 +497,68 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     );
     const rawBackHairDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.long.back);
     expect(rawBackHairDraw?.clipRects).toEqual([]);
+  });
+
+  it('supports P2 relit desk cross-fade, animated focus pen hand, foreground doze palm, and multi-pack registry', () => {
+    const urls = collectManifestUrls(XIAOYU_RIG_MANIFEST);
+    expect(urls).toContain(XIAOYU_RIG_MANIFEST.staticLayers.roomDeskLit);
+    expect(urls).toContain(XIAOYU_RIG_MANIFEST.bodies.focusBase);
+    expect(urls).toContain(XIAOYU_RIG_MANIFEST.foregroundArms?.focusPen);
+    expect(urls).toContain(XIAOYU_RIG_MANIFEST.foregroundArms?.dozeHand);
+    expect(getRigManifest('xiaoyu').id).toBe('xiaoyu');
+    expect(getRigManifest('unknown-pack').id).toBe('xiaoyu');
+    expect(listRigPacks().length).toBeGreaterThanOrEqual(1);
+
+    const assets = createMockAssets();
+    for (const extraUrl of [
+      XIAOYU_RIG_MANIFEST.staticLayers.roomDeskLit!,
+      XIAOYU_RIG_MANIFEST.bodies.focusBase!,
+      XIAOYU_RIG_MANIFEST.foregroundArms!.focusPen!,
+      XIAOYU_RIG_MANIFEST.foregroundArms!.dozeHand!,
+    ]) {
+      assets.images.set(extraUrl, { __url: extraUrl } as unknown as HTMLImageElement);
+    }
+
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    // 1) Focus pose uses focusBase + animated focusPen that subtly moves across writing frames
+    const penXs: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      resetDraws();
+      engine.stepAndRender(ctx, assets, baseState({ pose: 'focus', lampLit: true }), 0.04);
+      const baseDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.bodies.focusBase);
+      const penDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.foregroundArms!.focusPen);
+      const litDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.staticLayers.roomDeskLit);
+      expect(baseDraw).toBeDefined();
+      expect(penDraw).toBeDefined();
+      expect(litDraw?.alpha).toBeCloseTo(1, 2);
+      const penPt = applyPoint(
+        penDraw!.matrix,
+        XIAOYU_RIG_MANIFEST.foregroundArms!.focusPenPivot!.x,
+        XIAOYU_RIG_MANIFEST.foregroundArms!.focusPenPivot!.y,
+      );
+      penXs.push(penPt.x);
+    }
+    const penSpan = Math.max(...penXs) - Math.min(...penXs);
+    expect(penSpan).toBeGreaterThan(1.5);
+    expect(penSpan).toBeLessThan(6.5);
+
+    // 2) Toggling lampLit off smoothly fades roomDeskLit down to 0
+    for (let i = 0; i < 40; i++) {
+      resetDraws();
+      engine.stepAndRender(ctx, assets, baseState({ pose: 'idle', lampLit: false }), 0.05);
+    }
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.staticLayers.roomDeskLit)).toBeUndefined();
+
+    // 3) Doze pose draws foreground dozeHand AFTER head sclera (preventing jaw from clipping palm)
+    resetDraws();
+    engine.stepAndRender(ctx, assets, baseState({ pose: 'doze', lampLit: true }), 0.025);
+    const headIdx = draws.findIndex((d) => d.url === XIAOYU_RIG_MANIFEST.head.sclera);
+    const dozeHandIdx = draws.findIndex(
+      (d) => d.url === XIAOYU_RIG_MANIFEST.foregroundArms!.dozeHand,
+    );
+    expect(headIdx).toBeGreaterThan(-1);
+    expect(dozeHandIdx).toBeGreaterThan(headIdx);
   });
 });

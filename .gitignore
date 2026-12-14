@@ -21,3 +21,9 @@ src-tauri/gen
 .idea
 .DS_Store
 Thumbs.db
+
+# Art production scratch workbench (raw 2K PNG downloads, backups, QA sheets)
+art-workbench/
+__pycache__/
+
+

@@ -9,6 +9,7 @@ export type WeatherCondition = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog';
 export type CornerPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 export type DeskLampMode = 'auto' | 'on' | 'off';
+export type CompanionPackId = 'xiaoyu' | (string & {});
 export type RigHairstyleId = 'bun' | 'long';
 export type VoiceProvider = 'edge' | 'openai' | 'custom-get' | 'custom-post' | 'browser' | 'off';
 
@@ -81,6 +82,7 @@ export interface SpaceSettings {
   clockVisible: boolean;
   idleFadeSeconds: number;
   companionVisible: boolean;
+  companionPack?: CompanionPackId;
   companionHairstyle: RigHairstyleId;
   companionGlasses: boolean;
   deskLampMode: DeskLampMode;

@@ -6,9 +6,25 @@ import type {
   RigPoseId,
 } from '../companionRigTypes';
 
-export const XIAOYU_RIG_MANIFEST: RigManifest = {
+export const XIAOYU_RIG_MANIFEST: RigManifest & {
+  hairstyles: Record<RigHairstyleId, import('../companionRigTypes').HairStyleAssets>;
+} = {
+  id: 'xiaoyu',
+  label: '窗前书房 · 小屿',
+  characterName: '小屿',
+  focusPoseLabel: '专注写字',
+  glassesLabel: '金丝眼镜',
+  lampLabel: '黄铜台灯',
+  recommendedEdgeVoice: 'zh-CN-XiaoyiNeural',
   width: 1344,
   height: 756,
+  deskBackEdgeY: 642,
+  hitRegions: {
+    lamp: { minX: 150, maxX: 368, minY: 360, maxY: 705 },
+    companion: { minX: 460, maxX: 885, minY: 85, maxY: 665 },
+    notebook: { minX: 310, maxX: 615, minY: 640, maxY: 748 },
+    mug: { minX: 915, maxX: 1050, minY: 600, maxY: 725 },
+  },
   pivots: {
     torso: { x: 671, y: 658 },
     neck: { x: 671, y: 362 },
@@ -30,6 +46,7 @@ export const XIAOYU_RIG_MANIFEST: RigManifest = {
   },
   staticLayers: {
     roomDesk: '/art/rig/room-desk.webp',
+    roomDeskLit: '/art/rig/room-desk-lit.webp',
     lampOn: '/art/rig/lamp-on.webp',
     lampOff: '/art/rig/lamp-off.webp',
     mugDesk: '/art/rig/mug-desk.webp',
@@ -37,8 +54,14 @@ export const XIAOYU_RIG_MANIFEST: RigManifest = {
   bodies: {
     idle: '/art/rig/body-idle.webp',
     focus: '/art/rig/body-focus.webp',
+    focusBase: '/art/rig/body-focus-base.webp',
     break: '/art/rig/body-break.webp',
     doze: '/art/rig/body-doze.webp',
+  },
+  foregroundArms: {
+    focusPen: '/art/rig/arm-focus-pen.webp',
+    focusPenPivot: { x: 515, y: 625 },
+    dozeHand: '/art/rig/hand-doze-front.webp',
   },
   head: {
     base: '/art/rig/head-base.webp',
@@ -116,6 +139,112 @@ export interface LoadedRigAssets {
   ready: boolean;
 }
 
+export const ERI_RIG_MANIFEST: RigManifest = {
+  id: 'eri',
+  label: '都市窗台 · 绘里',
+  characterName: '绘里',
+  focusPoseLabel: '专注码字',
+  glassesLabel: '细框眼镜',
+  lampLabel: '蘑菇台灯',
+  recommendedEdgeVoice: 'zh-CN-XiaoxiaoNeural',
+  width: 1344,
+  height: 756,
+  deskBackEdgeY: 622,
+  hitRegions: {
+    lamp: { minX: 1090, maxX: 1275, minY: 475, maxY: 685 },
+    companion: { minX: 430, maxX: 905, minY: 85, maxY: 650 },
+    notebook: { minX: 480, maxX: 860, minY: 645, maxY: 740 },
+    mug: { minX: 935, maxX: 1065, minY: 595, maxY: 710 },
+  },
+  pivots: {
+    torso: { x: 672, y: 630 },
+    neck: { x: 672, y: 332 },
+    headCenter: { x: 672, y: 236 },
+    leftEye: { x: 635, y: 238 },
+    rightEye: { x: 708, y: 238 },
+    mouth: { x: 672, y: 300 },
+    cheekLeft: { x: 622, y: 270 },
+    cheekRight: { x: 722, y: 270 },
+    lampBulb: { x: 1184, y: 558 },
+    mugDeskRim: { x: 992, y: 612 },
+    mugBreakRim: { x: 672, y: 545 },
+  },
+  eyeSocketRadii: {
+    rx: 19,
+    ry: 11,
+    maxGazeX: 4.5,
+    maxGazeY: 1.9,
+  },
+  staticLayers: {
+    roomDesk: '/art/packs/eri/room-desk.webp',
+    roomDeskLit: '/art/packs/eri/room-desk-lit.webp',
+    lampOn: '/art/packs/eri/lamp-on.webp',
+    lampOff: '/art/packs/eri/lamp-off.webp',
+    mugDesk: '/art/packs/eri/mug-desk.webp',
+  },
+  bodies: {
+    idle: '/art/packs/eri/body-idle.webp',
+    focus: '/art/packs/eri/body-focus.webp',
+    focusBase: '/art/packs/eri/body-focus-base.webp',
+    break: '/art/packs/eri/body-break.webp',
+    doze: '/art/packs/eri/body-doze.webp',
+  },
+  foregroundArms: {
+    focusPen: '/art/packs/eri/arm-focus-pen.webp',
+    focusPenPivot: { x: 528, y: 638 },
+    dozeHand: '/art/packs/eri/hand-doze-front.webp',
+  },
+  head: {
+    base: '/art/packs/eri/head-base.webp',
+    sclera: '/art/packs/eri/head-sclera.webp',
+    irises: '/art/packs/eri/eyes-irises.webp',
+    eyeRim: '/art/packs/eri/head-eye-rim.webp',
+    eyeHalf: '/art/packs/eri/patch-eye-half.webp',
+    eyeClosed: '/art/packs/eri/patch-eye-closed.webp',
+    eyeHappy: '/art/packs/eri/patch-eye-happy.webp',
+    mouthMid: '/art/packs/eri/patch-mouth-mid.webp',
+    mouthHappy: '/art/packs/eri/patch-mouth-happy.webp',
+    mouthTalk: '/art/packs/eri/patch-mouth-talk.webp',
+    mouthSurprised: '/art/packs/eri/patch-mouth-surprised.webp',
+  },
+  hairstyles: {
+    bun: {
+      id: 'bun',
+      label: '漫画碎短发',
+      back: '/art/packs/eri/hair-short-back.webp',
+      bangs: '/art/packs/eri/hair-short-bangs.webp',
+      sideLeft: '/art/packs/eri/hair-short-side-l.webp',
+      sideRight: '/art/packs/eri/hair-short-side-r.webp',
+      backPivot: { x: 672, y: 150 },
+      bangsPivot: { x: 672, y: 145 },
+      sideLeftPivot: { x: 598, y: 200 },
+      sideRightPivot: { x: 746, y: 200 },
+      springStiffness: 72,
+      springDamping: 9.2,
+      swayScale: 0.68,
+    },
+  },
+  accessories: {
+    glasses: '/art/packs/eri/acc-glasses.webp',
+  },
+};
+
+export const RIG_PACKS: Record<string, RigManifest> = {
+  xiaoyu: XIAOYU_RIG_MANIFEST,
+  eri: ERI_RIG_MANIFEST,
+};
+
+export function listRigPacks(): RigManifest[] {
+  return Object.values(RIG_PACKS);
+}
+
+export function getRigManifest(packId?: string): RigManifest {
+  if (packId && RIG_PACKS[packId]) {
+    return RIG_PACKS[packId];
+  }
+  return XIAOYU_RIG_MANIFEST;
+}
+
 export function collectManifestUrls(manifest: RigManifest): string[] {
   const urls = new Set<string>([
     manifest.staticLayers.roomDesk,
@@ -140,7 +269,21 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
     manifest.accessories.glasses,
   ]);
 
+  if (manifest.staticLayers.roomDeskLit) {
+    urls.add(manifest.staticLayers.roomDeskLit);
+  }
+  if (manifest.bodies.focusBase) {
+    urls.add(manifest.bodies.focusBase);
+  }
+  if (manifest.foregroundArms?.focusPen) {
+    urls.add(manifest.foregroundArms.focusPen);
+  }
+  if (manifest.foregroundArms?.dozeHand) {
+    urls.add(manifest.foregroundArms.dozeHand);
+  }
+
   for (const hair of Object.values(manifest.hairstyles)) {
+    if (!hair) continue;
     urls.add(hair.back);
     urls.add(hair.bangs);
     urls.add(hair.sideLeft);

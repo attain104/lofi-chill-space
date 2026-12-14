@@ -5,12 +5,17 @@ import type {
   RigExpressionId,
   RigHairstyleId,
   RigLayerVisibility,
+  RigManifest,
   RigParams,
   RigPoseId,
 } from '../engines/companionRigTypes';
 import { DEFAULT_LAYER_VISIBILITY, DEFAULT_RIG_PARAMS } from '../engines/companionRigTypes';
 
 interface RigDebugPanelProps {
+  manifest?: RigManifest;
+  packId?: string;
+  availablePacks?: RigManifest[];
+  onChangePack?: (packId: string) => void;
   pose: RigPoseId;
   expression: RigExpressionId;
   hairstyle: RigHairstyleId;
@@ -107,6 +112,10 @@ function ParamSlider({
 }
 
 export function RigDebugPanel({
+  manifest,
+  packId,
+  availablePacks,
+  onChangePack,
   pose,
   expression,
   hairstyle,
@@ -213,6 +222,35 @@ export function RigDebugPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
+        {/* Multi-theme Companion Pack Switcher (auto-shown once 2+ packs are registered) */}
+        {availablePacks && availablePacks.length > 1 && onChangePack && (
+          <section className="space-y-1.5">
+            <h3 className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
+              陪伴主题 / 美术皮肤
+            </h3>
+            <div className="grid grid-cols-2 gap-1.5">
+              {availablePacks.map((pack) => {
+                const active = pack.id === packId;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    onClick={() => onChangePack(pack.id)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] border transition text-left truncate ${
+                      active
+                        ? 'bg-amber-400/25 border-amber-300/60 text-amber-100 font-medium'
+                        : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
+                    }`}
+                    title={pack.label}
+                  >
+                    {pack.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Manual vs Autonomous mode */}
         <div className="flex flex-wrap gap-1.5">
           <button
@@ -271,6 +309,8 @@ export function RigDebugPanel({
           <div className="grid grid-cols-2 gap-1.5">
             {POSES.map((p) => {
               const hasArt = !loadedBodyPoses || loadedBodyPoses.has(p.id);
+              const poseLabel =
+                p.id === 'focus' && manifest?.focusPoseLabel ? manifest.focusPoseLabel : p.label;
               return (
                 <button
                   key={p.id}
@@ -282,7 +322,7 @@ export function RigDebugPanel({
                       : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
                   }`}
                 >
-                  <span>{p.label}</span>
+                  <span>{poseLabel}</span>
                   {!hasArt && (
                     <span className="text-[9px] px-1 rounded bg-ink/10 text-stone-400">
                       动态态
@@ -332,32 +372,45 @@ export function RigDebugPanel({
           <h3 className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
             发型 / 配饰 / 灯光差分 (SWAP)
           </h3>
-          <div className="grid grid-cols-2 gap-1.5">
-            {HAIRSTYLES.map((h) => {
-              const hasArt = !loadedHairstyles || loadedHairstyles.has(h.id);
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  disabled={!hasArt}
-                  onClick={() => onChangeHairstyle(h.id)}
-                  title={hasArt ? h.label : '槽位已就绪，待放入 hair-long-*.webp 图层'}
-                  className={`px-2 py-1.5 rounded-lg text-[11px] border transition flex items-center justify-between ${
-                    !hasArt
-                      ? 'bg-ink/[0.02] border-white/5 text-stone-500 cursor-not-allowed'
-                      : hairstyle === h.id
-                        ? 'bg-amber-400/25 border-amber-300/70 text-amber-100 font-medium'
-                        : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
-                  }`}
-                >
-                  <span>{h.label}</span>
-                  {!hasArt && (
-                    <span className="text-[9px] px-1 rounded bg-ink/5 text-stone-500">待补图</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {(() => {
+            const packHairList = manifest
+              ? (Object.values(manifest.hairstyles).filter(Boolean) as Array<{
+                  id: RigHairstyleId;
+                  label: string;
+                }>)
+              : HAIRSTYLES;
+            if (packHairList.length <= 1) return null;
+            return (
+              <div className="grid grid-cols-2 gap-1.5">
+                {packHairList.map((h) => {
+                  const hasArt = !loadedHairstyles || loadedHairstyles.has(h.id);
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      disabled={!hasArt}
+                      onClick={() => onChangeHairstyle(h.id)}
+                      title={hasArt ? h.label : '槽位已就绪，待放入对应发型图层'}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] border transition flex items-center justify-between ${
+                        !hasArt
+                          ? 'bg-ink/[0.02] border-white/5 text-stone-500 cursor-not-allowed'
+                          : hairstyle === h.id
+                            ? 'bg-amber-400/25 border-amber-300/70 text-amber-100 font-medium'
+                            : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
+                      }`}
+                    >
+                      <span>{h.label}</span>
+                      {!hasArt && (
+                        <span className="text-[9px] px-1 rounded bg-ink/5 text-stone-500">
+                          待补图
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -368,7 +421,7 @@ export function RigDebugPanel({
                   : 'bg-ink/5 border-white/10 text-stone-300'
               }`}
             >
-              金丝眼镜：{glassesOn ? '佩戴' : '摘下'}
+              {manifest?.glassesLabel ?? '金丝眼镜'}：{glassesOn ? '佩戴' : '摘下'}
             </button>
             <button
               type="button"
@@ -379,7 +432,7 @@ export function RigDebugPanel({
                   : 'bg-ink/5 border-white/10 text-stone-300'
               }`}
             >
-              黄铜台灯：{lampLit ? '点亮' : '关闭'}
+              {manifest?.lampLabel ?? '黄铜台灯'}：{lampLit ? '点亮' : '关闭'}
             </button>
           </div>
         </section>

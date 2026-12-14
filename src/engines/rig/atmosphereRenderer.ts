@@ -28,9 +28,11 @@ export class DeskAtmosphereRenderer {
 
   constructor(manifest: RigManifest) {
     this.manifest = manifest;
+    const lampNx = manifest.pivots.lampBulb.x / manifest.width;
+    const lampNy = manifest.pivots.lampBulb.y / manifest.height;
     this.dustMotes = Array.from({ length: 16 }, () => ({
-      nx: 0.14 + Math.random() * 0.24,
-      ny: 0.44 + Math.random() * 0.42,
+      nx: lampNx + (Math.random() - 0.5) * 0.24,
+      ny: lampNy + Math.random() * 0.36,
       vx: (Math.random() - 0.5) * 0.006,
       vy: -0.004 - Math.random() * 0.006,
       r: 1.2 + Math.random() * 1.6,
@@ -44,36 +46,43 @@ export class DeskAtmosphereRenderer {
     state: CompanionRuntimeState,
     dt: number,
     hasBreakBody: boolean,
+    hasLitDesk = false,
   ) {
     const W = this.manifest.width;
     const H = this.manifest.height;
     const { pivots } = this.manifest;
 
     // 1) Warm lamp radial glow & subtle golden bounce on desk/left shoulder when lit
+    // Soften synthetic radial wash when real relit room-desk-lit artwork is active
     if (state.lampLit) {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       const pulse = 0.94 + Math.sin(time * 1.45) * 0.06;
+      const glowScale = hasLitDesk ? 0.52 : 1;
       const lx = pivots.lampBulb.x;
       const ly = pivots.lampBulb.y;
       const lampGrad = ctx.createRadialGradient(lx, ly, 8, lx + 45, ly + 85, 360);
-      lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse})`);
-      lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse})`);
+      lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse * glowScale})`);
+      lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse * glowScale})`);
       lampGrad.addColorStop(1, 'rgba(252, 198, 112, 0)');
       ctx.fillStyle = lampGrad;
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
 
-      // Floating golden dust motes inside the brass lamp light cone
+      // Floating golden dust motes inside the active desk lamp light cone (adapts to left or right lamp!)
+      const lampNx = lx / W;
+      const lampNy = ly / H;
+      const coneCenterX = lampNx < 0.5 ? lampNx + 0.032 : lampNx - 0.032;
+      const coneCenterY = Math.min(0.82, lampNy + 0.08);
       for (const m of this.dustMotes) {
         m.nx += m.vx * dt + Math.sin(time * 0.85 + m.phase) * 0.00018;
         m.ny += m.vy * dt;
-        if (m.ny < 0.42 || m.nx < 0.13 || m.nx > 0.39) {
-          m.nx = 0.17 + Math.random() * 0.19;
-          m.ny = 0.85 + Math.random() * 0.05;
+        if (m.ny < lampNy - 0.14 || Math.abs(m.nx - coneCenterX) > 0.14) {
+          m.nx = coneCenterX + (Math.random() - 0.5) * 0.18;
+          m.ny = Math.min(0.92, lampNy + 0.22 + Math.random() * 0.06);
         }
-        const dx = (m.nx - 0.255) / 0.13;
-        const dy = (m.ny - 0.65) / 0.21;
+        const dx = (m.nx - coneCenterX) / 0.13;
+        const dy = (m.ny - coneCenterY) / 0.21;
         const coneMask = Math.max(0, 1 - Math.hypot(dx, dy));
         const twinkle = 0.55 + 0.45 * Math.sin(time * 2.1 + m.phase);
         const alpha = coneMask * twinkle * 0.58;

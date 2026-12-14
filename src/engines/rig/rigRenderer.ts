@@ -27,13 +27,21 @@ export interface RenderRigHierarchyInput {
   hairPhysics: HairPhysicsOutput;
   talkVowel: TalkVowel;
   hopOffsetY: number;
+  time: number;
+  lampFade: number;
   manualMode: boolean;
   vis: RigLayerVisibility;
 }
 
+export interface RenderRigHierarchyResult {
+  hasBreakBody: boolean;
+  hasLitDesk: boolean;
+}
+
 /**
- * Renders the 1344x756 layered 2.5D rig hierarchy with 0px facial feature locking
- * and desk-anchored torso breathing. Returns whether the optional break body asset exists.
+ * Renders the layered 2.5D rig hierarchy with 0px facial feature locking,
+ * desk-anchored torso breathing, optional relit desk cross-fade, animated writing hand,
+ * and foreground doze chin-rest palm.
  */
 export function renderRigHierarchy({
   ctx,
@@ -45,12 +53,15 @@ export function renderRigHierarchy({
   hairPhysics,
   talkVowel,
   hopOffsetY,
+  time,
+  lampFade,
   manualMode,
   vis,
-}: RenderRigHierarchyInput): boolean {
+}: RenderRigHierarchyInput): RenderRigHierarchyResult {
   const { bangsSwayX, bangsSwayRot, sideLRot, sideRRot, backHairX, backHairRot } = hairPhysics;
   const W = manifest.width;
   const H = manifest.height;
+  const deskBackEdgeY = manifest.deskBackEdgeY ?? DESK_BACK_EDGE_Y;
   ctx.clearRect(0, 0, W, H);
 
   const drawImg = (url: string, alpha = 1) => {
@@ -67,8 +78,13 @@ export function renderRigHierarchy({
   };
 
   // ---- LAYER A: Grounded static room, window frame, curtain, chair back, wooden desk ----
+  const litDeskUrl = manifest.staticLayers.roomDeskLit;
+  const hasLitDesk = Boolean(litDeskUrl && assets.images.has(litDeskUrl));
   if (vis.roomDesk) {
     drawImg(manifest.staticLayers.roomDesk);
+    if (hasLitDesk && litDeskUrl && lampFade > 0.005) {
+      drawImg(litDeskUrl, clamp(lampFade, 0, 1));
+    }
   }
 
   // ---- LAYER B: Real ON/OFF brass lamp & clean steam-free desk mug ----
@@ -114,7 +130,7 @@ export function renderRigHierarchy({
     ctx.save();
     if (vis.roomDesk) {
       ctx.beginPath();
-      ctx.rect(0, 0, W, DESK_BACK_EDGE_Y);
+      ctx.rect(0, 0, W, deskBackEdgeY);
       ctx.clip();
     }
 
@@ -149,13 +165,51 @@ export function renderRigHierarchy({
   // C2) Upper Body + Pose Arms (Idle / Focus Writing / Break Mug / Doze, with graceful fallback to idle)
   // NOTE: Never apply whole-body sine jitter for writingMotion — body-*.webp includes the neck,
   // shoulders, and both arms, so translating it detaches the neck from the head and looks robotic.
+  // When focusBase + foregroundArms.focusPen are both available, animate ONLY the isolated writing hand!
+  const focusBaseUrl = manifest.bodies.focusBase;
+  const focusPenUrl = manifest.foregroundArms?.focusPen;
+  const useAnimatedFocusPen =
+    state.pose === 'focus' &&
+    Boolean(focusBaseUrl && focusPenUrl && assets.images.has(focusBaseUrl) && assets.images.has(focusPenUrl));
+
   if (vis.body) {
-    const requestedBodyUrl = manifest.bodies[state.pose];
-    const bodyUrl =
-      requestedBodyUrl && assets.images.has(requestedBodyUrl)
-        ? requestedBodyUrl
-        : manifest.bodies.idle;
-    drawImg(bodyUrl);
+    if (useAnimatedFocusPen && focusBaseUrl && focusPenUrl) {
+      drawImg(focusBaseUrl);
+
+      // Natural cursive handwriting cadence (~4.6s gentle stroke bursts separated by brief 1.4s think pauses)
+      const cycle = time % 6.0;
+      const burstEnv =
+        cycle < 0.4
+          ? cycle / 0.4
+          : cycle < 4.3
+            ? 1
+            : cycle < 4.8
+              ? (4.8 - cycle) / 0.5
+              : 0;
+      const baseWriteWeight = manualMode
+        ? clamp(cur.writingMotion, 0, 1)
+        : (state.speaking ? 0.18 : 1) * burstEnv;
+      const writeWeight = baseWriteWeight * (state.reducedMotion ? 0.45 : 1);
+
+      const penPivot = manifest.foregroundArms?.focusPenPivot ?? { x: 515, y: 625 };
+      const penDx = (Math.sin(time * 2.4) * 1.45 + Math.sin(time * 5.1) * 0.95) * writeWeight;
+      const penDy = (Math.cos(time * 4.7) * 0.85 + Math.sin(time * 2.1) * 0.45) * writeWeight;
+      const penRot = Math.sin(time * 3.8 + 0.6) * 0.018 * writeWeight;
+
+      ctx.save();
+      ctx.translate(penPivot.x + penDx, penPivot.y + penDy);
+      ctx.rotate(penRot);
+      ctx.translate(-penPivot.x, -penPivot.y);
+      drawImg(focusPenUrl);
+      ctx.restore();
+    } else {
+      const requestedBodyUrl = manifest.bodies[state.pose];
+      const bodyUrl =
+        requestedBodyUrl && assets.images.has(requestedBodyUrl)
+          ? requestedBodyUrl
+          : manifest.bodies.idle;
+      drawImg(bodyUrl);
+    }
   }
 
   // C3) Head Bone Subtree (Neck -> Head Base -> Eyes/Pupils -> Patches -> Bangs -> Side Hair -> Glasses)
@@ -306,7 +360,14 @@ export function renderRigHierarchy({
   }
 
   ctx.restore(); // end Head bone
+
+  // C5) Foreground doze chin-rest palm (stays 0px-locked to body-doze wrist while cleanly overlapping jawline)
+  const dozeHandUrl = manifest.foregroundArms?.dozeHand;
+  if (vis.body && state.pose === 'doze' && dozeHandUrl && assets.images.has(dozeHandUrl)) {
+    drawImg(dozeHandUrl);
+  }
+
   ctx.restore(); // end Body bone
 
-  return hasBreakBody;
+  return { hasBreakBody, hasLitDesk };
 }
