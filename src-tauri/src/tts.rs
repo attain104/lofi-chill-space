@@ -218,15 +218,10 @@ fn sha256_token_digest(data: &[u8]) -> [u8; 32] {
     padded.extend_from_slice(&((length as u64) * 8).to_be_bytes());
 
     let mut state = sha256_init(&data[..7]);
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut words = Vec::with_capacity(64);
-        for i in 0..16 {
-            words.push(u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]));
+        for &word_bytes in chunk.as_chunks::<4>().0 {
+            words.push(u32::from_be_bytes(word_bytes));
         }
         expand_sha256_schedule(&mut words, 16);
         let working = sha256_rounds(state, &words, 0);
@@ -247,8 +242,10 @@ fn words_le4_even(data: &[u8]) -> Vec<u32> {
     let pad_len = (4 - (padded.len() % 4)) % 4;
     padded.resize(padded.len() + pad_len, 0);
     let mut words: Vec<u32> = padded
-        .chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| u32::from_le_bytes(c))
         .collect();
     if words.len() % 2 == 1 {
         words.push(0);

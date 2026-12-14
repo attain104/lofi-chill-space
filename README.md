@@ -80,7 +80,7 @@
 
 ## 本地开发与构建
 
-环境要求：Node.js 18+（桌面端构建另需 Rust 工具链与 Windows WebView2）。
+环境要求：Node.js 22.22+ / 24+（桌面端构建另需 Rust 工具链与 Windows WebView2）。
 
 ```bash
 # 安装依赖
