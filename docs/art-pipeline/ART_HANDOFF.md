@@ -1,6 +1,7 @@
 # 美术升级与双主题系统开发交接文档（2026-12-14）
 
-> **用途**：供新对话窗口快速接手上下文，直接继续下一阶段工作（导入都市窗外风景、实机微调与后续扩展）。
+> **状态：🟢 当前活跃交接（Next Up）** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供新开发会话快速接手上下文，直接继续下一阶段工作（导入都市窗外风景、实机微调与后续扩展）。
 
 ---
 
@@ -34,24 +35,25 @@
 
 ### 3. 2.5D 引擎升级与双主题热切换（已全量生效）
 - **核心引擎**：
-  - [companionRigTypes.ts](file:///d:/lofi-chill-space/src/engines/companionRigTypes.ts)、[manifest.ts](file:///d:/lofi-chill-space/src/engines/rig/manifest.ts)：新增多皮肤包注册表 `RIG_PACKS`（`xiaoyu` + `eri`）、每包独立 `deskBackEdgeY` / `hitRegions` / 角色文案 / 推荐声线，新增 `roomDeskLit`、`bodies.focusBase`、`foregroundArms.{focusPen,dozeHand}` 可选升级层。
-  - [rigRenderer.ts](file:///d:/lofi-chill-space/src/engines/rig/rigRenderer.ts)、[companionRigEngine.ts](file:///d:/lofi-chill-space/src/engines/companionRigEngine.ts)：实现开灯实景平滑淡入淡出（`lampFade`）、专注态前景手微动节律、托腮前景手防穿帮绘制。
-  - [atmosphereRenderer.ts](file:///d:/lofi-chill-space/src/engines/rig/atmosphereRenderer.ts)：台灯光柱金色浮尘改为自动跟随当前皮肤的 `pivots.lampBulb`（左黄铜灯 / 右蘑菇灯均精准匹配），有实景开灯底图时自动柔化合成径向光晕。
+  - [companionRigTypes.ts](../../src/engines/companionRigTypes.ts)、[manifest.ts](../../src/engines/rig/manifest.ts)：新增多皮肤包注册表 `RIG_PACKS`（`xiaoyu` + `eri`）、每包独立 `deskBackEdgeY` / `hitRegions` / 角色文案 / 推荐声线，新增 `roomDeskLit`、`bodies.focusBase`、`foregroundArms.{focusPen,dozeHand}` 可选升级层。
+  - [rigRenderer.ts](../../src/engines/rig/rigRenderer.ts)、[companionRigEngine.ts](../../src/engines/companionRigEngine.ts)：实现开灯实景平滑淡入淡出（`lampFade`）、专注态前景手微动节律、托腮前景手防穿帮绘制。
+  - [atmosphereRenderer.ts](../../src/engines/rig/atmosphereRenderer.ts)：台灯光柱金色浮尘改为自动跟随当前皮肤的 `pivots.lampBulb`（左黄铜灯 / 右蘑菇灯均精准匹配），有实景开灯底图时自动柔化合成径向光晕。
 - **状态持久化与 UI 入口**：
-  - [index.ts](file:///d:/lofi-chill-space/src/types/index.ts)、[useSpaceStore.ts](file:///d:/lofi-chill-space/src/store/useSpaceStore.ts)：新增持久化字段 `companionPack`（默认 `'xiaoyu'`）。
-  - [CompanionStage.tsx](file:///d:/lofi-chill-space/src/components/companion/CompanionStage.tsx)、[CompanionRigCanvas.tsx](file:///d:/lofi-chill-space/src/components/CompanionRigCanvas.tsx)、[RigDebugPanel.tsx](file:///d:/lofi-chill-space/src/components/RigDebugPanel.tsx)、[CompanionLampSection.tsx](file:///d:/lofi-chill-space/src/components/settings/CompanionLampSection.tsx)、[SpaceHudBar.tsx](file:///d:/lofi-chill-space/src/components/SpaceHudBar.tsx)：支持在**设置面板**和**装扮面板（`Ctrl+Shift+L`）**一键切换「小屿 ↔ 绘里」，自动适配单发型隐藏、专属文案（`绘里 在线` / `专注码字` / `蘑菇台灯` / `细框眼镜`）、独立点击热区以及 Edge 默认声线联动（`XiaoyiNeural` ↔ `XiaoxiaoNeural`）。
+  - [index.ts](../../src/types/index.ts)、[useSpaceStore.ts](../../src/store/useSpaceStore.ts)：新增持久化字段 `companionPack`（默认 `'xiaoyu'`）。
+  - [CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx)、[CompanionRigCanvas.tsx](../../src/components/CompanionRigCanvas.tsx)、[RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx)、[CompanionLampSection.tsx](../../src/components/settings/CompanionLampSection.tsx)、[SpaceHudBar.tsx](../../src/components/SpaceHudBar.tsx)：支持在**设置面板**和**装扮面板（`Ctrl+Shift+L`）**一键切换「小屿 ↔ 绘里」，自动适配单发型隐藏、专属文案（`绘里 在线` / `专注码字` / `蘑菇台灯` / `细框眼镜`）、独立点击热区以及 Edge 默认声线联动（`XiaoyiNeural` ↔ `XiaoxiaoNeural`）。
 
 ### 4. 本地自动化工具与规范文档
-- [scripts/art_pipeline.py](file:///d:/lofi-chill-space/scripts/art_pipeline.py)：本地 Python 清洗、像素审计、引导图/遮罩生成、0px 表情差值提取、开灯光影提取与 3×3 九宫格验收板工具。
-- [ART_PRODUCTION_SPEC.md](file:///d:/lofi-chill-space/docs/art-pipeline/ART_PRODUCTION_SPEC.md)：全流程美术制作规范与命令速查。
-- [PACK2_ERI_SCENES_PROMPTS.md](file:///d:/lofi-chill-space/docs/art-pipeline/PACK2_ERI_SCENES_PROMPTS.md)：4 套全新都市电影感窗外风景的网页端 Nano Banana 3 Prompt（含小巧思）。
+- [scripts/art_pipeline.py](../../scripts/art_pipeline.py)：本地 Python 清洗、像素审计、引导图/遮罩生成、0px 表情差值提取、开灯光影提取与 3×3 九宫格验收板工具。
+- [ART_PRODUCTION_SPEC.md](./ART_PRODUCTION_SPEC.md)：全流程美术制作规范与命令速查。
+- [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md)：4 套全新都市电影感窗外风景的网页端 Nano Banana 3 Prompt（含小巧思）。
 - `.gitignore` 已忽略临时工作台 `art-workbench/`。
 
 ### 5. 验证状态
-- `npm run lint`（`tsc --noEmit`）：✅ 通过
+- `npm run lint`（`tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit`）：✅ 通过
 - `npm run lint:ui`：✅ 通过（50 files, 0 regressions）
 - `npm test`（Vitest）：✅ 19/19 套件、73/73 测试全部通过（含新增 P2 渲染与多皮肤包测试）
 - `npm run build`（`tsc -b && vite build`）：✅ 通过
+- `cargo test` & `cargo clippy --all-targets -- -D warnings`：✅ 通过
 
 ---
 
@@ -61,7 +63,7 @@
    - 启动 `npm run dev` 打开 `http://localhost:5173/?rigDebug=1`，在装扮面板或设置面板切换 **「小屿 ↔ 绘里」**；
    - 重点在 16:9 宽屏下检查：绘里敲机械键盘右手微动幅度（`rigRenderer.ts` 中 `penDx/penDy`）、托腮手与下巴贴合、眨眼/说话口型、细框眼镜位置与蘑菇灯开关平滑过渡。
 2. **接入用户网页端生成的 4 套都市窗外风景（高优先级）**
-   - 用户按 [PACK2_ERI_SCENES_PROMPTS.md](file:///d:/lofi-chill-space/docs/art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) 在网页端生成后放入 `art-workbench/inbox/pack2-scenes/`：
+   - 用户按 [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md) 在网页端生成后放入 `art-workbench/inbox/pack2-scenes/`：
      - `urban-neon-rain`（都市霓虹雨夜高架）
      - `cinema-dusk-rooftop`（落日天台与露天放映幕）
      - `dawn-metro-bay`（清晨海湾都市与薄雾轻轨）

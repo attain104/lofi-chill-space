@@ -1,5 +1,7 @@
 # Lo-Fi Chill Space · 重构执行指导手册（Execution Guide）
 
+> **状态：已完成归档（2026-12-13）** — 本手册定义的 Phase 0–7 架构重构已在提交 `5e3f2c4..e39b22a` 中全量落地，其中的 **6 层单向依赖契约（Strict 6-Layer DAG）与红线清单** 仍具长期参考价值。最新文档入口请见 [docs/README.md](../README.md)。
+>
 > **关联文档**：开工前请同时参阅同目录下的交接基线文档 [REFACTOR_HANDOFF.md](./REFACTOR_HANDOFF.md)。  
 > **适用对象**：负责落地代码重构的工程师或 Coding Agent。  
 > **核心目标**：在 **100% 严格行为等价（Behavior-Preserving）** 的前提下，彻底消除顶层与抽屉的秒级重渲染链路、解耦 800+ 行超大文件、收口分散的本地状态，并通过按需懒加载与构建分包消除首屏 565 KB 单包体积告警。

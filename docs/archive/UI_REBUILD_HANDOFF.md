@@ -1,8 +1,10 @@
-# UI 与按钮系统重建 · 执行任务书（交给执行模型）
+# UI 与按钮系统重建 · 执行任务书（已归档）
 
-> **你的角色**：资深前端工程师，负责把 `docs/ui-rebuild/DESIGN_SPEC.md` 里的设计方案落地到本仓库。
+> **状态：已完成归档（2026-12-14）** — 本任务书涵盖的 Token 层、基础 UI 组件库与主屏门面重排已在提交 `c2bc4ef..d4a3eb8` 中落地，并由 `npm run lint:ui` 持续守护防回退；遗留 CSS 别名随后也已清理完毕。现行视觉规范请见 [DESIGN_SPEC.md](../ui-rebuild/DESIGN_SPEC.md)，文档总览见 [docs/README.md](../README.md)。
+>
+> **原任务角色**：资深前端工程师，负责把 [DESIGN_SPEC.md](../ui-rebuild/DESIGN_SPEC.md) 里的设计方案落地到本仓库。
 > **技术栈**：React 18 + TypeScript + Tailwind CSS 3.4 + Lucide Icons + Tauri 2。
-> **设计规范**：`docs/ui-rebuild/DESIGN_SPEC.md`（下文写作 **SPEC §x.x**）。所有视觉参数、CSS 代码、组件 API 都以 SPEC 为准，本文件只规定**做什么、按什么顺序做、怎样算完成**。
+> **设计规范**：[DESIGN_SPEC.md](../ui-rebuild/DESIGN_SPEC.md)（下文写作 **SPEC §x.x**）。所有视觉参数、CSS 代码、组件 API 都以 SPEC 为准，本文件只规定**做什么、按什么顺序做、怎样算完成**。
 
 ---
 

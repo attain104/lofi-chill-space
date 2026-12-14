@@ -1,5 +1,7 @@
 # lofi-chill-space · UI 与按钮系统重建方案
 
+> **状态：现行规范（已落地）** — 已于 `c2bc4ef` 落地至 `src/index.css`、`tailwind.config.js` 与 `src/components/ui/`，并由 `npm run lint:ui` 持续防回退。历史执行任务书已归档至 [UI_REBUILD_HANDOFF.md](../archive/UI_REBUILD_HANDOFF.md)。
+>
 > 方向：**和纸文具 × 雕塑黄铜**，按编辑部版式的纪律落地。
 > 核心原则只有三条：**材质分明暗、强调色有预算、圆角有法度**。
 

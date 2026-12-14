@@ -66,4 +66,4 @@
 - `*-mid.png`（中景城市建筑群 + 高架电车 / 露天银幕）
 - `*-near.png`（近景楼顶护栏/电线/前景霓虹边缘）
 
-您把拆出来的 3 层扔进 `art-workbench/inbox/pack2-scenes/`，我可以直接把 [AmbienceLayer.tsx](file:///d:/lofi-chill-space/src/components/AmbienceLayer.tsx) 升级为**支持多速远中近 3 层鼠标视差**——移动鼠标时窗外城市会有真 3D 景深错位感！
+把拆出来的 3 层放入 `art-workbench/inbox/pack2-scenes/` 后，即可将 [AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 升级为**支持多速远中近 3 层鼠标视差**——移动鼠标时窗外城市会有真 3D 景深错位感。
