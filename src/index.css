@@ -213,10 +213,8 @@
    ========================================================================= */
 
 @layer components {
-  /* ---- 表面（旧类名保留为别名） ---- */
-  .cs-surface,
-  .cs-washi-card,
-  .cs-craft-dock {
+  /* ---- 表面 ---- */
+  .cs-surface {
     position: relative;
     isolation: isolate;
     background: rgb(var(--cs-surface) / var(--cs-surface-a));
@@ -232,9 +230,7 @@
       transform 0.7s var(--cs-ease);
   }
 
-  .cs-surface::before,
-  .cs-washi-card::before,
-  .cs-craft-dock::before {
+  .cs-surface::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -247,7 +243,6 @@
     mix-blend-mode: var(--cs-grain-blend);
   }
 
-  .cs-craft-dock,
   .cs-surface--dock {
     border-radius: var(--cs-r-dock);
     box-shadow: inset 0 1px 0 var(--cs-rim), var(--cs-shadow-1);
@@ -264,9 +259,7 @@
   }
 
   @supports not (backdrop-filter: blur(1px)) {
-    .cs-surface,
-    .cs-washi-card,
-    .cs-craft-dock {
+    .cs-surface {
       --cs-surface-a: var(--cs-surface-a-strong);
     }
   }
@@ -457,9 +450,8 @@
     background: var(--cs-press);
   }
 
-  /* primary · 黄铜（旧 .cs-brass-btn 作为别名；覆盖遗留的 text-white 以保证深色主题使用深字） */
-  .cs-btn--primary,
-  .cs-brass-btn {
+  /* primary · 黄铜 */
+  .cs-btn--primary {
     color: rgb(var(--cs-on-accent));
     text-shadow: var(--cs-on-accent-ts);
     background: linear-gradient(
@@ -480,17 +472,11 @@
       transform 0.08s var(--cs-ease);
   }
 
-  .cs-brass-btn.text-white {
-    color: rgb(var(--cs-on-accent));
-  }
-
-  .cs-btn--primary:hover:not(:disabled),
-  .cs-brass-btn:hover:not(:disabled) {
+  .cs-btn--primary:hover:not(:disabled) {
     filter: brightness(1.06) saturate(1.04);
   }
 
-  .cs-btn--primary:active:not(:disabled),
-  .cs-brass-btn:active:not(:disabled) {
+  .cs-btn--primary:active:not(:disabled) {
     transform: translateY(0.5px) scale(0.98);
     filter: brightness(0.97);
     box-shadow:
@@ -1002,14 +988,12 @@
 
   @media (prefers-reduced-motion: reduce) {
     .cs-btn,
-    .cs-brass-btn,
     .cs-seal,
     .cs-tactile-press {
       transition-property: background-color, color, box-shadow;
     }
 
     .cs-btn:active,
-    .cs-brass-btn:active,
     .cs-seal,
     .cs-seal:hover,
     .cs-seal:active,

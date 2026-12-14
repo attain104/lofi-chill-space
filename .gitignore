@@ -26,4 +26,7 @@ Thumbs.db
 art-workbench/
 __pycache__/
 
+# Local reference documents (untracked .docx / notes)
+suggestion/
+
 

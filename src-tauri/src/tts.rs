@@ -2,7 +2,10 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{
+    atomic::{AtomicI64, Ordering},
+    OnceLock,
+};
 use std::time::Duration;
 use tokio_tungstenite::{
     connect_async,
@@ -23,6 +26,19 @@ const WIN_EPOCH: f64 = 11_644_473_600.0;
 const S_TO_NS: f64 = 1e9;
 
 static CLOCK_SKEW_SECS: AtomicI64 = AtomicI64::new(0);
+static HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn http_client() -> Result<&'static reqwest::Client, String> {
+    match HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("初始化 HTTP 客户端失败: {}", e))
+    }) {
+        Ok(client) => Ok(client),
+        Err(msg) => Err(msg.clone()),
+    }
+}
 
 // Exact FIPS 180-4 + Edge v2 DRM constants (ported 1:1 from rany2/edge-tts drm.py)
 const SHA256_INITIAL: [u32; 8] = [
@@ -374,6 +390,26 @@ fn xml_escape(text: &str) -> String {
     out
 }
 
+fn build_edge_ssml(text: &str, voice: &str, rate: &str, pitch: &str) -> String {
+    let full_voice = xml_escape(&format_edge_voice(voice));
+    let escaped_text = xml_escape(text);
+    let safe_rate = xml_escape(if rate.trim().is_empty() {
+        "+0%"
+    } else {
+        rate.trim()
+    });
+    let safe_pitch = xml_escape(if pitch.trim().is_empty() {
+        "+0Hz"
+    } else {
+        pitch.trim()
+    });
+    format!(
+        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>\
+         <voice name='{}'><prosody pitch='{}' rate='{}' volume='+0%'>{}</prosody></voice></speak>",
+        full_voice, safe_pitch, safe_rate, escaped_text
+    )
+}
+
 fn date_to_edge_string() -> String {
     Utc::now()
         .format("%a %b %d %Y %H:%M:%S GMT+0000 (Coordinated Universal Time)")
@@ -458,15 +494,7 @@ async fn run_edge_tts_once(
         .await
         .map_err(|e| (format!("发送语音配置失败: {}", e), None))?;
 
-    let full_voice = format_edge_voice(voice);
-    let escaped_text = xml_escape(text);
-    let safe_rate = if rate.trim().is_empty() { "+0%" } else { rate.trim() };
-    let safe_pitch = if pitch.trim().is_empty() { "+0Hz" } else { pitch.trim() };
-    let ssml = format!(
-        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>\
-         <voice name='{}'><prosody pitch='{}' rate='{}' volume='+0%'>{}</prosody></voice></speak>",
-        full_voice, safe_pitch, safe_rate, escaped_text
-    );
+    let ssml = build_edge_ssml(text, voice, rate, pitch);
     let req_id = Uuid::new_v4().simple().to_string();
     let ssml_msg = format!(
         "X-RequestId:{}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:{}Z\r\nPath:ssml\r\n\r\n{}",
@@ -595,10 +623,7 @@ pub async fn synthesize_http_tts(req: HttpTtsRequest) -> Result<TtsAudioResult, 
         return Err("请先配置语音服务接口地址".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("初始化 HTTP 客户端失败: {}", e))?;
+    let client = http_client()?;
 
     let resp = match req.mode.as_str() {
         "custom-get" => {
@@ -751,6 +776,20 @@ mod tests {
             format_edge_voice("zh-TW-HsiaoChenNeural"),
             "Microsoft Server Speech Text to Speech Voice (zh-TW, HsiaoChenNeural)"
         );
+    }
+
+    #[test]
+    fn build_edge_ssml_escapes_attributes_and_text() {
+        let ssml = build_edge_ssml(
+            "A & B <test>",
+            "zh-CN-Xiaoyi'Neural",
+            "-4%'",
+            "+0Hz<script>",
+        );
+        assert!(ssml.contains("Xiaoyi&apos;Neural"));
+        assert!(ssml.contains("rate='-4%&apos;'"));
+        assert!(ssml.contains("pitch='+0Hz&lt;script&gt;'"));
+        assert!(ssml.contains("A &amp; B &lt;test&gt;"));
     }
 
     #[tokio::test]

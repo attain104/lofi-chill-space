@@ -525,13 +525,18 @@ async function synthesizeHttpDev(body) {
       ? tmpl.replaceAll('{{text}}', JSON.stringify(text).slice(1, -1))
       : JSON.stringify({
           text,
-          voice: body.voice || undefined,
+          text_lang: 'zh',
+          voice: body.voice || '',
           speed: body.speed ?? 1.0,
         });
     res = await fetch(endpoint, { method: 'POST', headers, body: reqBody });
   } else {
     headers['Content-Type'] = 'application/json';
-    res = await fetch(endpoint, {
+    const finalUrl =
+      endpoint.endsWith('/audio/speech') || endpoint.endsWith('/tts')
+        ? endpoint
+        : `${endpoint.replace(/\/+$/, '')}/v1/audio/speech`;
+    res = await fetch(finalUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -551,7 +556,8 @@ async function synthesizeHttpDev(body) {
   const ct = (res.headers.get('content-type') || 'audio/mpeg').split(';')[0].trim();
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length === 0) throw new Error('TTS 接口返回了空音频');
-  return { mimeType: ct || 'audio/mpeg', audioBase64: buf.toString('base64') };
+  const mimeType = ct.startsWith('audio/') ? ct : 'audio/mpeg';
+  return { mimeType, audioBase64: buf.toString('base64') };
 }
 
 function readJsonBody(req) {
