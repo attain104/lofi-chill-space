@@ -5,6 +5,7 @@ import { TODO_TITLE_MAX, useProductivityStore } from '../../store';
 import type { TodoItem } from '../../types';
 import { formatFocusDuration } from '../../utils/date';
 import { WatercolorTomatoIcon } from '../TomatoIcons';
+import { Button, cn, IconButton } from '../ui';
 
 export function TodoRow({
   todo,
@@ -15,6 +16,7 @@ export function TodoRow({
   active: boolean;
   palette: ThemePalette;
 }) {
+  void palette;
   const toggleTodo = useProductivityStore((s) => s.toggleTodo);
   const renameTodo = useProductivityStore((s) => s.renameTodo);
   const removeTodo = useProductivityStore((s) => s.removeTodo);
@@ -52,20 +54,23 @@ export function TodoRow({
 
   return (
     <li
-      className="group flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/5"
-      style={{ backgroundColor: active ? `${palette.accent}12` : undefined }}
+      className={cn(
+        'group flex items-start gap-2 rounded-ctl px-2 py-1.5 transition-colors hover:bg-hover',
+        active && 'bg-selected',
+      )}
     >
       <button
         type="button"
         onClick={() => void toggleTodo(todo.id)}
-        className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
-        style={{
-          borderColor: todo.completed ? palette.accent : palette.muted,
-          backgroundColor: todo.completed ? palette.accent : 'transparent',
-        }}
+        className={cn(
+          'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+          todo.completed
+            ? 'border-accent bg-accent text-accent-on'
+            : 'border-muted/70 bg-transparent hover:border-accent',
+        )}
         aria-label={todo.completed ? '标记为未完成' : '标记为完成'}
       >
-        {todo.completed && <Check className="h-3 w-3" style={{ color: palette.surface }} />}
+        {todo.completed && <Check className="h-3 w-3" strokeWidth={2.25} />}
       </button>
 
       <div className="min-w-0 flex-1">
@@ -77,8 +82,7 @@ export function TodoRow({
             onChange={(e) => setEditValue(e.target.value)}
             onBlur={commit}
             onKeyDown={onEditKey}
-            className="w-full rounded border bg-transparent px-1 text-[13px] outline-none"
-            style={{ borderColor: palette.accent, color: palette.ink }}
+            className="w-full rounded border border-accent bg-transparent px-1 text-[13px] text-ink outline-none"
             aria-label="编辑待办标题"
           />
         ) : (
@@ -89,19 +93,17 @@ export function TodoRow({
               setEditValue(todo.title);
               setEditing(true);
             }}
-            className={`block w-full text-left text-[13px] leading-snug break-words ${
-              todo.completed ? 'line-through opacity-50' : ''
-            }`}
+            className={cn(
+              'block w-full text-left text-[13px] leading-snug break-words text-ink',
+              todo.completed && 'line-through opacity-50',
+            )}
             title={todo.completed ? undefined : '双击编辑'}
           >
             {todo.title}
           </button>
         )}
         {(todo.focusSec >= 60 || pomodoros > 0) && (
-          <div
-            className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] tabular-nums"
-            style={{ color: palette.muted }}
-          >
+          <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted">
             <span>{formatFocusDuration(todo.focusSec)}</span>
             {pomodoros > 0 && (
               <span className="inline-flex items-center gap-0.5">
@@ -113,44 +115,41 @@ export function TodoRow({
       </div>
 
       <div
-        className={`flex shrink-0 items-center gap-0.5 transition-opacity ${
-          active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-        }`}
+        className={cn(
+          'flex shrink-0 items-center gap-0.5 transition-opacity',
+          active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+        )}
       >
         {!todo.completed && (
-          <button
-            type="button"
+          <IconButton
+            icon={Crosshair}
+            label={active ? '取消绑定专注' : '设为当前专注任务'}
+            size="sm"
+            active={active}
             onClick={() => void setActiveTodo(active ? null : todo.id)}
-            className="rounded p-1 hover:bg-black/5"
-            title={active ? '取消绑定专注' : '设为当前专注任务'}
-            aria-label={active ? '取消绑定专注' : '设为当前专注任务'}
-            style={{ color: active ? palette.accent : palette.muted }}
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-          </button>
+            className="h-6 w-6"
+          />
         )}
         {(todo.focusSec > 0 || pomodoros > 0) && (
-          <button
-            type="button"
+          <Button
+            variant="danger"
+            size="xs"
+            leading={RotateCcw}
             onClick={() => void resetTodoFocus(todo.id)}
-            className="rounded p-1 hover:bg-black/5"
-            title="归零此任务专注时长"
             aria-label="归零此任务专注时长"
-            style={{ color: palette.muted }}
-          >
-            <RotateCcw className="h-3 w-3" />
-          </button>
+            title="归零此任务专注时长"
+            className="px-1"
+          />
         )}
-        <button
-          type="button"
+        <Button
+          variant="danger"
+          size="xs"
+          leading={Trash2}
           onClick={() => void removeTodo(todo.id)}
-          className="rounded p-1 hover:bg-black/5"
-          title="删除"
           aria-label="删除待办"
-          style={{ color: palette.muted }}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+          title="删除"
+          className="px-1"
+        />
       </div>
     </li>
   );

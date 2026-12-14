@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import type { CompanionDialogue } from '../../config/companionDialogues';
 import type { ThemePalette } from '../../config/themes';
 import {
@@ -24,6 +24,7 @@ import type {
   TimerMode,
 } from '../../types';
 import { CompanionRigCanvas, type RigHitTarget } from '../CompanionRigCanvas';
+import { Button } from '../ui';
 import { CompanionBubble } from './CompanionBubble';
 import { useCompanionDialogue } from './useCompanionDialogue';
 
@@ -43,6 +44,8 @@ export interface CompanionStageProps {
   timerPhase: 'focus' | 'break';
   /** External ephemeral dialogue (e.g., focus start or To-Do completion) */
   whisperEvent: CompanionDialogue | null;
+  debugOpen: boolean;
+  onDebugOpenChange: (open: boolean) => void;
   onToggleLamp: (nextLit: boolean) => void;
   onBreakReply?: () => void;
 }
@@ -65,15 +68,6 @@ function resolveLampLit(
   );
 }
 
-function readInitialRigDebugFlag(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return new URLSearchParams(window.location.search).get('rigDebug') === '1';
-  } catch {
-    return false;
-  }
-}
-
 export const CompanionStage = memo(function CompanionStage({
   visible,
   palette,
@@ -87,6 +81,8 @@ export const CompanionStage = memo(function CompanionStage({
   timerStatus,
   timerPhase,
   whisperEvent,
+  debugOpen,
+  onDebugOpenChange,
   onToggleLamp,
   onBreakReply,
 }: CompanionStageProps) {
@@ -95,8 +91,11 @@ export const CompanionStage = memo(function CompanionStage({
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
 
-  // Live2D-style Rig Viewer debug drawer (open via ?rigDebug=1, Ctrl+Shift+L, or subtle pill)
-  const [debugOpen, setDebugOpen] = useState<boolean>(readInitialRigDebugFlag);
+  // Contextual hover tag ("✎ 装扮") shown after hovering Xiaoyu for 600ms
+  const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
+  const [dressTagHovered, setDressTagHovered] = useState(false);
+  const [dressTagVisible, setDressTagVisible] = useState(false);
+
   const [debugPoseOverride, setDebugPoseOverride] = useState<RigPoseId | null>(null);
   const [debugExprOverride, setDebugExprOverride] = useState<RigExpressionId | null>(null);
   const [debugOverrides, setDebugOverrides] = useState<RigDebugOverrides>(() => ({
@@ -131,18 +130,34 @@ export const CompanionStage = memo(function CompanionStage({
     };
   }, []);
 
-  // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer (ignored when hidden)
+  // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        setDebugOpen((prev) => !prev);
+        onDebugOpenChange(!debugOpen);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visible]);
+  }, [visible, debugOpen, onDebugOpenChange]);
+
+  // Show contextual "✎ 装扮" tag after hovering Xiaoyu for 600ms
+  useEffect(() => {
+    if (debugOpen || !visible) {
+      setDressTagVisible(false);
+      return;
+    }
+    if (hoverTarget === 'companion') {
+      const id = window.setTimeout(() => setDressTagVisible(true), 600);
+      return () => window.clearTimeout(id);
+    }
+    if (!dressTagHovered) {
+      const id = window.setTimeout(() => setDressTagVisible(false), 180);
+      return () => window.clearTimeout(id);
+    }
+  }, [hoverTarget, dressTagHovered, debugOpen, visible]);
 
   const isBreakActive =
     timerMode === 'pomodoro' &&
@@ -255,6 +270,7 @@ export const CompanionStage = memo(function CompanionStage({
         debugOverrides={debugOpen ? debugOverrides : null}
         pendingMotion={pendingMotion}
         onHitTarget={handleHitTarget}
+        onHoverTargetChange={setHoverTarget}
         onFpsUpdate={debugOpen ? setFps : undefined}
       />
 
@@ -265,21 +281,21 @@ export const CompanionStage = memo(function CompanionStage({
           className="fixed inset-0 z-[12] pointer-events-none select-none overflow-hidden"
         >
           <span
-            className="cs-note-float font-serif absolute left-[58.5%] top-[20%] text-base drop-shadow"
-            style={{ color: palette.accent, animationDelay: '0s' }}
+            className="cs-note-float font-serif absolute left-[58.5%] top-[20%] text-base drop-shadow text-accent-ink"
+            style={{ animationDelay: '0s' }}
           >
             ♪
           </span>
           <span
-            className="cs-note-float font-serif absolute left-[61.5%] top-[25%] text-xs drop-shadow"
-            style={{ color: palette.accent, animationDelay: '1.9s' }}
+            className="cs-note-float font-serif absolute left-[61.5%] top-[25%] text-xs drop-shadow text-accent-ink"
+            style={{ animationDelay: '1.9s' }}
           >
             ♫
           </span>
         </div>
       )}
 
-      {/* Handwritten Stationery Dialogue Bubble floating cleanly beside Xiaoyu without covering her bun */}
+      {/* Handwritten Stationery Dialogue Bubble floating cleanly beside Xiaoyu */}
       {activeBubble && (
         <CompanionBubble
           dialogue={activeBubble}
@@ -295,26 +311,28 @@ export const CompanionStage = memo(function CompanionStage({
         />
       )}
 
-      {/* Discreet bottom-center pill to open the Live2D-Style Rig Viewer & accessory swap */}
-      {!debugOpen && (
-        <button
-          type="button"
-          onClick={() => setDebugOpen(true)}
-          title="打开 2.5D 骨骼调参器 / 装扮切换 (Ctrl+Shift+L)"
-          className={`hidden sm:inline-flex items-center gap-1.5 fixed bottom-3 left-1/2 -translate-x-1/2 z-[18] rounded-full border px-3 py-1 text-[11px] backdrop-blur-md transition-all duration-300 ${
-            isIdle
-              ? 'opacity-0 pointer-events-none hover:opacity-90'
-              : 'opacity-45 hover:opacity-100'
-          }`}
-          style={{
-            backgroundColor: `${palette.surface}cc`,
-            borderColor: palette.border,
-            color: palette.ink,
-          }}
+      {/* Contextual Hover Tag ("✎ 装扮") beside Xiaoyu after 600ms hover (SPEC §3.1) */}
+      {!debugOpen && dressTagVisible && (
+        <div
+          className="fixed left-[60%] top-[62%] z-[18] cs-panel-enter"
+          onMouseEnter={() => setDressTagHovered(true)}
+          onMouseLeave={() => setDressTagHovered(false)}
         >
-          <SlidersHorizontal className="w-3 h-3" style={{ color: palette.accent }} />
-          <span className="font-serif tracking-wide">2.5D 调参 · 装扮</span>
-        </button>
+          <Button
+            variant="tonal"
+            size="xs"
+            leading={Pencil}
+            onClick={() => {
+              setDressTagHovered(false);
+              setDressTagVisible(false);
+              onDebugOpenChange(true);
+            }}
+            title="打开 2.5D 调参 · 装扮 (Ctrl+Shift+L)"
+            className="rounded-full backdrop-blur-md shadow-cs-1 font-serif"
+          >
+            装扮
+          </Button>
+        </div>
       )}
 
       {/* Live2D-Style Rig Viewer Drawer */}
@@ -349,7 +367,7 @@ export const CompanionStage = memo(function CompanionStage({
               setDebugPoseOverride(null);
               setDebugExprOverride(null);
               setDebugOverrides((ov) => ({ ...ov, enabled: false }));
-              setDebugOpen(false);
+              onDebugOpenChange(false);
             }}
           />
         </Suspense>

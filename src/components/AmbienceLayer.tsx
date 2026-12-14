@@ -123,6 +123,7 @@ export const AmbienceLayer = memo(function AmbienceLayer({
 
       if (glowRef.current) {
         glowRef.current.style.opacity = '1';
+        // keep: dynamic — pointer-following ambient light glow
         glowRef.current.style.background = `radial-gradient(460px circle at ${((e.clientX / w) * 100).toFixed(1)}% ${((e.clientY / h) * 100).toFixed(1)}%, ${palette.accent}20, transparent 70%)`;
       }
     };
@@ -144,8 +145,7 @@ export const AmbienceLayer = memo(function AmbienceLayer({
     <div
       ref={rootRef}
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden transition-colors duration-500"
-      style={{ backgroundColor: palette.bg }}
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden transition-colors duration-500 bg-bg"
     >
       {/* Outdoor Ghibli / Custom Painting with autonomous slow cinema drift + parallax */}
       {activeBgUrl && (
@@ -219,6 +219,7 @@ export const AmbienceLayer = memo(function AmbienceLayer({
         <AmbientParticlesCanvas
           sceneId={builtinId}
           interactive={interactive}
+          // keep: dynamic — canvas particle tint color
           accentColor={palette.accent}
           opacity={settings.backgroundOpacity}
         />
@@ -228,6 +229,7 @@ export const AmbienceLayer = memo(function AmbienceLayer({
       {activeBgUrl && (
         <div
           className="absolute inset-0 transition-colors duration-700"
+          // keep: dynamic — theme illustration lighting wash
           style={{ backgroundColor: THEME_ATMOSPHERE_OVERLAY[palette.id] }}
         />
       )}

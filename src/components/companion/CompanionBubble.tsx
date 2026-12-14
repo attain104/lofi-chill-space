@@ -6,6 +6,7 @@ import {
 } from '../../config/companionDialogues';
 import type { ThemePalette } from '../../config/themes';
 import type { VoiceRuntimeState } from '../../engines/voiceEngine';
+import { Button, cn, IconButton, Surface } from '../ui';
 
 interface CompanionBubbleProps {
   dialogue: CompanionDialogue;
@@ -32,25 +33,26 @@ export function CompanionBubble({
   onChooseReply,
   onClose,
 }: CompanionBubbleProps) {
+  void palette;
+  const speakActive = voiceRuntime.speaking || voiceRuntime.loading;
+
   return (
     <section
       aria-label="小屿对话气泡"
       className="fixed top-[4.5rem] left-1/2 -translate-x-1/2 md:top-[15%] md:left-[61.5%] md:translate-x-0 z-[25] pointer-events-none flex justify-center w-[min(90vw,21rem)]"
     >
-      <div
+      <Surface
+        level="dialog"
         role="status"
         aria-live="polite"
-        className="cs-panel-enter cs-washi-card pointer-events-auto relative w-full rounded-2xl border px-4 py-3.5 text-xs shadow-2xl backdrop-blur-xl"
-        style={{
-          backgroundColor: `${palette.surface}f2`,
-          borderColor: isBreakActive ? palette.accent : palette.border,
-          color: palette.ink,
-        }}
+        className={cn(
+          'cs-panel-enter pointer-events-auto relative w-full px-4 py-3.5 text-xs',
+          isBreakActive && 'border-accent/55',
+        )}
       >
         <span
           aria-hidden="true"
-          className="font-serif text-2xl leading-none select-none pointer-events-none absolute top-2.5 right-14 opacity-15"
-          style={{ color: palette.accent }}
+          className="font-serif text-2xl leading-none select-none pointer-events-none absolute top-2.5 right-14 opacity-15 text-accent-ink"
         >
           ❞
         </span>
@@ -58,37 +60,23 @@ export function CompanionBubble({
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="inline-flex items-center gap-1.5">
             {isBreakActive ? (
-              <Coffee className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              <Coffee className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
             ) : (
-              <Feather className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+              <Feather className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
             )}
-            <span className="font-serif text-[13px] font-medium tracking-wider">
+            <span className="font-serif text-[13px] font-medium tracking-wider text-ink">
               {COMPANION_NAME}
             </span>
-            <span className="opacity-35">·</span>
-            <span
-              className="text-[10.5px] tracking-widest uppercase px-1.5 py-0.5 rounded"
-              style={{
-                backgroundColor: `${palette.accent}18`,
-                color: palette.accent,
-              }}
-            >
+            <span className="opacity-35 text-muted">·</span>
+            <span className="text-[10.5px] tracking-widest uppercase px-1.5 py-0.5 rounded bg-selected text-accent-ink">
               {dialogue.tag}
             </span>
           </div>
 
           <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={onToggleSpeak}
-              className="p-1 rounded-md transition-all hover:bg-black/5"
-              style={{
-                color:
-                  voiceRuntime.speaking || voiceRuntime.loading
-                    ? palette.accent
-                    : palette.ink,
-                opacity: voiceRuntime.speaking || voiceRuntime.loading ? 1 : 0.6,
-              }}
+            <IconButton
+              icon={voiceRuntime.loading ? Loader2 : Volume2}
+              label={voiceRuntime.speaking ? '停止朗读' : '朗读这句话'}
               title={
                 voiceRuntime.loading
                   ? '正在合成小屿语音...'
@@ -96,57 +84,34 @@ export function CompanionBubble({
                     ? '停止朗读'
                     : '让小屿朗读这句'
               }
-              aria-label={voiceRuntime.speaking ? '停止朗读' : '朗读这句话'}
-            >
-              {voiceRuntime.loading ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Volume2 className="w-3 h-3" />
-              )}
-            </button>
+              size="sm"
+              active={speakActive}
+              onClick={onToggleSpeak}
+              className={cn(voiceRuntime.loading && '[&_svg]:animate-spin')}
+            />
             {(bubbleSticky || !dialogue.choices) && (
-              <button
-                type="button"
-                onClick={onChangeTopic}
-                className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
-                title="换个话题"
-                aria-label="换个话题"
-              >
-                <RefreshCw className="w-3 h-3" />
-              </button>
+              <IconButton icon={RefreshCw} label="换个话题" size="sm" onClick={onChangeTopic} />
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded-md opacity-55 hover:opacity-100 hover:bg-black/5 transition-all"
-              title="收起对话"
-              aria-label="收起对话"
-            >
-              <X className="w-3 h-3" />
-            </button>
+            <IconButton icon={X} label="收起对话" size="sm" onClick={onClose} />
           </div>
         </div>
 
-        <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em]">
+        <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em] text-ink">
           {replyText ?? dialogue.text}
         </p>
 
         {!replyText && dialogue.choices && dialogue.choices.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {dialogue.choices.map((choice) => (
-              <button
+              <Button
                 key={choice.label}
-                type="button"
+                variant="tonal"
+                size="xs"
                 onClick={() => onChooseReply(choice)}
-                className="cs-tactile-press rounded-full border px-3 py-1 font-serif text-[11.5px] tracking-wide transition-all hover:-translate-y-[1px]"
-                style={{
-                  borderColor: `${palette.accent}88`,
-                  color: palette.ink,
-                  backgroundColor: `${palette.accent}16`,
-                }}
+                className="rounded-full font-serif tracking-wide"
               >
                 {choice.label}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -154,21 +119,19 @@ export function CompanionBubble({
         {/* Speech tail pointing left toward Xiaoyu on desktop, downward on compact */}
         <div
           aria-hidden="true"
-          className="hidden md:block absolute top-6 -left-1.5 w-3 h-3 rotate-45 border-l border-b"
-          style={{
-            backgroundColor: palette.surface,
-            borderColor: isBreakActive ? palette.accent : palette.border,
-          }}
+          className={cn(
+            'hidden md:block absolute top-6 -left-1.5 w-3 h-3 rotate-45 border-l border-b bg-surface',
+            isBreakActive ? 'border-accent/55' : 'border-edge',
+          )}
         />
         <div
           aria-hidden="true"
-          className="md:hidden absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r border-b"
-          style={{
-            backgroundColor: palette.surface,
-            borderColor: isBreakActive ? palette.accent : palette.border,
-          }}
+          className={cn(
+            'md:hidden absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r border-b bg-surface',
+            isBreakActive ? 'border-accent/55' : 'border-edge',
+          )}
         />
-      </div>
+      </Surface>
     </section>
   );
 }

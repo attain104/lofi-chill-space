@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import { BookOpenText, ListTodo, StickyNote, X } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { useProductivityStore } from '../../store';
 import type { BuiltinBackgroundId } from '../../types';
 import type { ProductivityTab } from '../../types/ui';
+import { IconButton, SegmentedControl, Surface } from '../ui';
 import { DiaryPanel } from './DiaryPanel';
 import { MemoPanel } from './MemoPanel';
 import { TodoPanel } from './TodoPanel';
@@ -11,7 +13,6 @@ export type { ProductivityTab };
 
 export interface ProductivityDrawerProps {
   palette: ThemePalette;
-  isIdle: boolean;
   tab: ProductivityTab;
   diaryDate: string;
   todayFocusSec?: number;
@@ -24,7 +25,6 @@ export interface ProductivityDrawerProps {
 
 export function ProductivityDrawer({
   palette,
-  isIdle,
   tab,
   diaryDate,
   todayFocusSec = 0,
@@ -40,75 +40,48 @@ export function ProductivityDrawer({
   const memoCount = useProductivityStore((s) => s.memos.length);
   const diaryCount = useProductivityStore((s) => s.diaries.length);
 
+  const tabOptions = useMemo(
+    () => [
+      { value: 'todos' as const, label: '待办', icon: ListTodo, badge: openCount > 0 ? openCount : undefined },
+      { value: 'memos' as const, label: '便签', icon: StickyNote, badge: memoCount > 0 ? memoCount : undefined },
+      { value: 'diary' as const, label: '日记', icon: BookOpenText, badge: diaryCount > 0 ? diaryCount : undefined },
+    ],
+    [openCount, memoCount, diaryCount],
+  );
+
   return (
-    <aside
+    <Surface
+      as="aside"
+      level="dialog"
       role="complementary"
       aria-label="待办清单、随手便签与窗前日记"
-      className={`cs-panel-enter cs-washi-card fixed top-16 right-4 sm:right-6 z-[25] flex w-[21.5rem] max-w-[calc(100vw-2rem)] flex-col rounded-2xl border backdrop-blur-xl transition-opacity duration-700 select-text ${
-        isIdle ? 'opacity-0 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
-      }`}
-      style={{
-        maxHeight: 'calc(100vh - 11.5rem)',
-        backgroundColor: `${palette.surface}eb`,
-        borderColor: palette.border,
-        color: palette.ink,
-      }}
+      className="cs-panel-enter fixed top-14 sm:top-16 right-[var(--cs-gap-edge)] z-[35] flex w-[21.5rem] max-w-[calc(100vw-20px)] flex-col select-text"
+      style={{ maxHeight: 'calc(100vh - 8.5rem)' }}
     >
       {/* Header + 3 tabs */}
-      <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
-        <div
-          className="inline-flex rounded-lg border p-0.5 text-xs"
-          style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-          role="tablist"
-        >
-          {(
-            [
-              { id: 'todos', label: '待办', icon: ListTodo, count: openCount },
-              { id: 'memos', label: '便签', icon: StickyNote, count: memoCount },
-              { id: 'diary', label: '日记', icon: BookOpenText, count: diaryCount },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onTabChange(item.id)}
-                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-serif tracking-wide transition-colors whitespace-nowrap"
-                style={{
-                  backgroundColor: active ? palette.surface : 'transparent',
-                  color: active ? palette.ink : palette.muted,
-                  boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-                }}
-              >
-                <Icon
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: active ? palette.accent : undefined }}
-                />
-                <span>{item.label}</span>
-                {item.count > 0 && (
-                  <span className="font-mono text-[10px] tabular-nums opacity-70">{item.count}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 border-b border-edge">
+        <SegmentedControl
+          value={tab}
+          onChange={onTabChange}
+          options={tabOptions}
+          variant="groove"
+          size="sm"
+          block
+          aria-label="生产力抽屉分类"
+          className="flex-1 min-w-0"
+        />
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1.5 rounded-lg opacity-60 hover:opacity-100 hover:bg-black/5 transition-all"
+        <IconButton
+          icon={X}
+          label="收起抽屉"
           title="收起（Esc）"
-          aria-label="收起抽屉"
-        >
-          <X className="w-4 h-4" />
-        </button>
+          size="sm"
+          onClick={onClose}
+          className="shrink-0"
+        />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
         {tab === 'todos' ? (
           <TodoPanel palette={palette} />
         ) : tab === 'memos' ? (
@@ -124,7 +97,7 @@ export function ProductivityDrawer({
           />
         )}
       </div>
-    </aside>
+    </Surface>
   );
 }
 

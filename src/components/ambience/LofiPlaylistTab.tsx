@@ -19,6 +19,7 @@ import { audioEngine, type MusicProgressSnapshot } from '../../engines/audioEngi
 import { useBondStore } from '../../store';
 import type { AmbienceAssetMeta, MusicRepeatMode } from '../../types';
 import { MarqueeText } from '../MarqueeText';
+import { AnalogSlider, Button, cn, IconButton } from '../ui';
 
 function formatTrackTime(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
@@ -68,6 +69,7 @@ export function LofiPlaylistTab({
   onCycleRepeat,
   onDelete,
 }: LofiPlaylistTabProps) {
+  void palette;
   const bondLevel = useBondStore((s) => s.progress.bondLevel);
   const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
     audioEngine.getMusicProgress(),
@@ -88,137 +90,97 @@ export function LofiPlaylistTab({
     <div className="space-y-3">
       {/* Independent Music Deck + Volume */}
       {activeTrack && (
-        <div
-          className="rounded-xl border p-3.5 space-y-2.5"
-          style={{ backgroundColor: palette.bg, borderColor: palette.border }}
-        >
+        <div className="rounded-ctl border border-edge bg-bg/75 p-3.5 space-y-2.5">
           <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border"
-              style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-            >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-edge bg-surface/80">
               <Disc3
-                className={`w-4 h-4 ${musicActive ? 'cs-spin-slow' : ''}`}
-                style={{ color: palette.accent }}
+                className={cn('w-4 h-4 text-accent-ink', musicActive && 'cs-spin-slow')}
+                strokeWidth={1.75}
               />
             </div>
             <div className="min-w-0 flex-1">
               <MarqueeText
                 text={activeTrack.title}
-                className="font-serif text-[13px] font-medium tracking-wide"
+                className="font-serif text-[13px] font-medium tracking-wide text-ink"
               />
-              <div className="text-[10px] truncate mt-0.5" style={{ color: palette.muted }}>
-                {activeTrack.subtitle}
-              </div>
+              <div className="text-[10px] truncate mt-0.5 text-muted">{activeTrack.subtitle}</div>
             </div>
           </div>
 
           <div className="space-y-1">
-            <input
-              type="range"
+            <AnalogSlider
+              hideLabel
+              label="播放进度"
               min={0}
               max={duration > 0 ? duration : 100}
               step={1}
+              ticks={0}
               disabled={duration <= 0}
               value={duration > 0 ? Math.min(duration, progress.currentSec) : 0}
-              onChange={(e) => audioEngine.seekMusic(Number(e.target.value))}
-              className="cs-range w-full"
-              aria-label="播放进度"
+              onChange={(v) => audioEngine.seekMusic(v)}
             />
-            <div
-              className="flex items-center justify-between font-mono text-[10px] tabular-nums"
-              style={{ color: palette.muted }}
-            >
+            <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-muted">
               <span>{formatTrackTime(progress.currentSec)}</span>
               <span>{duration > 0 ? formatTrackTime(duration) : '--:--'}</span>
             </div>
           </div>
 
           <div className="flex items-center justify-between pt-0.5">
-            <button
-              type="button"
+            <Button
+              variant={repeatMode === 'list' ? 'ghost' : 'tonal'}
+              size="xs"
+              leading={RepeatIcon}
               onClick={onCycleRepeat}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] hover:bg-black/5 transition-colors"
-              style={{ color: repeatMode === 'list' ? palette.muted : palette.accent }}
               title={`切换播放模式（当前：${repeatInfo.label}）`}
             >
-              <RepeatIcon className="w-3.5 h-3.5" />
-              <span>{repeatInfo.label}</span>
-            </button>
+              {repeatInfo.label}
+            </Button>
 
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onPrev}
-                className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/5 transition-all"
-                title="上一首"
-                aria-label="上一首"
-              >
-                <SkipBack className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              <IconButton icon={SkipBack} label="上一首" size="sm" onClick={onPrev} />
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={onTogglePlayPause}
-                className="cs-brass-btn flex h-7 w-7 items-center justify-center rounded-full text-white"
-                style={{ backgroundColor: palette.accent }}
                 title={musicActive ? '暂停音乐' : '播放音乐'}
                 aria-label={musicActive ? '暂停音乐' : '播放音乐'}
+                className="w-8 h-8 px-0 rounded-full"
               >
                 {musicActive ? (
-                  <Pause className="w-3.5 h-3.5" />
+                  <Pause className="w-3.5 h-3.5" aria-hidden />
                 ) : (
-                  <Play className="w-3.5 h-3.5 ml-0.5" />
+                  <Play className="w-3.5 h-3.5 ml-0.5" aria-hidden />
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={onNext}
-                className="p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/5 transition-all"
-                title="下一首"
-                aria-label="下一首"
-              >
-                <SkipForward className="w-3.5 h-3.5" />
-              </button>
+              </Button>
+              <IconButton icon={SkipForward} label="下一首" size="sm" onClick={onNext} />
             </div>
           </div>
 
-          <label className="block pt-2 border-t" style={{ borderColor: palette.border }}>
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="inline-flex items-center gap-1" style={{ color: palette.muted }}>
-                <Volume2 className="w-3 h-3" />
-                音乐音量
-                {musicActive && musicVolume === 0 && (
-                  <span style={{ color: palette.accent }}>（已静音）</span>
-                )}
-              </span>
-              <span className="font-mono tabular-nums">{Math.round(musicVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
+          <div className="pt-2 border-t border-edge">
+            <AnalogSlider
+              label="音乐音量"
+              icon={Volume2}
               min={0}
               max={1}
               step={0.05}
               value={musicVolume}
-              onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="cs-range w-full"
+              format={(v) => `${Math.round(v * 100)}%`}
+              statusHint={
+                musicActive && musicVolume === 0 ? (
+                  <span className="text-accent-ink">（已静音）</span>
+                ) : undefined
+              }
+              onChange={onVolumeChange}
             />
-          </label>
+          </div>
         </div>
       )}
 
       <div className="flex items-center justify-between">
-        <span className="text-xs" style={{ color: palette.muted }}>
-          歌单队列（{playlist.length} 首）
-        </span>
-        <button
-          type="button"
-          onClick={onUpload}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:bg-black/5 transition-colors"
-          style={{ borderColor: palette.border }}
-        >
-          <Upload className="w-3 h-3" />
+        <span className="text-xs text-muted">歌单队列（{playlist.length} 首）</span>
+        <Button variant="outline" size="xs" leading={Upload} onClick={onUpload}>
           导入本地音乐
-        </button>
+        </Button>
       </div>
 
       <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
@@ -232,12 +194,13 @@ export function LofiPlaylistTab({
           return (
             <div
               key={track.id}
-              className="flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors"
-              style={{
-                borderColor: active ? palette.accent : palette.border,
-                backgroundColor: active ? palette.bg : 'transparent',
-                opacity: locked ? 0.58 : 1,
-              }}
+              className={cn(
+                'flex items-center justify-between gap-1.5 rounded-ctl border px-2.5 py-1.5 text-[11px] transition-colors',
+                active
+                  ? 'border-accent bg-selected text-ink'
+                  : 'border-edge bg-transparent text-ink/85 hover:bg-hover',
+                locked && 'opacity-55',
+              )}
             >
               <button
                 type="button"
@@ -249,22 +212,16 @@ export function LofiPlaylistTab({
                 title={locked ? `羁绊 Lv.${track.unlockLevel} 解锁` : track.title}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{
-                    backgroundColor: active ? palette.accent : `${palette.muted}55`,
-                  }}
+                  className={cn(
+                    'w-1.5 h-1.5 rounded-full shrink-0',
+                    active ? 'bg-accent' : 'bg-muted/40',
+                  )}
                 />
                 <span className="truncate flex-1">{track.title}</span>
-                <span
-                  className="inline-flex items-center gap-0.5 text-[10px] shrink-0 px-1.5 py-0.5 rounded"
-                  style={{
-                    backgroundColor: `${palette.border}66`,
-                    color: palette.muted,
-                  }}
-                >
+                <span className="inline-flex items-center gap-0.5 text-[10px] shrink-0 px-1.5 py-0.5 rounded bg-groove text-muted">
                   {locked ? (
                     <>
-                      <Lock className="w-2.5 h-2.5" />
+                      <Lock className="w-2.5 h-2.5" strokeWidth={1.75} />
                       Lv.{track.unlockLevel}
                     </>
                   ) : track.kind === 'builtin' ? (
@@ -275,14 +232,15 @@ export function LofiPlaylistTab({
                 </span>
               </button>
               {customMeta && (
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
+                  size="xs"
+                  leading={Trash2}
                   onClick={() => onDelete(customMeta)}
-                  className="p-0.5 opacity-55 hover:opacity-100 shrink-0"
+                  aria-label="移除本地曲目"
                   title="移除本地曲目"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                  className="px-1.5 shrink-0"
+                />
               )}
             </div>
           );

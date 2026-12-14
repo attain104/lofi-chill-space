@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react';
+import { Play, Square, Trash2, Volume2 } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { clearVoiceCache, countVoiceCache } from '../../db';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../engines/voiceEngine';
 import { useAmbienceStore, useSpaceStore } from '../../store';
 import type { VoiceProvider } from '../../types';
+import { AnalogSlider, Button, cn, SegmentedControl, TactileSwitch } from '../ui';
 
 const VOICE_PROVIDER_OPTIONS: Array<{
   id: Exclude<VoiceProvider, 'off' | 'custom-get'>;
@@ -21,9 +22,15 @@ const VOICE_PROVIDER_OPTIONS: Array<{
   { id: 'browser', label: '系统语音', hint: '纯离线调用操作系统内置朗读引擎' },
 ];
 
+const REST_METHOD_OPTIONS: Array<{ value: 'custom-post' | 'custom-get'; label: string }> = [
+  { value: 'custom-post', label: 'POST JSON' },
+  { value: 'custom-get', label: 'GET URL' },
+];
+
 const VOICE_PREVIEW_SAMPLE = '嗨，今天也在窗边开工吗？泡杯热茶，我们一起专注吧。';
 
 export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
+  void palette;
   const voice = useSpaceStore((s) => s.settings.voice);
   const updateVoiceSettings = useSpaceStore((s) => s.updateVoiceSettings);
   const speechVolume = useAmbienceStore((s) => s.settings.speechVolume);
@@ -81,44 +88,32 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
     setVoiceNotice({ kind: 'ok', text: '已清空本地 AI 语音缓存' });
   };
 
-  return (
-    <div className="pt-3 border-t space-y-2.5" style={{ borderColor: palette.border }}>
-      <label className="flex items-center justify-between cursor-pointer text-xs">
-        <span className="inline-flex items-center gap-1.5" style={{ color: palette.muted }}>
-          <Volume2 className="w-3.5 h-3.5" style={{ color: palette.accent }} />
-          小屿 AI 语音朗读
-        </span>
-        <input
-          type="checkbox"
-          checked={voice.enabled && voice.provider !== 'off'}
-          onChange={(e) => {
-            const nextEnabled = e.target.checked;
-            if (!nextEnabled) voiceEngine.stop();
-            updateVoiceSettings({
-              enabled: nextEnabled,
-              provider: nextEnabled && voice.provider === 'off' ? 'edge' : voice.provider,
-            });
-          }}
-          className="rounded cursor-pointer"
-          style={{ accentColor: palette.accent }}
-        />
-      </label>
+  const voiceEnabled = voice.enabled && voice.provider !== 'off';
 
-      {voice.enabled && voice.provider !== 'off' && (
-        <div
-          className="rounded-xl border p-3 space-y-2.5"
-          style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-        >
-          <label className="flex items-center justify-between cursor-pointer text-[11px]">
-            <span style={{ color: palette.muted }}>自动朗读对话气泡与专注提醒</span>
-            <input
-              type="checkbox"
-              checked={voice.autoSpeakBubbles}
-              onChange={(e) => updateVoiceSettings({ autoSpeakBubbles: e.target.checked })}
-              className="rounded cursor-pointer"
-              style={{ accentColor: palette.accent }}
-            />
-          </label>
+  return (
+    <div className="pt-3 border-t border-edge space-y-2.5">
+      <TactileSwitch
+        label="小屿 AI 语音朗读"
+        icon={Volume2}
+        size="sm"
+        checked={voiceEnabled}
+        onChange={(nextEnabled) => {
+          if (!nextEnabled) voiceEngine.stop();
+          updateVoiceSettings({
+            enabled: nextEnabled,
+            provider: nextEnabled && voice.provider === 'off' ? 'edge' : voice.provider,
+          });
+        }}
+      />
+
+      {voiceEnabled && (
+        <div className="rounded-ctl border border-edge bg-bg/75 p-3 space-y-2.5">
+          <TactileSwitch
+            label="自动朗读对话气泡与专注提醒"
+            size="sm"
+            checked={voice.autoSpeakBubbles}
+            onChange={(v) => updateVoiceSettings({ autoSpeakBubbles: v })}
+          />
 
           {/* Provider selector */}
           <div className="grid grid-cols-2 gap-1.5">
@@ -138,12 +133,12 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                       updateVoiceSettings({ provider: opt.id });
                     }
                   }}
-                  className="rounded-lg border py-1.5 px-2 text-[11px] transition-colors truncate"
-                  style={{
-                    borderColor: active ? palette.accent : palette.border,
-                    backgroundColor: active ? `${palette.accent}18` : 'transparent',
-                    color: active ? palette.ink : palette.muted,
-                  }}
+                  className={cn(
+                    'cs-tactile-press rounded-ctl border py-1.5 px-2 text-[11px] transition-colors truncate',
+                    active
+                      ? 'border-accent bg-selected text-ink font-medium'
+                      : 'border-edge bg-transparent text-muted hover:bg-hover hover:text-ink',
+                  )}
                 >
                   {opt.label}
                 </button>
@@ -151,7 +146,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
             })}
           </div>
 
-          <p className="text-[10.5px] leading-relaxed" style={{ color: palette.muted }}>
+          <p className="text-[10.5px] leading-relaxed text-muted">
             {VOICE_PROVIDER_OPTIONS.find((o) => o.id === activeProviderCard)?.hint}
           </p>
 
@@ -166,27 +161,22 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                     type="button"
                     onClick={() => updateVoiceSettings({ edgeVoice: preset.id })}
                     title={preset.description}
-                    className="rounded-lg border px-2 py-1.5 text-left transition-colors"
-                    style={{
-                      borderColor: active ? palette.accent : palette.border,
-                      backgroundColor: active ? palette.surface : 'transparent',
-                    }}
+                    className={cn(
+                      'cs-tactile-press rounded-ctl border px-2 py-1.5 text-left transition-colors',
+                      active
+                        ? 'border-accent bg-surface/80 text-ink'
+                        : 'border-edge bg-transparent text-ink/85 hover:bg-hover',
+                    )}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[11px] font-medium truncate">
                         {preset.label.split(' · ')[0]}
                       </span>
-                      <span
-                        className="text-[9.5px] px-1 rounded"
-                        style={{
-                          backgroundColor: `${palette.accent}1a`,
-                          color: palette.accent,
-                        }}
-                      >
+                      <span className="text-[9.5px] px-1 rounded bg-selected text-accent-ink shrink-0">
                         {preset.tag}
                       </span>
                     </div>
-                    <div className="text-[10px] truncate mt-0.5" style={{ color: palette.muted }}>
+                    <div className="text-[10px] truncate mt-0.5 text-muted">
                       {preset.label.split(' · ')[1]}
                     </div>
                   </button>
@@ -199,8 +189,9 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
           {voice.provider === 'openai' && (
             <div className="space-y-2">
               <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="xs"
                   onClick={() =>
                     updateVoiceSettings({
                       customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
@@ -208,13 +199,13 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                       customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
                     })
                   }
-                  className="rounded-md border px-2 py-0.5 text-[10px] hover:bg-black/5"
-                  style={{ borderColor: palette.border, color: palette.accent }}
+                  className="text-accent-ink"
                 >
                   填入硅基流动 CosyVoice2
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
                   onClick={() =>
                     updateVoiceSettings({
                       customEndpoint: 'https://api.openai.com/v1/audio/speech',
@@ -222,11 +213,9 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                       customVoice: 'nova',
                     })
                   }
-                  className="rounded-md border px-2 py-0.5 text-[10px] hover:bg-black/5"
-                  style={{ borderColor: palette.border, color: palette.muted }}
                 >
                   填入 OpenAI
-                </button>
+                </Button>
               </div>
 
               <input
@@ -234,8 +223,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                 onChange={(e) => updateVoiceSettings({ customEndpoint: e.target.value })}
                 placeholder="接口 URL（如 https://api.siliconflow.cn/v1/audio/speech）"
                 aria-label="OpenAI 兼容 TTS 接口地址"
-                className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[11px] outline-none"
-                style={{ borderColor: palette.border, color: palette.ink }}
+                className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
               />
               <input
                 type="password"
@@ -243,8 +231,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                 onChange={(e) => updateVoiceSettings({ customApiKey: e.target.value })}
                 placeholder="API Key（仅保存在本地，不会随备份导出）"
                 aria-label="TTS API Key"
-                className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[11px] outline-none"
-                style={{ borderColor: palette.border, color: palette.ink }}
+                className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
               />
               <div className="grid grid-cols-2 gap-1.5">
                 <input
@@ -252,16 +239,14 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                   onChange={(e) => updateVoiceSettings({ customModel: e.target.value })}
                   placeholder="模型名"
                   aria-label="TTS 模型名称"
-                  className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[11px] outline-none"
-                  style={{ borderColor: palette.border, color: palette.ink }}
+                  className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
                 <input
                   value={voice.customVoice}
                   onChange={(e) => updateVoiceSettings({ customVoice: e.target.value })}
                   placeholder="音色 ID"
                   aria-label="TTS 音色 ID"
-                  className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[11px] outline-none"
-                  style={{ borderColor: palette.border, color: palette.ink }}
+                  className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
               </div>
             </div>
@@ -271,26 +256,15 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
           {(voice.provider === 'custom-post' || voice.provider === 'custom-get') && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span style={{ color: palette.muted }}>请求方式</span>
-                <div className="inline-flex gap-1">
-                  {(['custom-post', 'custom-get'] as const).map((m) => {
-                    const active = voice.provider === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => updateVoiceSettings({ provider: m })}
-                        className="rounded-md border px-2 py-0.5 text-[10.5px]"
-                        style={{
-                          borderColor: active ? palette.accent : palette.border,
-                          backgroundColor: active ? palette.surface : 'transparent',
-                        }}
-                      >
-                        {m === 'custom-post' ? 'POST JSON' : 'GET URL'}
-                      </button>
-                    );
-                  })}
-                </div>
+                <span className="text-muted">请求方式</span>
+                <SegmentedControl
+                  value={voice.provider}
+                  onChange={(m) => updateVoiceSettings({ provider: m })}
+                  options={REST_METHOD_OPTIONS}
+                  variant="groove"
+                  size="xs"
+                  aria-label="本地 REST 请求方式"
+                />
               </div>
 
               <input
@@ -302,8 +276,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                     : 'http://127.0.0.1:9880/tts'
                 }
                 aria-label="本地 REST TTS 接口地址"
-                className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[11px] outline-none"
-                style={{ borderColor: palette.border, color: palette.ink }}
+                className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
               />
               {voice.provider === 'custom-post' && (
                 <textarea
@@ -312,96 +285,71 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                   onChange={(e) => updateVoiceSettings({ customBodyTemplate: e.target.value })}
                   placeholder='可选 JSON 模板，如 {"text":"{{text}}","text_lang":"zh"}（留空发默认字段）'
                   aria-label="自定义 POST JSON 模板"
-                  className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-[10.5px] font-mono outline-none resize-none"
-                  style={{ borderColor: palette.border, color: palette.ink }}
+                  className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[10.5px] font-mono text-ink outline-none resize-none placeholder:text-muted/70"
                 />
               )}
             </div>
           )}
 
           {/* Rate & Speech Volume Sliders */}
-          <div className="space-y-2 pt-0.5">
-            <label className="block">
-              <div className="flex items-center justify-between text-[11px] mb-1">
-                <span style={{ color: palette.muted }}>语音语速</span>
-                <span className="font-mono tabular-nums">{voice.rate.toFixed(2)}x</span>
-              </div>
-              <input
-                type="range"
-                min={0.76}
-                max={1.3}
-                step={0.02}
-                value={voice.rate}
-                onChange={(e) => updateVoiceSettings({ rate: Number(e.target.value) })}
-                className="cs-range w-full"
-              />
-            </label>
+          <div className="space-y-2.5 pt-0.5">
+            <AnalogSlider
+              label="语音语速"
+              min={0.76}
+              max={1.3}
+              step={0.02}
+              value={voice.rate}
+              format={(v) => `${v.toFixed(2)}x`}
+              onChange={(v) => updateVoiceSettings({ rate: v })}
+            />
 
-            <label className="block">
-              <div className="flex items-center justify-between text-[11px] mb-1">
-                <span style={{ color: palette.muted }}>语音音量（播报时自动压低背景乐）</span>
-                <span className="font-mono tabular-nums">{Math.round(speechVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={speechVolume}
-                onChange={(e) =>
-                  updateAmbienceSettings({ speechVolume: Number(e.target.value) })
-                }
-                className="cs-range w-full"
-              />
-            </label>
+            <AnalogSlider
+              label="语音音量（播报时自动压低背景乐）"
+              min={0}
+              max={1}
+              step={0.05}
+              value={speechVolume}
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => updateAmbienceSettings({ speechVolume: v })}
+            />
           </div>
 
           {/* Preview & Local Cache Actions */}
           <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              type="button"
+            <Button
+              variant="tonal"
+              size="sm"
+              leading={voiceRuntime.speaking ? Square : Play}
+              loading={voiceRuntime.loading}
               onClick={() => void handlePreviewVoice()}
-              className="cs-brass-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
-              style={{ backgroundColor: palette.accent }}
             >
-              {voiceRuntime.loading ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : voiceRuntime.speaking ? (
-                <Square className="w-3 h-3" />
-              ) : (
-                <Play className="w-3 h-3" />
-              )}
               {voiceRuntime.loading
                 ? '合成中...'
                 : voiceRuntime.speaking
                   ? '停止试听'
                   : '试听小屿声音'}
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              variant="danger"
+              size="xs"
+              leading={Trash2}
               disabled={voiceCacheCount === 0}
               onClick={() => void handleClearVoiceCache()}
-              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[10.5px] hover:bg-black/5 disabled:opacity-40"
-              style={{ borderColor: palette.border, color: palette.muted }}
               title="清空本地已缓存的 AI 语音 MP3 文件"
             >
-              <Trash2 className="w-3 h-3" />
               缓存 {voiceCacheCount} 条
-            </button>
+            </Button>
           </div>
 
           {voiceNotice && (
             <p
-              className="rounded-lg border px-2 py-1 text-[10.5px] leading-relaxed"
-              style={{
-                borderColor: voiceNotice.kind === 'ok' ? palette.accent : '#c85b45',
-                backgroundColor:
-                  voiceNotice.kind === 'ok'
-                    ? `${palette.accent}14`
-                    : 'rgba(200, 91, 69, 0.12)',
-                color: voiceNotice.kind === 'ok' ? palette.ink : '#c85b45',
-              }}
+              className={cn(
+                'rounded-ctl border px-2 py-1 text-[10.5px] leading-relaxed',
+                voiceNotice.kind === 'ok'
+                  ? 'border-accent/60 bg-selected text-ink'
+                  : 'border-danger/60 bg-danger/10 text-danger',
+              )}
             >
               {voiceNotice.text}
             </p>

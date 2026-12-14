@@ -5,7 +5,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  Loader2,
   Lock,
   Sparkles,
   Volume2,
@@ -24,6 +23,7 @@ import {
 import type { ThemePalette } from '../config/themes';
 import { voiceEngine, type VoiceRuntimeState } from '../engines/voiceEngine';
 import { useBondStore, useSpaceStore } from '../store';
+import { Button, cn, IconButton, Surface } from './ui';
 
 interface StoryModalProps {
   palette: ThemePalette;
@@ -32,6 +32,7 @@ interface StoryModalProps {
 }
 
 export function StoryModal({ palette, initialChapterId = null, onClose }: StoryModalProps) {
+  void palette;
   const progress = useBondStore((s) => s.progress);
   const markChapterRead = useBondStore((s) => s.markChapterRead);
 
@@ -49,6 +50,14 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
   const levelSpec = computeBondLevel(progress.bondExp);
   const nextSpec = getNextBondLevel(levelSpec.level);
   const readSet = useMemo(() => new Set(progress.readChapters ?? []), [progress.readChapters]);
+
+  const featuredUnreadId = useMemo(
+    () =>
+      STORY_CHAPTERS.find(
+        (ch) => progress.bondLevel >= ch.unlockLevel && !readSet.has(ch.id),
+      )?.id ?? null,
+    [progress.bondLevel, readSet],
+  );
 
   const expProgressRatio = useMemo(() => {
     if (!nextSpec) return 1;
@@ -68,52 +77,36 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
       aria-label="羁绊等级与 Lo-Fi 故事章节"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-sm"
     >
-      <div
-        className="cs-panel-enter cs-washi-card w-full max-w-3xl max-h-[86vh] rounded-2xl border flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
-          color: palette.ink,
-        }}
+      <Surface
+        level="dialog"
+        className="cs-panel-enter w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <header
-          className="flex items-center justify-between px-5 py-3.5 border-b"
-          style={{ borderColor: palette.border }}
-        >
+        <header className="flex items-center justify-between px-5 py-3.5 border-b border-edge">
           <div className="flex items-center gap-2.5 min-w-0">
             {activeChapter ? (
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="xs"
+                leading={ArrowLeft}
                 onClick={() => setActiveChapterId(null)}
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-black/5 transition-colors"
-                style={{ borderColor: palette.border }}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
                 章节目录
-              </button>
+              </Button>
             ) : (
-              <BookHeart className="w-4 h-4 shrink-0" style={{ color: palette.accent }} />
+              <BookHeart className="w-4 h-4 shrink-0 text-accent-ink" strokeWidth={1.75} />
             )}
-            <h2 className="font-serif text-[15px] font-medium tracking-wider truncate">
+            <h2 className="font-serif text-[15px] font-medium tracking-wider truncate text-ink">
               {activeChapter ? activeChapter.title : '羁绊与 Lo-Fi 故事集'}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg opacity-65 hover:opacity-100"
-            aria-label="关闭故事面板"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton icon={X} label="关闭故事面板" size="sm" onClick={onClose} />
         </header>
 
         {activeChapter ? (
           <StoryChapterReader
             chapter={activeChapter}
-            palette={palette}
             alreadyRead={readSet.has(activeChapter.id)}
             onComplete={() => void markChapterRead(activeChapter.id)}
             onBackToList={() => setActiveChapterId(null)}
@@ -121,53 +114,39 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
         ) : (
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
             {/* Bond Progress Card */}
-            <section
-              className="rounded-2xl border p-4 space-y-3"
-              style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-            >
+            <section className="rounded-card border border-edge bg-bg/75 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-white"
-                    style={{ backgroundColor: palette.accent }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium bg-accent text-accent-on">
+                    <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
                     Lv.{levelSpec.level} · {levelSpec.title}
                   </span>
-                  <span className="text-xs font-mono tabular-nums" style={{ color: palette.muted }}>
+                  <span className="text-xs font-mono tabular-nums text-muted">
                     羁绊经验 {progress.bondExp} EXP
                   </span>
                 </div>
 
-                <span className="text-xs" style={{ color: palette.muted }}>
+                <span className="text-xs text-muted">
                   已完成 {progress.completedPomodoros} 轮目标 · 每分钟陪伴 +1 EXP / 完成番茄 +15~38 EXP
                 </span>
               </div>
 
               <div className="space-y-1.5">
-                <div
-                  className="h-2 rounded-full overflow-hidden"
-                  style={{ backgroundColor: palette.border }}
-                >
+                <div className="h-2 rounded-full overflow-hidden bg-line/65">
                   <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${Math.round(expProgressRatio * 100)}%`,
-                      backgroundColor: palette.accent,
-                    }}
+                    className="h-full rounded-full transition-all duration-500 bg-accent"
+                    // keep: dynamic — EXP ratio bar width
+                    style={{ width: `${Math.round(expProgressRatio * 100)}%` }}
                   />
                 </div>
-                <div
-                  className="flex items-center justify-between text-[11px]"
-                  style={{ color: palette.muted }}
-                >
+                <div className="flex items-center justify-between text-[11px] text-muted">
                   <span>
                     {nextSpec
                       ? `距离 Lv.${nextSpec.level}「${nextSpec.title}」还需 ${Math.max(0, nextSpec.minExp - progress.bondExp)} EXP`
                       : '已达成最高羁绊等级，感谢长久相伴'}
                   </span>
                   {nextSpec && (
-                    <span style={{ color: palette.accent }}>下级解锁：{nextSpec.rewardLabel}</span>
+                    <span className="text-accent-ink">下级解锁：{nextSpec.rewardLabel}</span>
                   )}
                 </div>
               </div>
@@ -179,18 +158,18 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                   return (
                     <div
                       key={lv.level}
-                      className="rounded-xl border px-2 py-1.5 text-center"
-                      style={{
-                        borderColor: reached ? palette.accent : palette.border,
-                        backgroundColor: reached ? `${palette.accent}14` : 'transparent',
-                        opacity: reached ? 1 : 0.65,
-                      }}
+                      className={cn(
+                        'rounded-ctl border px-2 py-1.5 text-center transition-colors',
+                        reached
+                          ? 'border-accent/70 bg-selected opacity-100'
+                          : 'border-edge bg-transparent opacity-65',
+                      )}
                       title={`Lv.${lv.level} ${lv.title} (${lv.minExp} EXP): ${lv.rewardLabel}`}
                     >
-                      <div className="font-mono text-[11px] font-medium">Lv.{lv.level}</div>
-                      <div className="text-[10px] truncate mt-0.5" style={{ color: palette.muted }}>
-                        {lv.title}
+                      <div className="font-mono text-[11px] font-medium text-ink">
+                        Lv.{lv.level}
                       </div>
+                      <div className="text-[10px] truncate mt-0.5 text-muted">{lv.title}</div>
                     </div>
                   );
                 })}
@@ -199,78 +178,65 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
 
             {/* Chapters List */}
             <section className="space-y-2.5">
-              <div className="text-xs font-medium" style={{ color: palette.muted }}>
+              <div className="text-xs font-medium text-muted">
                 Lo-Fi 故事章节（共 {STORY_CHAPTERS.length} 话）
               </div>
               <div className="space-y-2.5">
                 {STORY_CHAPTERS.map((ch) => {
                   const unlocked = progress.bondLevel >= ch.unlockLevel;
                   const isRead = readSet.has(ch.id);
+                  const isFeatured = ch.id === featuredUnreadId;
                   return (
                     <div
                       key={ch.id}
-                      className="rounded-2xl border p-4 flex items-center justify-between gap-4 transition-colors"
-                      style={{
-                        borderColor: unlocked ? palette.border : `${palette.border}99`,
-                        backgroundColor: palette.bg,
-                        opacity: unlocked ? 1 : 0.7,
-                      }}
+                      className={cn(
+                        'rounded-card border p-4 flex items-center justify-between gap-4 transition-colors bg-bg/75',
+                        unlocked ? 'border-edge opacity-100' : 'border-edge/70 opacity-70',
+                      )}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium">{ch.title}</span>
+                          <span className="text-sm font-medium text-ink">{ch.title}</span>
                           {unlocked ? (
                             isRead ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
-                                style={{ backgroundColor: `${palette.border}77`, color: palette.muted }}
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] bg-groove text-muted">
+                                <CheckCircle2 className="w-3 h-3" strokeWidth={1.75} />
                                 已读
                               </span>
                             ) : (
-                              <span
-                                className="rounded-full px-2 py-0.5 text-[10px] font-medium text-white"
-                                style={{ backgroundColor: palette.accent }}
-                              >
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-medium bg-accent text-accent-on">
                                 新解锁
                               </span>
                             )
                           ) : (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
-                              style={{ backgroundColor: `${palette.border}66`, color: palette.muted }}
-                            >
-                              <Lock className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] bg-groove text-muted">
+                              <Lock className="w-3 h-3" strokeWidth={1.75} />
                               Lv.{ch.unlockLevel} 解锁
                             </span>
                           )}
                         </div>
-                        <p className="text-xs truncate" style={{ color: palette.muted }}>
+                        <p className="text-xs truncate text-muted">
                           {unlocked ? ch.subtitle : `达成 Lv.${ch.unlockLevel} 后开启这一段窗前故事`}
                         </p>
                         {ch.rewardText && (
-                          <div className="text-[11px]" style={{ color: palette.accent }}>
+                          <div className="text-[11px] text-accent-ink">
                             附带奖励：{ch.rewardText}
                           </div>
                         )}
                       </div>
 
                       {unlocked ? (
-                        <button
-                          type="button"
+                        <Button
+                          variant={isFeatured ? 'primary' : isRead ? 'outline' : 'tonal'}
+                          size="sm"
+                          leading={BookOpen}
                           onClick={() => handleOpenChapter(ch)}
-                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
-                          style={{ backgroundColor: palette.accent }}
+                          className="shrink-0"
                         >
-                          <BookOpen className="w-3.5 h-3.5" />
                           {isRead ? '重温' : '阅读'}
-                        </button>
+                        </Button>
                       ) : (
-                        <div
-                          className="shrink-0 rounded-xl border px-3 py-2 text-xs"
-                          style={{ borderColor: palette.border, color: palette.muted }}
-                        >
+                        <div className="shrink-0 rounded-ctl border border-edge px-3 py-1.5 text-xs text-muted">
                           未解锁
                         </div>
                       )}
@@ -281,7 +247,7 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
             </section>
           </div>
         )}
-      </div>
+      </Surface>
     </div>
   );
 }
@@ -292,7 +258,6 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
 
 interface StoryChapterReaderProps {
   chapter: StoryChapter;
-  palette: ThemePalette;
   alreadyRead: boolean;
   onComplete: () => void;
   onBackToList: () => void;
@@ -300,7 +265,6 @@ interface StoryChapterReaderProps {
 
 function StoryChapterReader({
   chapter,
-  palette,
   alreadyRead,
   onComplete,
   onBackToList,
@@ -318,7 +282,6 @@ function StoryChapterReader({
 
   const timeline = useMemo(() => {
     if (injectedLines.length === 0) return chapter.lines;
-    // Inject choice replies right after the line that holds choices
     const choiceLineIdx = chapter.lines.findIndex((l) => Boolean(l.choices?.length));
     if (choiceLineIdx < 0) return chapter.lines;
     return [
@@ -336,7 +299,6 @@ function StoryChapterReader({
     Boolean(currentLine.choices && currentLine.choices.length > 0) &&
     injectedLines.length === 0;
 
-  // Typewriter reveal
   useEffect(() => {
     setRevealedChars(0);
   }, [lineIndex, chapter.id]);
@@ -349,7 +311,6 @@ function StoryChapterReader({
     return () => window.clearTimeout(id);
   }, [revealedChars, currentLine.text]);
 
-  // AI Voice narration with local cache + smooth Audio Ducking
   useEffect(() => {
     if (!narrationEnabled) {
       voiceEngine.stop();
@@ -376,7 +337,6 @@ function StoryChapterReader({
     };
   }, [narrationEnabled, currentLine.text, currentLine.speaker, voiceSettings]);
 
-  // Ensure AI speech & Audio Ducking always reset cleanly on unmount
   useEffect(() => {
     return () => {
       voiceEngine.stop();
@@ -395,7 +355,15 @@ function StoryChapterReader({
       return;
     }
     setLineIndex((i) => Math.min(timeline.length - 1, i + 1));
-  }, [isTyping, currentLine.text.length, waitingForChoice, isLastLine, onComplete, onBackToList, timeline.length]);
+  }, [
+    isTyping,
+    currentLine.text.length,
+    waitingForChoice,
+    isLastLine,
+    onComplete,
+    onBackToList,
+    timeline.length,
+  ]);
 
   const handlePickChoice = (choice: StoryChoiceOption) => {
     setInjectedLines(choice.replyLines);
@@ -443,13 +411,7 @@ function StoryChapterReader({
   return (
     <div className="flex-1 flex flex-col justify-between p-5 gap-4 overflow-y-auto">
       {/* Atmospheric ADV Stage Banner */}
-      <div
-        className="relative rounded-2xl border p-5 flex flex-col justify-between min-h-[12.5rem] overflow-hidden"
-        style={{
-          borderColor: palette.border,
-          backgroundColor: palette.bg,
-        }}
-      >
+      <div className="relative rounded-card border border-edge bg-bg p-5 flex flex-col justify-between min-h-[12.5rem] overflow-hidden">
         <img
           src={chapterBg}
           alt=""
@@ -460,7 +422,8 @@ function StoryChapterReader({
           aria-hidden="true"
           className="absolute inset-0"
           style={{
-            background: `linear-gradient(110deg, ${palette.surface}e6 0%, ${palette.surface}99 55%, ${palette.surface}40 100%)`,
+            background:
+              'linear-gradient(110deg, rgb(var(--cs-surface) / 0.9) 0%, rgb(var(--cs-surface) / 0.6) 55%, rgb(var(--cs-surface) / 0.25) 100%)',
           }}
         />
         {currentLine.speaker === '小屿' && (
@@ -473,42 +436,33 @@ function StoryChapterReader({
 
         <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="space-y-0.5 max-w-md">
-            <div className="text-[11px] font-mono font-medium" style={{ color: palette.accent }}>
+            <div className="text-[11px] font-mono font-medium text-accent-ink">
               CHAPTER 0{chapter.order} · {moodLabel}
             </div>
-            <div className="text-xs" style={{ color: palette.ink }}>
-              {chapter.subtitle}
-            </div>
+            <div className="text-xs text-ink">{chapter.subtitle}</div>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant={narrationEnabled ? 'tonal' : 'outline'}
+            size="xs"
+            leading={narrationEnabled ? Volume2 : VolumeX}
+            loading={narrationEnabled && voiceRuntime.loading}
             onClick={() => setNarrationEnabled((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] backdrop-blur-md transition-colors hover:bg-black/5"
-            style={{
-              backgroundColor: `${palette.surface}cc`,
-              borderColor: narrationEnabled ? palette.accent : palette.border,
-              color: narrationEnabled ? palette.accent : palette.ink,
-            }}
+            className="rounded-full backdrop-blur-md"
             title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
           >
-            {narrationEnabled && voiceRuntime.loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : narrationEnabled ? (
-              <Volume2 className="w-3.5 h-3.5" />
-            ) : (
-              <VolumeX className="w-3.5 h-3.5" />
-            )}
             {narrationEnabled
               ? voiceRuntime.loading
                 ? '合成语音中...'
                 : 'AI 朗读中'
               : 'AI 轻声朗读'}
-          </button>
+          </Button>
         </div>
 
-        <div className="relative z-10 mt-8 flex items-center gap-3 text-[11px]" style={{ color: palette.muted }}>
-          <span>进度 {lineIndex + 1} / {timeline.length}</span>
+        <div className="relative z-10 mt-8 flex items-center gap-3 text-[11px] text-muted">
+          <span>
+            进度 {lineIndex + 1} / {timeline.length}
+          </span>
           {alreadyRead && <span>· 已完成初次阅读</span>}
         </div>
       </div>
@@ -517,19 +471,14 @@ function StoryChapterReader({
       {waitingForChoice && currentLine.choices && (
         <div className="flex flex-wrap gap-2">
           {currentLine.choices.map((choice) => (
-            <button
+            <Button
               key={choice.label}
-              type="button"
+              variant="tonal"
+              size="sm"
               onClick={() => handlePickChoice(choice)}
-              className="rounded-xl border px-4 py-2 text-xs font-medium transition-colors hover:bg-black/5"
-              style={{
-                borderColor: palette.accent,
-                backgroundColor: `${palette.accent}16`,
-                color: palette.ink,
-              }}
             >
               {choice.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -537,59 +486,62 @@ function StoryChapterReader({
       {/* ADV Dialogue Box */}
       <div
         onClick={handleAdvance}
-        className="rounded-2xl border p-5 cursor-pointer transition-colors"
-        style={{
-          borderColor: currentLine.speaker === '小屿' ? palette.accent : palette.border,
-          backgroundColor: palette.bg,
-        }}
+        className={cn(
+          'rounded-card border p-5 cursor-pointer transition-colors bg-bg/75',
+          currentLine.speaker === '小屿' ? 'border-accent/65' : 'border-edge',
+        )}
       >
         <div className="flex items-center justify-between mb-2">
           <span
-            className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-            style={{
-              backgroundColor:
-                currentLine.speaker === '小屿' ? `${palette.accent}24` : `${palette.border}80`,
-              color: currentLine.speaker === '小屿' ? palette.accent : palette.muted,
-            }}
+            className={cn(
+              'inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+              currentLine.speaker === '小屿'
+                ? 'bg-selected text-accent-ink'
+                : 'bg-groove text-muted',
+            )}
           >
             {currentLine.speaker}
           </span>
-          <span className="text-[11px]" style={{ color: palette.muted }}>
-            {isTyping ? '点击显示全文' : waitingForChoice ? '请选择回应' : isLastLine ? '点击完成本章' : '点击继续 →'}
+          <span className="text-[11px] text-muted">
+            {isTyping
+              ? '点击显示全文'
+              : waitingForChoice
+                ? '请选择回应'
+                : isLastLine
+                  ? '点击完成本章'
+                  : '点击继续 →'}
           </span>
         </div>
 
-        <p className="font-serif text-[15px] leading-[1.82] tracking-[0.02em] min-h-[3.8rem]">
+        <p className="font-serif text-[15px] leading-[1.82] tracking-[0.02em] min-h-[3.8rem] text-ink">
           {visibleText}
         </p>
 
-        <div className="mt-3 flex items-center justify-between pt-2 border-t" style={{ borderColor: palette.border }}>
-          <button
-            type="button"
+        <div className="mt-3 flex items-center justify-between pt-2 border-t border-edge">
+          <Button
+            variant="ghost"
+            size="xs"
             disabled={lineIndex === 0}
             onClick={(e) => {
               e.stopPropagation();
               setLineIndex((i) => Math.max(0, i - 1));
             }}
-            className="text-xs disabled:opacity-35 hover:opacity-80"
-            style={{ color: palette.muted }}
           >
             上一句
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="xs"
+            trailing={!isLastLine ? ChevronRight : undefined}
             disabled={waitingForChoice}
             onClick={(e) => {
               e.stopPropagation();
               handleAdvance();
             }}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium text-white disabled:opacity-40"
-            style={{ backgroundColor: palette.accent }}
           >
             {isTyping ? '跳过打字' : isLastLine ? '收起本章' : '下一句'}
-            {!isLastLine && <ChevronRight className="w-3.5 h-3.5" />}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

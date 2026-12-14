@@ -9,6 +9,7 @@ import {
   shiftDateKey,
   toLocalDateKey,
 } from '../../utils/date';
+import { Button, cn, IconButton } from '../ui';
 
 export function DiaryPanel({
   palette,
@@ -25,6 +26,7 @@ export function DiaryPanel({
   weatherLabel: string | null;
   onDateChange: (date: string) => void;
 }) {
+  void palette;
   const diaries = useProductivityStore((s) => s.diaries);
   const saveDiary = useProductivityStore((s) => s.saveDiary);
   const removeDiary = useProductivityStore((s) => s.removeDiary);
@@ -65,51 +67,34 @@ export function DiaryPanel({
   return (
     <div className="flex flex-col gap-3">
       {/* Date Navigation Strip */}
-      <div
-        className="flex items-center justify-between rounded-xl border px-2 py-1.5"
-        style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-      >
-        <button
-          type="button"
+      <div className="flex items-center justify-between rounded-ctl border border-edge bg-bg/75 px-1.5 py-1">
+        <IconButton
+          icon={ChevronLeft}
+          label="前一天"
+          size="sm"
           onClick={() => onDateChange(shiftDateKey(dateKey, -1))}
-          className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-black/5"
-          title="前一天"
-          aria-label="前一天"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </button>
+        />
 
         <div className="flex items-center gap-1.5 text-xs">
-          <span className="font-mono font-medium tabular-nums">{dateKey}</span>
+          <span className="font-mono font-medium tabular-nums text-ink">{dateKey}</span>
           {isToday ? (
-            <span
-              className="rounded px-1.5 py-0.5 text-[10px]"
-              style={{ backgroundColor: `${palette.accent}22`, color: palette.accent }}
-            >
+            <span className="rounded px-1.5 py-0.5 text-[10px] bg-selected text-accent-ink">
               今天
             </span>
           ) : (
-            <button
-              type="button"
-              onClick={() => onDateChange(todayKey)}
-              className="rounded px-1.5 py-0.5 text-[10px] hover:opacity-80"
-              style={{ backgroundColor: `${palette.accent}18`, color: palette.accent }}
-            >
+            <Button variant="tonal" size="xs" onClick={() => onDateChange(todayKey)}>
               回到今天
-            </button>
+            </Button>
           )}
         </div>
 
-        <button
-          type="button"
+        <IconButton
+          icon={ChevronRight}
+          label="后一天"
+          size="sm"
           disabled={dateKey >= todayKey}
           onClick={() => onDateChange(shiftDateKey(dateKey, 1))}
-          className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-black/5 disabled:opacity-25 disabled:cursor-not-allowed"
-          title="后一天"
-          aria-label="后一天"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
+        />
       </div>
 
       {/* Mood Selector */}
@@ -122,12 +107,12 @@ export function DiaryPanel({
               key={m}
               type="button"
               onClick={() => handleMoodSelect(m)}
-              className="flex flex-col items-center gap-0.5 rounded-lg border py-1.5 text-[10.5px] transition-colors"
-              style={{
-                borderColor: active ? palette.accent : palette.border,
-                backgroundColor: active ? `${palette.accent}18` : 'transparent',
-                color: active ? palette.ink : palette.muted,
-              }}
+              className={cn(
+                'cs-tactile-press flex flex-col items-center gap-0.5 rounded-ctl border py-1.5 text-[10.5px] transition-colors',
+                active
+                  ? 'border-accent bg-selected text-ink font-medium'
+                  : 'border-edge bg-transparent text-muted hover:bg-hover hover:text-ink',
+              )}
             >
               <span className="text-xs leading-none">{meta.glyph}</span>
               <span>{meta.label}</span>
@@ -137,14 +122,8 @@ export function DiaryPanel({
       </div>
 
       {/* Stationery Journal Editor Card */}
-      <div
-        className="rounded-xl border p-3 space-y-2"
-        style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-      >
-        <div
-          className="flex flex-wrap items-center justify-between gap-1 text-[10px] pb-1.5 border-b"
-          style={{ borderColor: palette.border, color: palette.muted }}
-        >
+      <div className="rounded-ctl border border-edge bg-bg/75 p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] pb-1.5 border-b border-edge text-muted">
           <span>
             {SCENE_NAME_MAP[displayScene]}
             {(entry?.weatherLabel ?? (isToday ? weatherLabel : null))
@@ -167,35 +146,32 @@ export function DiaryPanel({
           }}
           rows={6}
           placeholder="写下今天窗前的点滴、完成的进度，或是此刻的心情…"
-          className="block w-full resize-y bg-transparent font-serif text-[13px] leading-[1.8] tracking-[0.015em] outline-none placeholder:opacity-50"
-          style={{ color: palette.ink }}
+          className="block w-full resize-y bg-transparent font-serif text-[13px] leading-[1.8] tracking-[0.015em] text-ink outline-none placeholder:text-muted/70"
           aria-label="当日窗前日记"
         />
 
-        <div className="flex items-center justify-between text-[10px]" style={{ color: palette.muted }}>
+        <div className="flex items-center justify-between text-[10px] text-muted">
           <span>
             {entry ? `已保存 · ${formatRelativeTime(entry.updatedAt)}` : '输入即自动保存在本地'}
           </span>
           {entry && (
-            <button
-              type="button"
+            <Button
+              variant="danger"
+              size="xs"
+              leading={Trash2}
               onClick={() => void removeDiary(dateKey)}
-              className="inline-flex items-center gap-0.5 opacity-65 hover:opacity-100"
               title="删除该日日记"
             >
-              <Trash2 className="w-3 h-3" />
               删除
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
       {/* Recent Diary Entries Archive */}
       {diaries.length > 0 && (
-        <div className="pt-2 border-t space-y-1.5" style={{ borderColor: palette.border }}>
-          <div className="text-[11px]" style={{ color: palette.muted }}>
-            过往窗前日记（共 {diaries.length} 篇）
-          </div>
+        <div className="pt-2 border-t border-edge space-y-1.5">
+          <div className="text-[11px] text-muted">过往窗前日记（共 {diaries.length} 篇）</div>
           <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
             {diaries.slice(0, 14).map((d) => {
               const active = d.date === dateKey;
@@ -205,19 +181,18 @@ export function DiaryPanel({
                   key={d.date}
                   type="button"
                   onClick={() => onDateChange(d.date)}
-                  className="w-full text-left rounded-lg border px-2.5 py-1.5 transition-colors hover:bg-black/5"
-                  style={{
-                    borderColor: active ? palette.accent : palette.border,
-                    backgroundColor: active ? `${palette.accent}14` : 'transparent',
-                  }}
+                  className={cn(
+                    'w-full text-left rounded-ctl border px-2.5 py-1.5 transition-colors hover:bg-hover',
+                    active ? 'border-accent bg-selected' : 'border-edge bg-transparent',
+                  )}
                 >
                   <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                    <span className="font-mono tabular-nums">{d.date}</span>
-                    <span style={{ color: palette.accent }}>
+                    <span className="font-mono tabular-nums text-ink">{d.date}</span>
+                    <span className="text-accent-ink">
                       {moodInfo.glyph} {moodInfo.label}
                     </span>
                   </div>
-                  <p className="text-[11.5px] truncate mt-0.5" style={{ color: palette.muted }}>
+                  <p className="text-[11.5px] truncate mt-0.5 text-muted">
                     {d.content.trim() || '（仅记录了当日心情）'}
                   </p>
                 </button>

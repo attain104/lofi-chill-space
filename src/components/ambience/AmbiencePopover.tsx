@@ -4,6 +4,7 @@ import { buildMusicPlaylist } from '../../config/lofiTracks';
 import type { ThemePalette } from '../../config/themes';
 import { useAmbienceStore, useBondStore } from '../../store';
 import type { AmbienceTab } from '../../types/ui';
+import { SegmentedControl, Surface } from '../ui';
 import { AmbientSoundTab } from './AmbientSoundTab';
 import { LofiPlaylistTab } from './LofiPlaylistTab';
 import { useAmbienceAssets } from './useAmbienceAssets';
@@ -56,79 +57,49 @@ export function AmbiencePopover({
     [customMusicTracks],
   );
 
+  const tabOptions = useMemo(
+    () => [
+      {
+        value: 'ambient' as const,
+        label: '自然声景',
+        icon: CloudRain,
+        live: settings.ambientPlaying,
+      },
+      {
+        value: 'music' as const,
+        label: 'Lo-Fi 音乐',
+        icon: Music,
+        live: settings.musicPlaying,
+      },
+      {
+        value: 'scene' as const,
+        label: '窗外风景',
+        icon: ImageIcon,
+        live: false,
+      },
+    ],
+    [settings.ambientPlaying, settings.musicPlaying],
+  );
+
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} aria-hidden="true" />
-      <div
+      <Surface
+        level="dialog"
         role="dialog"
         aria-label="声景、音乐与窗外风景"
-        className="cs-panel-enter cs-washi-card fixed top-16 right-4 sm:right-6 z-40 w-[21.5rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] flex flex-col rounded-2xl border backdrop-blur-xl overflow-hidden"
-        style={{
-          backgroundColor: `${palette.surface}f2`,
-          borderColor: palette.border,
-          color: palette.ink,
-        }}
+        className="cs-panel-enter fixed top-16 right-4 sm:right-6 z-40 w-[21.5rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] flex flex-col overflow-hidden"
       >
-        {/* Clean 3-tab Switcher (Ambient / Music / Window Scene) */}
-        <div className="px-4 pt-4 pb-3 border-b" style={{ borderColor: palette.border }}>
-          <div
-            className="grid grid-cols-3 rounded-xl border p-0.5 text-xs"
-            style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-            role="tablist"
-          >
-            {(
-              [
-                {
-                  id: 'ambient',
-                  label: '自然声景',
-                  icon: CloudRain,
-                  live: settings.ambientPlaying,
-                },
-                {
-                  id: 'music',
-                  label: 'Lo-Fi 音乐',
-                  icon: Music,
-                  live: settings.musicPlaying,
-                },
-                {
-                  id: 'scene',
-                  label: '窗外风景',
-                  icon: ImageIcon,
-                  live: false,
-                },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(item.id)}
-                  className="relative inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-serif text-[11.5px] tracking-wide transition-colors"
-                  style={{
-                    backgroundColor: active ? palette.surface : 'transparent',
-                    color: active ? palette.ink : palette.muted,
-                    boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-                  }}
-                >
-                  <Icon
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: active || item.live ? palette.accent : undefined }}
-                  />
-                  <span>{item.label}</span>
-                  {item.live && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: palette.accent }}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <div className="px-4 pt-4 pb-3 border-b border-edge">
+          <SegmentedControl
+            value={tab}
+            onChange={setTab}
+            options={tabOptions}
+            variant="groove"
+            size="md"
+            block
+            aria-label="声景与窗外分类"
+          />
         </div>
 
         {/* Hidden file inputs */}
@@ -214,7 +185,7 @@ export function AmbiencePopover({
             />
           )}
         </div>
-      </div>
+      </Surface>
     </>
   );
 }

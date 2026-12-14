@@ -1,5 +1,5 @@
 import { Copy, Eye, EyeOff, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type {
   RigDebugOverrides,
   RigExpressionId,
@@ -85,6 +85,7 @@ function ParamSlider({
   step?: number;
   onChange: (val: number) => void;
 }) {
+  const pct = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
   return (
     <label className="flex items-center gap-2 text-[11px] text-stone-200/90">
       <span className="w-[74px] shrink-0 text-stone-300">{label}</span>
@@ -96,6 +97,7 @@ function ParamSlider({
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
         className="cs-range flex-1"
+        style={{ '--val': `${pct.toFixed(1)}%` } as CSSProperties}
       />
       <span className="w-9 text-right font-mono text-[10px] text-amber-200/90 tabular-nums">
         {value.toFixed(2)}
@@ -162,6 +164,7 @@ export function RigDebugPanel({
 
   return (
     <aside
+      data-theme="dusk"
       aria-label="Live2D-Style 2.5D 骨骼调参器"
       className="pointer-events-auto fixed top-16 right-4 bottom-4 z-40 w-[308px] flex flex-col rounded-2xl border border-amber-200/20 bg-stone-950/88 text-stone-100 shadow-2xl backdrop-blur-xl overflow-hidden"
     >
@@ -178,7 +181,7 @@ export function RigDebugPanel({
           <button
             type="button"
             onClick={handleCopyJson}
-            className="p-1 rounded hover:bg-white/10 text-stone-300 hover:text-amber-200"
+            className="p-1 rounded hover:bg-hover text-stone-300 hover:text-amber-200"
             title="复制当前参数 JSON"
           >
             <Copy className="w-3.5 h-3.5" />
@@ -186,7 +189,7 @@ export function RigDebugPanel({
           <button
             type="button"
             onClick={handleReset}
-            className="p-1 rounded hover:bg-white/10 text-stone-300 hover:text-amber-200"
+            className="p-1 rounded hover:bg-hover text-stone-300 hover:text-amber-200"
             title="重置全部参数"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -194,7 +197,7 @@ export function RigDebugPanel({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded hover:bg-white/10 text-stone-300 hover:text-white"
+            className="p-1 rounded hover:bg-hover text-stone-300 hover:text-white"
             title="关闭调参面板"
           >
             <X className="w-3.5 h-3.5" />
@@ -218,7 +221,7 @@ export function RigDebugPanel({
             className={`px-2 py-1 rounded-lg text-[11px] border transition ${
               overrides.enabled
                 ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
-                : 'bg-white/5 border-white/10 text-stone-300'
+                : 'bg-ink/5 border-white/10 text-stone-300'
             }`}
           >
             {overrides.enabled ? '手动滑块接管中' : '自动陪伴模式'}
@@ -231,7 +234,7 @@ export function RigDebugPanel({
             className={`px-2 py-1 rounded-lg text-[11px] border transition ${
               overrides.mouseTracking
                 ? 'bg-sky-400/20 border-sky-300/50 text-sky-100'
-                : 'bg-white/5 border-white/10 text-stone-400'
+                : 'bg-ink/5 border-white/10 text-stone-400'
             }`}
           >
             鼠标追随
@@ -242,7 +245,7 @@ export function RigDebugPanel({
             className={`px-2 py-1 rounded-lg text-[11px] border transition ${
               overrides.autoBlink
                 ? 'bg-sky-400/20 border-sky-300/50 text-sky-100'
-                : 'bg-white/5 border-white/10 text-stone-400'
+                : 'bg-ink/5 border-white/10 text-stone-400'
             }`}
           >
             自动眨眼
@@ -253,7 +256,7 @@ export function RigDebugPanel({
             className={`px-2 py-1 rounded-lg text-[11px] border transition ${
               overrides.autoTalk
                 ? 'bg-rose-400/25 border-rose-300/50 text-rose-100'
-                : 'bg-white/5 border-white/10 text-stone-400'
+                : 'bg-ink/5 border-white/10 text-stone-400'
             }`}
           >
             口型测试
@@ -276,12 +279,12 @@ export function RigDebugPanel({
                   className={`px-2 py-1.5 rounded-lg text-[11px] border transition flex items-center justify-between ${
                     pose === p.id
                       ? 'bg-amber-400/25 border-amber-300/70 text-amber-100 font-medium'
-                      : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                      : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
                   }`}
                 >
                   <span>{p.label}</span>
                   {!hasArt && (
-                    <span className="text-[9px] px-1 rounded bg-white/10 text-stone-400">
+                    <span className="text-[9px] px-1 rounded bg-ink/10 text-stone-400">
                       动态态
                     </span>
                   )}
@@ -304,7 +307,7 @@ export function RigDebugPanel({
                 className={`px-2.5 py-1 rounded-lg text-[11px] border transition ${
                   expression === e.id
                     ? 'bg-rose-400/25 border-rose-300/70 text-rose-100 font-medium'
-                    : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                    : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
                 }`}
               >
                 {e.label}
@@ -317,7 +320,7 @@ export function RigDebugPanel({
                 key={m.id}
                 type="button"
                 onClick={() => onTriggerMotion(m.id)}
-                className="px-1.5 py-1 rounded-lg text-[11px] bg-white/5 border border-white/10 text-stone-200 hover:bg-amber-400/20 hover:border-amber-300/50 transition"
+                className="px-1.5 py-1 rounded-lg text-[11px] bg-ink/5 border border-white/10 text-stone-200 hover:bg-amber-400/20 hover:border-amber-300/50 transition"
               >
                 {m.label}
               </button>
@@ -341,15 +344,15 @@ export function RigDebugPanel({
                   title={hasArt ? h.label : '槽位已就绪，待放入 hair-long-*.webp 图层'}
                   className={`px-2 py-1.5 rounded-lg text-[11px] border transition flex items-center justify-between ${
                     !hasArt
-                      ? 'bg-white/[0.02] border-white/5 text-stone-500 cursor-not-allowed'
+                      ? 'bg-ink/[0.02] border-white/5 text-stone-500 cursor-not-allowed'
                       : hairstyle === h.id
                         ? 'bg-amber-400/25 border-amber-300/70 text-amber-100 font-medium'
-                        : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                        : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
                   }`}
                 >
                   <span>{h.label}</span>
                   {!hasArt && (
-                    <span className="text-[9px] px-1 rounded bg-white/5 text-stone-500">待补图</span>
+                    <span className="text-[9px] px-1 rounded bg-ink/5 text-stone-500">待补图</span>
                   )}
                 </button>
               );
@@ -362,7 +365,7 @@ export function RigDebugPanel({
               className={`px-2 py-1.5 rounded-lg text-[11px] border transition ${
                 glassesOn
                   ? 'bg-emerald-400/20 border-emerald-300/60 text-emerald-100'
-                  : 'bg-white/5 border-white/10 text-stone-300'
+                  : 'bg-ink/5 border-white/10 text-stone-300'
               }`}
             >
               金丝眼镜：{glassesOn ? '佩戴' : '摘下'}
@@ -373,7 +376,7 @@ export function RigDebugPanel({
               className={`px-2 py-1.5 rounded-lg text-[11px] border transition ${
                 lampLit
                   ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
-                  : 'bg-white/5 border-white/10 text-stone-300'
+                  : 'bg-ink/5 border-white/10 text-stone-300'
               }`}
             >
               黄铜台灯：{lampLit ? '点亮' : '关闭'}
@@ -520,7 +523,7 @@ export function RigDebugPanel({
                 type="button"
                 onClick={() => toggleLayer(layer.key)}
                 className={`w-full flex items-center justify-between px-2 py-1 rounded-lg text-[11px] transition ${
-                  on ? 'bg-white/5 text-stone-200 hover:bg-white/10' : 'text-stone-500 hover:bg-white/5'
+                  on ? 'bg-ink/5 text-stone-200 hover:bg-hover' : 'text-stone-500 hover:bg-hover'
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5">

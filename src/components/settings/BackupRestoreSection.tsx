@@ -9,6 +9,7 @@ import {
 import { sessionTracker } from '../../engines/sessionTracker';
 import { useProductivityStore, useSpaceStore, useTimerStore } from '../../store';
 import { toLocalDateKey } from '../../utils/date';
+import { Button, cn } from '../ui';
 
 interface BackupRestoreSectionProps {
   palette: ThemePalette;
@@ -19,6 +20,7 @@ export function BackupRestoreSection({
   palette,
   onDataRestored,
 }: BackupRestoreSectionProps) {
+  void palette;
   const settings = useSpaceStore((s) => s.settings);
   const updateSettings = useSpaceStore((s) => s.updateSettings);
   const timerSettings = useTimerStore((s) => s.settings);
@@ -109,9 +111,9 @@ export function BackupRestoreSection({
   };
 
   return (
-    <div className="pt-3 border-t space-y-2.5" style={{ borderColor: palette.border }}>
-      <div className="flex items-center gap-1.5 text-xs" style={{ color: palette.muted }}>
-        <Database className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+    <div className="pt-3 border-t border-edge space-y-2.5">
+      <div className="flex items-center gap-1.5 text-xs text-muted">
+        <Database className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
         <span>本地数据备份与迁移</span>
       </div>
 
@@ -126,41 +128,40 @@ export function BackupRestoreSection({
       />
 
       <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
+          block
+          leading={Download}
           disabled={backupBusy}
           onClick={() => void handleExportBackup()}
-          className="cs-tactile-press inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs hover:bg-black/5 disabled:opacity-50"
-          style={{ borderColor: palette.border }}
         >
-          <Download className="w-3.5 h-3.5" style={{ color: palette.accent }} />
           导出 JSON
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          block
+          leading={Upload}
           disabled={backupBusy}
           onClick={() => importInputRef.current?.click()}
-          className="cs-tactile-press inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs hover:bg-black/5 disabled:opacity-50"
-          style={{ borderColor: palette.border }}
         >
-          <Upload className="w-3.5 h-3.5" style={{ color: palette.accent }} />
           导入恢复
-        </button>
+        </Button>
       </div>
 
-      <p className="text-[10.5px] leading-relaxed" style={{ color: palette.muted }}>
+      <p className="text-[10.5px] leading-relaxed text-muted">
         纯本地存储，备份含专注记录、待办、便签、日记、羁绊与成就（不含本地导入的大体积音频/壁纸）。
       </p>
 
       {backupNotice && (
         <p
-          className="rounded-lg border px-2.5 py-1.5 text-[11px] leading-relaxed"
-          style={{
-            borderColor: backupNotice.kind === 'ok' ? palette.accent : '#c85b45',
-            backgroundColor:
-              backupNotice.kind === 'ok' ? `${palette.accent}14` : 'rgba(200, 91, 69, 0.12)',
-            color: backupNotice.kind === 'ok' ? palette.ink : '#c85b45',
-          }}
+          className={cn(
+            'rounded-ctl border px-2.5 py-1.5 text-[11px] leading-relaxed',
+            backupNotice.kind === 'ok'
+              ? 'border-accent/60 bg-selected text-ink'
+              : 'border-danger/60 bg-danger/10 text-danger',
+          )}
         >
           {backupNotice.text}
         </p>

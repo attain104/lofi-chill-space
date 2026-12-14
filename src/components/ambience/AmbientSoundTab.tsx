@@ -1,6 +1,7 @@
 import { CloudRain, Flame, Pause, Play, Trash2, Trees, Upload, Volume2, Wind } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import type { AmbienceAssetMeta, AmbiencePresetId, AmbienceSettings } from '../../types';
+import { AnalogSlider, Button, cn } from '../ui';
 
 const PRESETS: Array<{ id: AmbiencePresetId; label: string; icon: typeof CloudRain | null }> = [
   { id: 'none', label: '安静', icon: null },
@@ -31,72 +32,49 @@ export function AmbientSoundTab({
   onUploadAmbient,
   onDeleteAsset,
 }: AmbientSoundTabProps) {
+  void palette;
   return (
     <>
       {/* Independent Ambient Track Switch & Volume */}
-      <div
-        className="rounded-xl border p-3.5 space-y-3"
-        style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-      >
+      <div className="rounded-ctl border border-edge bg-bg/75 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="font-serif text-[13px] font-medium">环境白噪音轨</div>
-            <div className="text-[10.5px] mt-0.5" style={{ color: palette.muted }}>
+            <div className="font-serif text-[13px] font-medium text-ink">环境白噪音轨</div>
+            <div className="text-[10.5px] mt-0.5 text-muted">
               与音乐轨完全独立，可单独开关混音
             </div>
           </div>
-          <button
-            type="button"
+          <Button
+            variant={settings.ambientPlaying ? 'primary' : 'outline'}
+            size="sm"
+            leading={settings.ambientPlaying ? Pause : Play}
             onClick={onToggleAmbientPlaying}
-            className="cs-brass-btn inline-flex items-center gap-1 rounded-full px-3 py-1 font-serif text-xs font-medium text-white shrink-0"
-            style={{
-              backgroundColor: settings.ambientPlaying ? palette.accent : `${palette.muted}cc`,
-            }}
+            className="rounded-full shrink-0 font-serif"
           >
-            {settings.ambientPlaying ? (
-              <>
-                <Pause className="w-3 h-3" />
-                暂停声景
-              </>
-            ) : (
-              <>
-                <Play className="w-3 h-3" />
-                开启声景
-              </>
-            )}
-          </button>
+            {settings.ambientPlaying ? '暂停声景' : '开启声景'}
+          </Button>
         </div>
 
-        <label className="block">
-          <div className="flex items-center justify-between text-[11px] mb-1">
-            <span className="inline-flex items-center gap-1" style={{ color: palette.muted }}>
-              <Volume2 className="w-3 h-3" />
-              环境音音量
-              {settings.ambientPlaying && settings.ambientVolume === 0 && (
-                <span style={{ color: palette.accent }}>（已静音）</span>
-              )}
-            </span>
-            <span className="font-mono tabular-nums">
-              {Math.round(settings.ambientVolume * 100)}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={settings.ambientVolume}
-            onChange={(e) => onUpdateSettings({ ambientVolume: Number(e.target.value) })}
-            className="cs-range w-full"
-          />
-        </label>
+        <AnalogSlider
+          label="环境音音量"
+          icon={Volume2}
+          min={0}
+          max={1}
+          step={0.05}
+          value={settings.ambientVolume}
+          format={(v) => `${Math.round(v * 100)}%`}
+          statusHint={
+            settings.ambientPlaying && settings.ambientVolume === 0 ? (
+              <span className="text-accent-ink">（已静音）</span>
+            ) : undefined
+          }
+          onChange={(v) => onUpdateSettings({ ambientVolume: v })}
+        />
       </div>
 
       {/* Builtin Natural Presets */}
       <div>
-        <div className="text-xs mb-2" style={{ color: palette.muted }}>
-          实时合成自然声
-        </div>
+        <div className="text-xs mb-2 text-muted">实时合成自然声</div>
         <div className="grid grid-cols-5 gap-1.5">
           {PRESETS.map((p) => {
             const Icon = p.icon;
@@ -112,14 +90,18 @@ export function AmbientSoundTab({
                     onUpdateSettings({ ambientPlaying: true });
                   }
                 }}
-                className="flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 text-[11px] transition-colors"
-                style={{
-                  borderColor: active ? palette.accent : palette.border,
-                  backgroundColor: active ? palette.bg : 'transparent',
-                }}
+                className={cn(
+                  'cs-tactile-press flex flex-col items-center justify-center gap-1 rounded-ctl border py-2 px-1 text-[11px] transition-colors',
+                  active
+                    ? 'border-accent bg-selected text-ink font-medium'
+                    : 'border-edge bg-transparent text-muted hover:bg-hover hover:text-ink',
+                )}
               >
                 {Icon ? (
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon
+                    className={cn('w-3.5 h-3.5', active && 'text-accent-ink')}
+                    strokeWidth={1.75}
+                  />
                 ) : (
                   <span className="text-xs leading-none">○</span>
                 )}
@@ -131,24 +113,16 @@ export function AmbientSoundTab({
       </div>
 
       {/* Custom Ambient Uploads */}
-      <div className="pt-3 border-t space-y-2" style={{ borderColor: palette.border }}>
+      <div className="pt-3 border-t border-edge space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs" style={{ color: palette.muted }}>
-            自定义环境音频
-          </span>
-          <button
-            type="button"
-            onClick={onUploadAmbient}
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:bg-black/5 transition-colors"
-            style={{ borderColor: palette.border }}
-          >
-            <Upload className="w-3 h-3" />
+          <span className="text-xs text-muted">自定义环境音频</span>
+          <Button variant="outline" size="xs" leading={Upload} onClick={onUploadAmbient}>
             导入环境音
-          </button>
+          </Button>
         </div>
 
         {ambientAssets.length === 0 ? (
-          <p className="text-[11px]" style={{ color: palette.muted }}>
+          <p className="text-[11px] text-muted">
             可导入雨声、咖啡馆或海浪等循环白噪音，替代上方合成音。
           </p>
         ) : (
@@ -158,11 +132,10 @@ export function AmbientSoundTab({
               return (
                 <div
                   key={asset.id}
-                  className="flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-[11px]"
-                  style={{
-                    borderColor: active ? palette.accent : palette.border,
-                    backgroundColor: active ? palette.bg : 'transparent',
-                  }}
+                  className={cn(
+                    'flex items-center justify-between gap-1 rounded-ctl border px-2.5 py-1 text-[11px] transition-colors',
+                    active ? 'border-accent bg-selected text-ink' : 'border-edge text-ink/85',
+                  )}
                 >
                   <button
                     type="button"
@@ -172,18 +145,19 @@ export function AmbientSoundTab({
                         ambientPlaying: true,
                       })
                     }
-                    className="flex-1 text-left truncate"
+                    className="flex-1 text-left truncate py-0.5"
                   >
                     {asset.name}
                   </button>
-                  <button
-                    type="button"
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    leading={Trash2}
                     onClick={() => onDeleteAsset(asset)}
-                    className="p-0.5 opacity-60 hover:opacity-100"
+                    aria-label="移除环境音"
                     title="移除环境音"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+                    className="px-1.5 shrink-0"
+                  />
                 </div>
               );
             })}

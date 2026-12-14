@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import {
   Award,
   Clock,
@@ -8,10 +7,10 @@ import {
   Flame,
   Moon,
   Sparkles,
-  X,
 } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import type { AchievementDefinition, EvaluatedAchievement } from '../engines/achievementEngine';
+import { Toast, useTimedToastDismiss } from './ui';
 
 interface AchievementToastProps {
   achievement: EvaluatedAchievement | null;
@@ -27,69 +26,51 @@ export function renderBadgeIcon(
   const style = color ? { color } : undefined;
   switch (badgeKey) {
     case 'coffee':
-      return <Coffee className={className} style={style} />;
+      return <Coffee className={className} style={style} strokeWidth={1.75} />;
     case 'clock':
-      return <Clock className={className} style={style} />;
+      return <Clock className={className} style={style} strokeWidth={1.75} />;
     case 'flame':
-      return <Flame className={className} style={style} />;
+      return <Flame className={className} style={style} strokeWidth={1.75} />;
     case 'sparkles':
-      return <Sparkles className={className} style={style} />;
+      return <Sparkles className={className} style={style} strokeWidth={1.75} />;
     case 'compass':
-      return <Compass className={className} style={style} />;
+      return <Compass className={className} style={style} strokeWidth={1.75} />;
     case 'moon':
-      return <Moon className={className} style={style} />;
+      return <Moon className={className} style={style} strokeWidth={1.75} />;
     case 'feather':
-      return <Feather className={className} style={style} />;
+      return <Feather className={className} style={style} strokeWidth={1.75} />;
     default:
-      return <Award className={className} style={style} />;
+      return <Award className={className} style={style} strokeWidth={1.75} />;
   }
 }
 
 export function AchievementToast({ achievement, palette, onDismiss }: AchievementToastProps) {
-  useEffect(() => {
-    if (!achievement) return;
-    const id = window.setTimeout(onDismiss, 5500);
-    return () => window.clearTimeout(id);
-  }, [achievement, onDismiss]);
+  void palette;
+  const { exiting, triggerDismiss, pause, resume } = useTimedToastDismiss(
+    achievement?.id ?? null,
+    onDismiss,
+    4500,
+  );
 
   if (!achievement) return null;
 
   return (
-    <aside
-      role="status"
-      aria-live="polite"
-      className="cs-washi-card fixed bottom-24 left-6 z-40 w-72 rounded-2xl border p-3.5 backdrop-blur-md flex items-start gap-3 transition-all duration-500"
-      style={{
-        backgroundColor: `${palette.surface}f2`,
-        borderColor: palette.accent,
-        color: palette.ink,
-      }}
-    >
-      <div
-        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-        style={{ backgroundColor: `${palette.accent}1f` }}
-      >
-        {renderBadgeIcon(achievement.badgeKey, 'w-4 h-4', palette.accent)}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="text-[10px] uppercase tracking-wider" style={{ color: palette.accent }}>
-          成就解锁{achievement.hidden ? ' · 隐藏彩蛋' : ''}
-        </div>
-        <div className="text-xs font-medium mt-0.5 truncate">{achievement.title}</div>
-        <p className="text-[11px] mt-0.5 line-clamp-2" style={{ color: palette.muted }}>
-          {achievement.description}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="p-1 opacity-55 hover:opacity-100 shrink-0"
-        aria-label="关闭成就通知"
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
-    </aside>
+    <Toast
+      title={achievement.title}
+      description={`成就解锁${achievement.hidden ? ' · 彩蛋' : ''} · ${achievement.description}`}
+      exiting={exiting}
+      onMouseEnter={pause}
+      onMouseLeave={resume}
+      onDismiss={triggerDismiss}
+      dismissLabel="关闭成就通知"
+      icon={
+        <span
+          aria-hidden
+          className="w-7 h-7 rounded-full flex items-center justify-center bg-accent text-accent-on shadow-cs-1 ring-1 ring-inset ring-accent-on/30"
+        >
+          {renderBadgeIcon(achievement.badgeKey, 'w-3.5 h-3.5')}
+        </span>
+      }
+    />
   );
 }

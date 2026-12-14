@@ -1,6 +1,7 @@
 import { SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import type { WeatherSnapshot } from '../../engines/weatherThemeEngine';
+import { Surface } from '../ui';
 import { BackupRestoreSection } from './BackupRestoreSection';
 import { ClockIdleSection } from './ClockIdleSection';
 import { CompanionLampSection } from './CompanionLampSection';
@@ -29,19 +30,17 @@ export function SpaceSettingsPopover({
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} aria-hidden="true" />
-      <div
+      <Surface
+        level="dialog"
         role="dialog"
         aria-label="空间氛围与偏好设置"
-        className="cs-panel-enter cs-washi-card fixed top-16 right-4 sm:right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] overflow-y-auto rounded-2xl border p-5 backdrop-blur-xl space-y-4"
-        style={{
-          backgroundColor: `${palette.surface}f2`,
-          borderColor: palette.border,
-          color: palette.ink,
-        }}
+        className="cs-panel-enter fixed top-16 right-4 sm:right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] overflow-y-auto p-5 space-y-4"
       >
         <div className="flex items-center gap-2">
-          <SlidersHorizontal className="w-4 h-4" style={{ color: palette.accent }} />
-          <h2 className="font-serif text-[15px] font-medium tracking-wider">空间与氛围设置</h2>
+          <SlidersHorizontal className="w-4 h-4 text-accent-ink" strokeWidth={1.75} />
+          <h2 className="font-serif text-[15px] font-medium tracking-wider text-ink">
+            空间与氛围设置
+          </h2>
         </div>
 
         <ThemeWeatherSection
@@ -59,7 +58,7 @@ export function SpaceSettingsPopover({
         <ClockIdleSection palette={palette} />
 
         <BackupRestoreSection palette={palette} onDataRestored={onDataRestored} />
-      </div>
+      </Surface>
     </>
   );
 }

@@ -36,8 +36,7 @@ export function useWeatherThemeSync(): WeatherThemeSyncResult {
     root.setProperty('--cs-selection-bg', palette.selectionBg);
     root.setProperty('--cs-scrollbar-thumb', `${palette.muted}38`);
     root.setProperty('--cs-scrollbar-thumb-hover', `${palette.muted}70`);
-    root.setProperty('--cs-accent', palette.accent);
-  }, [palette.selectionBg, palette.muted, palette.accent]);
+  }, [palette.selectionBg, palette.muted]);
 
   const syncWeatherAtmosphere = useCallback(
     async (city: string, forceRefresh = false) => {

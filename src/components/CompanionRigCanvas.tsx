@@ -27,6 +27,7 @@ interface CompanionRigCanvasProps {
   debugOverrides: RigDebugOverrides | null;
   pendingMotion: { id: number; type: 'nod' | 'tilt' | 'hop' | 'breeze' } | null;
   onHitTarget: (target: RigHitTarget) => void;
+  onHoverTargetChange?: (target: RigHitTarget) => void;
   onFpsUpdate?: (fps: number) => void;
 }
 
@@ -75,11 +76,16 @@ export function CompanionRigCanvas({
   debugOverrides,
   pendingMotion,
   onHitTarget,
+  onHoverTargetChange,
   onFpsUpdate,
 }: CompanionRigCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<CompanionRigEngine | null>(null);
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
+
+  useEffect(() => {
+    onHoverTargetChange?.(hoverTarget);
+  }, [hoverTarget, onHoverTargetChange]);
 
   const stateRef = useRef({
     pose,

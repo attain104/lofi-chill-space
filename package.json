@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "tsc --noEmit",
+    "lint:ui": "node scripts/lint-ui.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",

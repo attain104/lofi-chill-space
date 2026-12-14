@@ -23,9 +23,12 @@ export function useIdleState(idleSeconds: number, lockedActive = false): boolean
     };
 
     const events: Array<keyof WindowEventMap> = [
+      'pointermove',
       'mousemove',
+      'pointerdown',
       'mousedown',
       'keydown',
+      'wheel',
       'touchstart',
     ];
 

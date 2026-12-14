@@ -1,59 +1,44 @@
-import { LampDesk, UserRound } from 'lucide-react';
+import { LampDesk, Lightbulb, LightbulbOff, Sparkles, UserRound } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { useSpaceStore } from '../../store';
 import type { DeskLampMode } from '../../types';
+import { SegmentedControl, TactileSwitch } from '../ui';
 
-const LAMP_MODES: Array<{ id: DeskLampMode; label: string }> = [
-  { id: 'auto', label: '自动' },
-  { id: 'on', label: '常亮' },
-  { id: 'off', label: '关闭' },
+const LAMP_MODES: Array<{ value: DeskLampMode; icon: typeof Sparkles; hint: string }> = [
+  { value: 'auto', icon: Sparkles, hint: '黄铜台灯：自动' },
+  { value: 'on', icon: Lightbulb, hint: '黄铜台灯：常亮' },
+  { value: 'off', icon: LightbulbOff, hint: '黄铜台灯：关闭' },
 ];
 
 export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
+  void palette;
   const companionVisible = useSpaceStore((s) => s.settings.companionVisible);
   const deskLampMode = useSpaceStore((s) => s.settings.deskLampMode);
   const updateSettings = useSpaceStore((s) => s.updateSettings);
 
   return (
-    <div className="pt-3 border-t space-y-2.5" style={{ borderColor: palette.border }}>
-      <label className="flex items-center justify-between cursor-pointer text-xs">
-        <span className="inline-flex items-center gap-1.5" style={{ color: palette.muted }}>
-          <UserRound className="w-3.5 h-3.5" style={{ color: palette.accent }} />
-          书桌伙伴「小屿」在席
-        </span>
-        <input
-          type="checkbox"
-          checked={companionVisible}
-          onChange={(e) => updateSettings({ companionVisible: e.target.checked })}
-          className="rounded cursor-pointer"
-          style={{ accentColor: palette.accent }}
-        />
-      </label>
+    <div className="pt-3 border-t border-edge space-y-2.5">
+      <TactileSwitch
+        label="书桌伙伴「小屿」在席"
+        icon={UserRound}
+        size="sm"
+        checked={companionVisible}
+        onChange={(v) => updateSettings({ companionVisible: v })}
+      />
 
       <div className="flex items-center justify-between text-xs">
-        <span className="inline-flex items-center gap-1.5" style={{ color: palette.muted }}>
-          <LampDesk className="w-3.5 h-3.5" style={{ color: palette.accent }} />
-          黄铜台灯
+        <span className="inline-flex items-center gap-1.5 text-muted">
+          <LampDesk className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+          <span>黄铜台灯</span>
         </span>
-        <div className="inline-flex gap-1">
-          {LAMP_MODES.map((m) => {
-            const active = deskLampMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => updateSettings({ deskLampMode: m.id })}
-                className="rounded-md border px-2 py-0.5 text-[11px]"
-                style={{
-                  borderColor: active ? palette.accent : palette.border,
-                  backgroundColor: active ? palette.bg : 'transparent',
-                }}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          value={deskLampMode}
+          onChange={(mode) => updateSettings({ deskLampMode: mode })}
+          options={LAMP_MODES}
+          variant="groove"
+          size="xs"
+          aria-label="黄铜台灯开关模式"
+        />
       </div>
     </div>
   );

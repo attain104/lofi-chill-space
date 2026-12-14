@@ -7,17 +7,18 @@ import {
 } from '../../engines/weatherThemeEngine';
 import { useSpaceStore } from '../../store';
 import type { SpaceTheme, ThemeAutoMode } from '../../types';
+import { Button, cn, SegmentedControl, TactileSwitch } from '../ui';
 
 const THEME_LIST: SpaceTheme[] = ['paper', 'sage', 'dusk', 'night'];
 
 const AUTO_MODE_OPTIONS: Array<{
-  id: ThemeAutoMode;
+  value: ThemeAutoMode;
   label: string;
   desc: string;
 }> = [
-  { id: 'manual', label: '手动', desc: '固定使用下方自选色温' },
-  { id: 'time', label: '跟随时间', desc: '按本地晨昼 / 黄昏 / 深夜自动切换' },
-  { id: 'weather', label: '跟随天气', desc: '按城市实时晴雨雪雾联动色温与窗景' },
+  { value: 'manual', label: '手动', desc: '固定使用下方自选色温' },
+  { value: 'time', label: '跟随时间', desc: '按本地晨昼 / 黄昏 / 深夜自动切换' },
+  { value: 'weather', label: '跟随天气', desc: '按城市实时晴雨雪雾联动色温与窗景' },
 ];
 
 interface ThemeWeatherSectionProps {
@@ -35,6 +36,7 @@ export function ThemeWeatherSection({
   weatherError,
   onRefreshWeather,
 }: ThemeWeatherSectionProps) {
+  void palette;
   const settings = useSpaceStore((s) => s.settings);
   const updateSettings = useSpaceStore((s) => s.updateSettings);
 
@@ -53,49 +55,36 @@ export function ThemeWeatherSection({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center gap-1.5 text-xs" style={{ color: palette.muted }}>
-        <Palette className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+      <div className="flex items-center gap-1.5 text-xs text-muted">
+        <Palette className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
         <span>室内光影色温</span>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
-        {AUTO_MODE_OPTIONS.map((opt) => {
-          const active = settings.themeAutoMode === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => {
-                if (opt.id === 'weather') {
-                  const targetCity = settings.weatherCity.trim() || DEFAULT_WEATHER_CITY;
-                  setCityDraft(targetCity);
-                  updateSettings({ themeAutoMode: 'weather', weatherCity: targetCity });
-                } else {
-                  updateSettings({ themeAutoMode: opt.id });
-                }
-              }}
-              className="rounded-lg border py-1.5 text-xs transition-colors"
-              style={{
-                borderColor: active ? palette.accent : palette.border,
-                backgroundColor: active ? palette.bg : 'transparent',
-                color: active ? palette.ink : palette.muted,
-              }}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-      <p className="text-[11px]" style={{ color: palette.muted }}>
-        {AUTO_MODE_OPTIONS.find((m) => m.id === settings.themeAutoMode)?.desc}
+      <SegmentedControl
+        value={settings.themeAutoMode}
+        onChange={(mode) => {
+          if (mode === 'weather') {
+            const targetCity = settings.weatherCity.trim() || DEFAULT_WEATHER_CITY;
+            setCityDraft(targetCity);
+            updateSettings({ themeAutoMode: 'weather', weatherCity: targetCity });
+          } else {
+            updateSettings({ themeAutoMode: mode });
+          }
+        }}
+        options={AUTO_MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+        variant="groove"
+        size="md"
+        block
+        aria-label="色温自动模式"
+      />
+
+      <p className="text-[11px] text-muted">
+        {AUTO_MODE_OPTIONS.find((m) => m.value === settings.themeAutoMode)?.desc}
       </p>
 
       {/* Weather City Config */}
       {settings.themeAutoMode === 'weather' && (
-        <div
-          className="rounded-xl border p-3 space-y-2.5"
-          style={{ borderColor: palette.border, backgroundColor: palette.bg }}
-        >
+        <div className="rounded-ctl border border-edge bg-bg/75 p-3 space-y-2.5">
           <div className="flex items-center gap-1.5">
             <input
               value={cityDraft}
@@ -107,54 +96,48 @@ export function ThemeWeatherSection({
                 }
               }}
               placeholder="默认：上海（可改其他城市）"
-              className="min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs outline-none"
-              style={{ borderColor: palette.border, color: palette.ink }}
+              className="min-w-0 flex-1 h-7 rounded-ctl border border-edge-strong bg-surface/50 px-2.5 text-xs text-ink outline-none placeholder:text-muted/70"
               aria-label="天气联动城市"
             />
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              leading={RefreshCw}
+              loading={weatherLoading}
+              disabled={!cityDraft.trim()}
               onClick={handleApplyCity}
-              disabled={weatherLoading || !cityDraft.trim()}
-              className="cs-brass-btn shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-white disabled:opacity-50"
-              style={{ backgroundColor: palette.accent }}
+              className="shrink-0"
             >
-              <RefreshCw className={`w-3 h-3 ${weatherLoading ? 'animate-spin' : ''}`} />
               同步
-            </button>
+            </Button>
           </div>
 
           {weather && (
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[11px] text-ink">
               <span className="inline-flex items-center gap-1.5">
-                <CloudSun className="w-3.5 h-3.5" style={{ color: palette.accent }} />
+                <CloudSun className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
                 <span>
                   {weather.city} · {weather.conditionLabel} {weather.temperatureC}°C
                 </span>
               </span>
-              <span style={{ color: palette.muted }}>
-                {weather.isDay ? '白昼' : '夜间'}
-              </span>
+              <span className="text-muted">{weather.isDay ? '白昼' : '夜间'}</span>
             </div>
           )}
 
           {weatherError && (
-            <p className="text-[11px]" style={{ color: '#c85b45' }}>
+            <p className="text-[11px] text-danger">
               {weatherError}（已自动回退为本地时间色温）
             </p>
           )}
 
-          <label className="flex items-center justify-between pt-1 cursor-pointer text-[11px]">
-            <span style={{ color: palette.muted }}>同时联动切换窗外风景与白噪音</span>
-            <input
-              type="checkbox"
+          <div className="pt-1">
+            <TactileSwitch
+              label="同时联动切换窗外风景与白噪音"
+              size="sm"
               checked={settings.autoSceneWithWeather}
-              onChange={(e) =>
-                updateSettings({ autoSceneWithWeather: e.target.checked })
-              }
-              className="rounded cursor-pointer"
-              style={{ accentColor: palette.accent }}
+              onChange={(v) => updateSettings({ autoSceneWithWeather: v })}
             />
-          </label>
+          </div>
         </div>
       )}
 
@@ -168,14 +151,16 @@ export function ThemeWeatherSection({
               key={id}
               type="button"
               onClick={() => updateSettings({ theme: id, themeAutoMode: 'manual' })}
-              className="flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors"
-              style={{
-                borderColor: active ? palette.accent : palette.border,
-                backgroundColor: active ? palette.bg : 'transparent',
-              }}
+              className={cn(
+                'cs-tactile-press flex items-center gap-2 rounded-ctl border px-2.5 py-2 text-xs transition-colors',
+                active
+                  ? 'border-accent bg-selected text-ink font-medium'
+                  : 'border-edge bg-transparent text-ink/85 hover:bg-hover',
+              )}
             >
               <span
                 className="w-4 h-4 rounded-full border shrink-0"
+                // keep: dynamic — previews each theme swatch palette
                 style={{ backgroundColor: t.bg, borderColor: t.accent }}
               />
               <span className="font-serif truncate">{t.label}</span>

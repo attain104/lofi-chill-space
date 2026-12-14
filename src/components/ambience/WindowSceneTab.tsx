@@ -2,6 +2,7 @@ import { Lock, Trash2, Upload } from 'lucide-react';
 import { SCENE_UNLOCK_LEVELS } from '../../config/companionStory';
 import type { ThemePalette } from '../../config/themes';
 import type { AmbienceAssetMeta, AmbienceSettings, BuiltinBackgroundId } from '../../types';
+import { AnalogSlider, Button, cn, TactileSwitch } from '../ui';
 
 const BUILTIN_BACKGROUNDS: Array<{
   id: BuiltinBackgroundId;
@@ -36,24 +37,17 @@ export function WindowSceneTab({
   onUploadImage,
   onDeleteAsset,
 }: WindowSceneTabProps) {
+  void palette;
   const activeBuiltin = settings.builtinImageId;
   const hasVisualBg = Boolean(settings.customImageAssetId) || activeBuiltin !== 'none';
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs" style={{ color: palette.muted }}>
-          手绘水粉窗外风景
-        </span>
-        <button
-          type="button"
-          onClick={onUploadImage}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:bg-black/5 transition-colors"
-          style={{ borderColor: palette.border }}
-        >
-          <Upload className="w-3 h-3" />
+        <span className="text-xs text-muted">手绘水粉窗外风景</span>
+        <Button variant="outline" size="xs" leading={Upload} onClick={onUploadImage}>
           自定义壁纸
-        </button>
+        </Button>
       </div>
 
       <div className="grid grid-cols-4 gap-1.5">
@@ -74,29 +68,29 @@ export function WindowSceneTab({
               title={locked ? `${bg.label} · 羁绊 Lv.${reqLevel} 解锁` : bg.label}
             >
               <div
-                className="relative w-full h-10 rounded-lg border overflow-hidden flex items-center justify-center transition-all"
-                style={{
-                  borderColor: selected ? palette.accent : palette.border,
-                  backgroundColor: palette.bg,
-                  boxShadow: selected ? `0 0 0 1px ${palette.accent}` : undefined,
-                  opacity: locked ? 0.55 : 1,
-                }}
+                className={cn(
+                  'relative w-full h-10 rounded-ctl border overflow-hidden flex items-center justify-center transition-all bg-bg',
+                  selected ? 'border-accent ring-1 ring-accent/70' : 'border-edge',
+                  locked && 'opacity-55',
+                )}
               >
                 {bg.thumb ? (
                   <img src={bg.thumb} alt={bg.label} className="w-full h-full object-cover" />
                 ) : (
-                  <span className="opacity-45">纯</span>
+                  <span className="opacity-45 text-muted">纯</span>
                 )}
                 {locked && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[9px] font-mono text-white gap-0.5">
-                    <Lock className="w-2.5 h-2.5" />
+                    <Lock className="w-2.5 h-2.5" strokeWidth={1.75} />
                     Lv.{reqLevel}
                   </span>
                 )}
               </div>
               <span
-                className="truncate max-w-full"
-                style={{ color: selected ? palette.accent : palette.muted }}
+                className={cn(
+                  'truncate max-w-full',
+                  selected ? 'text-accent-ink font-medium' : 'text-muted',
+                )}
               >
                 {bg.label.slice(0, 4)}
               </span>
@@ -112,27 +106,27 @@ export function WindowSceneTab({
             return (
               <div
                 key={img.id}
-                className="flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-[11px]"
-                style={{
-                  borderColor: selected ? palette.accent : palette.border,
-                  backgroundColor: selected ? palette.bg : 'transparent',
-                }}
+                className={cn(
+                  'flex items-center justify-between gap-1 rounded-ctl border px-2.5 py-1 text-[11px] transition-colors',
+                  selected ? 'border-accent bg-selected text-ink' : 'border-edge text-ink/85',
+                )}
               >
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ customImageAssetId: img.id })}
-                  className="flex-1 text-left truncate"
+                  className="flex-1 text-left truncate py-0.5"
                 >
                   自定义：{img.name}
                 </button>
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
+                  size="xs"
+                  leading={Trash2}
                   onClick={() => onDeleteAsset(img)}
-                  className="p-0.5 opacity-60 hover:opacity-100"
+                  aria-label="移除壁纸"
                   title="移除壁纸"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                  className="px-1.5 shrink-0"
+                />
               </div>
             );
           })}
@@ -140,60 +134,35 @@ export function WindowSceneTab({
       )}
 
       {hasVisualBg && (
-        <div
-          className="space-y-2.5 pt-3 border-t"
-          style={{ borderColor: palette.border }}
-        >
-          <label className="block">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span style={{ color: palette.muted }}>窗景亮度浓度</span>
-              <span className="font-mono tabular-nums">
-                {Math.round(settings.backgroundOpacity * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0.15}
-              max={1}
-              step={0.05}
-              value={settings.backgroundOpacity}
-              onChange={(e) =>
-                onUpdateSettings({ backgroundOpacity: Number(e.target.value) })
-              }
-              className="cs-range w-full"
-            />
-          </label>
+        <div className="space-y-3 pt-3 border-t border-edge">
+          <AnalogSlider
+            label="窗景亮度浓度"
+            min={0.15}
+            max={1}
+            step={0.05}
+            value={settings.backgroundOpacity}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => onUpdateSettings({ backgroundOpacity: v })}
+          />
 
-          <label className="block">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span style={{ color: palette.muted }}>景深柔焦模糊</span>
-              <span className="font-mono tabular-nums">{settings.backgroundBlur}px</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={24}
-              step={2}
-              value={settings.backgroundBlur}
-              onChange={(e) => onUpdateSettings({ backgroundBlur: Number(e.target.value) })}
-              className="cs-range w-full"
-            />
-          </label>
+          <AnalogSlider
+            label="景深柔焦模糊"
+            min={0}
+            max={24}
+            step={2}
+            value={settings.backgroundBlur}
+            format={(v) => `${v}px`}
+            onChange={(v) => onUpdateSettings({ backgroundBlur: v })}
+          />
 
-          <label className="flex items-center justify-between pt-1 cursor-pointer">
-            <span className="text-[11px]" style={{ color: palette.muted }}>
-              视差跟随与点击粒子涟漪
-            </span>
-            <input
-              type="checkbox"
+          <div className="pt-1">
+            <TactileSwitch
+              label="视差跟随与点击粒子涟漪"
+              size="sm"
               checked={settings.interactiveBackground}
-              onChange={(e) =>
-                onUpdateSettings({ interactiveBackground: e.target.checked })
-              }
-              className="rounded cursor-pointer"
-              style={{ accentColor: palette.accent }}
+              onChange={(v) => onUpdateSettings({ interactiveBackground: v })}
             />
-          </label>
+          </div>
         </div>
       )}
     </div>
