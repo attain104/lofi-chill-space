@@ -9,6 +9,14 @@ import type { HairPhysicsOutput } from './hairPhysics';
 import type { CompanionRuntimeState, LoadedRigAssets } from './manifest';
 import { clamp } from './mathAndSpring';
 
+/**
+ * Exact horizontal back-edge outline of the static wooden desk in room-desk.webp (1344x756).
+ * Back hair physically hangs behind the torso and behind the desk; clipping Layer C1 to y <= 642
+ * in canvas space prevents long back-hair tips from bleeding onto the tabletop in focus/doze poses
+ * or under head pitch, breathing, and wind sway transforms.
+ */
+export const DESK_BACK_EDGE_Y = 642;
+
 export interface RenderRigHierarchyInput {
   ctx: CanvasRenderingContext2D;
   manifest: RigManifest;
@@ -100,16 +108,22 @@ export function renderRigHierarchy({
   const headScaleY = 1 - Math.abs(cur.headY) * 0.026;
   const headSkewX = -cur.headX * 0.032;
 
-  ctx.save();
-  // Apply Body bone transform around desk contact anchor (so elbows stay grounded!)
-  ctx.translate(pivots.torso.x + bodyShiftX, pivots.torso.y + bodyShiftY);
-  ctx.rotate(bodyRotRad);
-  ctx.scale(bodyScaleX, bodyScaleY);
-  ctx.translate(-pivots.torso.x, -pivots.torso.y);
-
   // C1) Back Hair (behind torso & head — moves opposite in 2.5D depth parallax!)
+  // Clipped in untransformed canvas space above the static wooden desk edge when the room desk is visible.
   if (vis.hairBack) {
     ctx.save();
+    if (vis.roomDesk) {
+      ctx.beginPath();
+      ctx.rect(0, 0, W, DESK_BACK_EDGE_Y);
+      ctx.clip();
+    }
+
+    // Inherit the exact Body -> Neck -> BackHair bone hierarchy inside the desk occlusion clip
+    ctx.translate(pivots.torso.x + bodyShiftX, pivots.torso.y + bodyShiftY);
+    ctx.rotate(bodyRotRad);
+    ctx.scale(bodyScaleX, bodyScaleY);
+    ctx.translate(-pivots.torso.x, -pivots.torso.y);
+
     ctx.translate(pivots.neck.x + headShiftX, pivots.neck.y + headShiftY);
     ctx.scale(invBodyScaleX, invBodyScaleY);
     ctx.rotate(headRotRad);
@@ -124,6 +138,13 @@ export function renderRigHierarchy({
     drawImg(hairSpec.back);
     ctx.restore();
   }
+
+  ctx.save();
+  // Apply Body bone transform around desk contact anchor (so elbows stay grounded!)
+  ctx.translate(pivots.torso.x + bodyShiftX, pivots.torso.y + bodyShiftY);
+  ctx.rotate(bodyRotRad);
+  ctx.scale(bodyScaleX, bodyScaleY);
+  ctx.translate(-pivots.torso.x, -pivots.torso.y);
 
   // C2) Upper Body + Pose Arms (Idle / Focus Writing / Break Mug / Doze, with graceful fallback to idle)
   // NOTE: Never apply whole-body sine jitter for writingMotion — body-*.webp includes the neck,

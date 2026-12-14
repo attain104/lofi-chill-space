@@ -6,6 +6,7 @@ import {
   type LoadedRigAssets,
 } from './companionRigEngine';
 import { DEFAULT_LAYER_VISIBILITY, DEFAULT_RIG_PARAMS } from './companionRigTypes';
+import { DESK_BACK_EDGE_Y } from './rig/rigRenderer';
 
 type Matrix2D = [number, number, number, number, number, number];
 
@@ -29,14 +30,25 @@ function applyPoint(m: Matrix2D, x: number, y: number): { x: number; y: number }
   };
 }
 
+interface ClipRectRecord {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  matrix: Matrix2D;
+}
+
 interface DrawRecord {
   url: string;
   matrix: Matrix2D;
+  clipRects: ClipRectRecord[];
 }
 
 function createTrackingContext() {
   let current: Matrix2D = [1, 0, 0, 1, 0, 0];
-  const stack: Matrix2D[] = [];
+  let activeClips: ClipRectRecord[] = [];
+  let pendingRect: ClipRectRecord | null = null;
+  const stack: Array<{ matrix: Matrix2D; clips: ClipRectRecord[] }> = [];
   const draws: DrawRecord[] = [];
 
   const ctx = {
@@ -45,17 +57,29 @@ function createTrackingContext() {
     fillStyle: '',
     clearRect: () => {},
     fillRect: () => {},
-    beginPath: () => {},
+    beginPath: () => {
+      pendingRect = null;
+    },
+    rect: (x: number, y: number, w: number, h: number) => {
+      pendingRect = { x, y, w, h, matrix: [...current] as Matrix2D };
+    },
     ellipse: () => {},
     arc: () => {},
-    clip: () => {},
+    clip: () => {
+      if (pendingRect) {
+        activeClips = [...activeClips, pendingRect];
+        pendingRect = null;
+      }
+    },
     fill: () => {},
     createRadialGradient: () => ({ addColorStop: () => {} }),
     save: () => {
-      stack.push([...current] as Matrix2D);
+      stack.push({ matrix: [...current] as Matrix2D, clips: [...activeClips] });
     },
     restore: () => {
-      current = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+      const prev = stack.pop();
+      current = prev?.matrix ?? [1, 0, 0, 1, 0, 0];
+      activeClips = prev?.clips ?? [];
     },
     translate: (x: number, y: number) => {
       current = multiplyMatrix(current, [1, 0, 0, 1, x, y]);
@@ -72,7 +96,11 @@ function createTrackingContext() {
       current = multiplyMatrix(current, [a, b, c, d, e, f]);
     },
     drawImage: (img: { __url?: string }) => {
-      draws.push({ url: img.__url ?? '', matrix: [...current] as Matrix2D });
+      draws.push({
+        url: img.__url ?? '',
+        matrix: [...current] as Matrix2D,
+        clipRects: [...activeClips],
+      });
     },
   };
 
@@ -103,6 +131,10 @@ function createMockAssets(): LoadedRigAssets {
     XIAOYU_RIG_MANIFEST.hairstyles.bun.bangs,
     XIAOYU_RIG_MANIFEST.hairstyles.bun.sideLeft,
     XIAOYU_RIG_MANIFEST.hairstyles.bun.sideRight,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.back,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.bangs,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.sideLeft,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.sideRight,
   ];
   const images = new Map<string, HTMLImageElement>();
   for (const url of urls) {
@@ -401,5 +433,64 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     expect(snap.bodyX).toBeCloseTo(0.5, 2);
     expect(snap.bodyZ).toBeCloseTo(-0.4, 2);
     expect(snap.headX).toBeCloseTo(0.3, 2);
+  });
+
+  it('clips back hair in canvas space at the desk back-edge so long hair never bleeds onto the tabletop', () => {
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const assets = createMockAssets();
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    for (const pose of ['focus', 'doze', 'idle', 'break'] as const) {
+      resetDraws();
+      engine.stepAndRender(
+        ctx,
+        assets,
+        baseState({ pose, hairstyle: 'long', pointerActive: true, pointerX: 0.6, pointerY: -0.8 }),
+        0.025,
+      );
+
+      const backHairDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.long.back);
+      const bodyDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.bodies[pose]);
+
+      expect(backHairDraw).toBeDefined();
+      expect(bodyDraw).toBeDefined();
+
+      // Back hair MUST be clipped at exact canvas-space desk edge (identity matrix)
+      expect(backHairDraw!.clipRects).toEqual([
+        {
+          x: 0,
+          y: 0,
+          w: XIAOYU_RIG_MANIFEST.width,
+          h: DESK_BACK_EDGE_Y,
+          matrix: [1, 0, 0, 1, 0, 0],
+        },
+      ]);
+
+      // Body / hands / forearms rest on top of the desk and must NOT inherit the desk clip
+      expect(bodyDraw!.clipRects).toEqual([]);
+    }
+
+    // When roomDesk is hidden in RigDebugPanel for raw layer inspection, back hair is unclipped
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      assets,
+      baseState({
+        pose: 'focus',
+        hairstyle: 'long',
+        debug: {
+          enabled: true,
+          autoBlink: false,
+          autoBreath: false,
+          mouseTracking: false,
+          autoTalk: false,
+          params: { ...DEFAULT_RIG_PARAMS },
+          visibility: { ...DEFAULT_LAYER_VISIBILITY, roomDesk: false },
+        },
+      }),
+      0.025,
+    );
+    const rawBackHairDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.hairstyles.long.back);
+    expect(rawBackHairDraw?.clipRects).toEqual([]);
   });
 });

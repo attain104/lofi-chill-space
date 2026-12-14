@@ -19,11 +19,13 @@ export interface DesktopWindowSyncResult {
 
 export function useDesktopWindowSync(): DesktopWindowSyncResult {
   const [windowPinned, setWindowPinned] = useState(false);
-  const [windowCompact, setWindowCompact] = useState(false);
 
   const isDesktop = useMemo(() => isDesktopRuntime(), []);
-  const isSmallViewport = useCompactViewport();
-  const isCompactLayout = windowCompact || isSmallViewport;
+  // Single source of truth: derive compact layout directly from the actual viewport size
+  // so OS maximize / titlebar double-click / manual drag-resize and the in-app compact
+  // toggle always stay 100% synchronized.
+  const isCompactLayout = useCompactViewport();
+  const windowCompact = isDesktop && isCompactLayout;
 
   // Sync desktop always-on-top state bidirectionally with Tauri tray menu
   useEffect(() => {
@@ -50,10 +52,8 @@ export function useDesktopWindowSync(): DesktopWindowSyncResult {
   }, [windowPinned]);
 
   const handleToggleWindowCompact = useCallback(() => {
-    const next = !windowCompact;
-    setWindowCompact(next);
-    void setCompactWindowMode(next);
-  }, [windowCompact]);
+    void setCompactWindowMode(!isCompactLayout);
+  }, [isCompactLayout]);
 
   return {
     isDesktop,

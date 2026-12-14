@@ -68,11 +68,25 @@ export function subscribeWindowAlwaysOnTop(
   };
 }
 
+export const COMPACT_WINDOW_SIZE = { width: 480, height: 360 } as const;
+export const STANDARD_WINDOW_SIZE = { width: 1200, height: 760 } as const;
+
 export async function setCompactWindowMode(compact: boolean): Promise<boolean> {
   if (!isDesktopRuntime()) return false;
   try {
     const win = getCurrentWindow();
-    const target = compact ? new LogicalSize(480, 360) : new LogicalSize(1200, 760);
+    // On Windows, calling setSize() while the window is maximized fails or leaves
+    // the OS maximized state stuck. Exit maximize first so both compact/restore work cleanly.
+    try {
+      if (typeof win.isMaximized === 'function' && (await win.isMaximized())) {
+        await win.unmaximize();
+      }
+    } catch {
+      // Proceed to setSize if maximize query is unavailable
+    }
+    const target = compact
+      ? new LogicalSize(COMPACT_WINDOW_SIZE.width, COMPACT_WINDOW_SIZE.height)
+      : new LogicalSize(STANDARD_WINDOW_SIZE.width, STANDARD_WINDOW_SIZE.height);
     await win.setSize(target);
     return true;
   } catch {
