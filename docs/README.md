@@ -40,6 +40,7 @@
 
 ## 4. 相关仓库入口
 
+- AI Agent 自动加载项目规则（最高优先级）：[AGENTS.md](../AGENTS.md)
 - 项目简介与本地开发指南：[README.md](../README.md)
 - 版本变更记录：[CHANGELOG.md](../CHANGELOG.md)
 - 本地美术工作台说明（`.gitignore` 忽略目录）：`art-workbench/README.md`
