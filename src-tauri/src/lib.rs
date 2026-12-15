@@ -73,7 +73,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_always_on_top,
             set_always_on_top,
-            tts::synthesize_edge_tts,
             tts::synthesize_http_tts,
             ai::chat_completion_proxy,
             pet::get_close_behavior,

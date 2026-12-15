@@ -13,9 +13,6 @@ import {
   applyVoiceVendorPreset,
   DEFAULT_PER_PACK_VOICE,
   describeEffectiveVoiceSource,
-  EDGE_PITCH_OPTIONS,
-  EDGE_STYLE_OPTIONS,
-  EDGE_VOICE_PRESETS,
   getVoiceVendorPreset,
   VOICE_VENDOR_PRESETS,
   voiceEngine,
@@ -23,7 +20,7 @@ import {
 } from '../../engines/voiceEngine';
 import { useAmbienceStore, useSpaceStore } from '../../store';
 import type { PerPackVoiceOverride, VoiceEmotion, VoicePresetVendor } from '../../types';
-import { AnalogSlider, Button, cn, SegmentedControl, Select, TactileSwitch } from '../ui';
+import { AnalogSlider, Button, cn, SegmentedControl, TactileSwitch } from '../ui';
 
 type VoiceRouteTab = 'A' | 'B' | 'C' | 'D';
 
@@ -115,13 +112,11 @@ export function VoiceSettingsSection({
     voice.presetVendor ??
     (voice.provider === 'offline-pack'
       ? 'offline-pack'
-      : voice.provider === 'edge'
-        ? 'edge'
-        : voice.provider === 'browser'
-          ? 'browser'
-          : voice.provider === 'openai'
-            ? 'siliconflow-cosyvoice2'
-            : 'gpt-sovits');
+      : voice.provider === 'browser'
+        ? 'browser'
+        : voice.provider === 'openai'
+          ? 'siliconflow-cosyvoice2'
+          : 'gpt-sovits');
 
   const activePreset = getVoiceVendorPreset(currentVendor);
   const [routeTab, setRouteTab] = useState<VoiceRouteTab>(activePreset.route);
@@ -190,8 +185,8 @@ export function VoiceSettingsSection({
       voice.provider === 'off'
         ? { ...voice, enabled: true, provider: 'offline-pack' as const }
         : voice;
-    // Play the built-in SiliconFlow CosyVoice2 offline clip whenever in offline-pack mode;
-    // in live cloud/local/Edge modes, synthesize live so key & voice parameter changes are heard immediately.
+    // Play the built-in CosyVoice2 offline clip whenever in offline-pack mode;
+    // in live cloud/local modes, synthesize live so key & voice parameter changes are heard immediately.
     const useBuiltInPreviewClip = effective.provider === 'offline-pack';
 
     const res = await voiceEngine.speak(sampleText, effective, {
@@ -209,14 +204,12 @@ export function VoiceSettingsSection({
     if (res.ok) {
       const sourceLabel =
         res.source === 'static'
-          ? '内置硅基流动 CosyVoice2 离线包'
+          ? '内置 CosyVoice2 离线包'
           : res.source === 'cache'
             ? '本地缓存秒播'
-            : res.source === 'edge'
-              ? '微软 Edge 增强 SSML'
-              : res.source === 'http'
-                ? activePreset.label
-                : '系统内置语音';
+            : res.source === 'http'
+              ? activePreset.label
+              : '系统内置语音';
       setVoiceNotice({
         kind: 'ok',
         text: `正在试听${targetPack === 'eri' ? '绘里' : '小屿'}（${sourceLabel}）`,
@@ -234,10 +227,6 @@ export function VoiceSettingsSection({
 
   const voiceEnabled = voice.enabled && voice.provider !== 'off';
   const targetPackName = (useIndependent ? editingPack : companionPack) === 'eri' ? '绘里' : '小屿';
-  const currentEdgeVoiceId = useIndependent
-    ? activePackOverride.edgeVoice || voice.edgeVoice
-    : voice.edgeVoice;
-  const currentPitch = useIndependent ? activePackOverride.pitch || voice.pitch || '+0Hz' : voice.pitch || '+0Hz';
   const currentRate = useIndependent ? activePackOverride.rate ?? voice.rate : voice.rate;
   const provenanceText = describeEffectiveVoiceSource(
     voice,
@@ -257,45 +246,6 @@ export function VoiceSettingsSection({
         {voiceNotice.text}
       </p>
     )
-  );
-
-  const edgePresets = (
-    <div className="grid grid-cols-2 gap-1.5">
-      {EDGE_VOICE_PRESETS.map((preset) => {
-        const active = currentEdgeVoiceId === preset.id;
-        return (
-          <button
-            key={preset.id}
-            type="button"
-            aria-pressed={active}
-            onClick={() =>
-              useIndependent
-                ? updatePackVoiceOverride({ edgeVoice: preset.id })
-                : updateVoiceSettings({ edgeVoice: preset.id })
-            }
-            title={preset.description}
-            className={cn(
-              'cs-tactile-press rounded-ctl border px-2 py-1.5 text-left transition-colors',
-              active
-                ? 'border-accent bg-surface/80 text-ink'
-                : 'border-edge bg-transparent text-ink/85 hover:bg-hover',
-            )}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-medium truncate">
-                {preset.label.split(' · ')[0]}
-              </span>
-              <span className="text-[9.5px] px-1 rounded bg-selected text-accent-ink shrink-0">
-                {preset.tag}
-              </span>
-            </div>
-            <div className="text-[10px] truncate mt-0.5 text-muted">
-              {preset.label.split(' · ')[1]}
-            </div>
-          </button>
-        );
-      })}
-    </div>
   );
 
   if (mode === 'core') {
@@ -562,32 +512,6 @@ export function VoiceSettingsSection({
           当前生效：{provenanceText}
         </div>
       </div>
-
-      {/* Route A: Enhanced Edge Neural Voice Presets + Pitch + Style (edits active scope directly!) */}
-      {voice.provider === 'edge' && (
-        <div className="space-y-2">
-          {useIndependent && edgePresets}
-          <Select
-            label={useIndependent ? `${targetPackName}音高` : '全局音高'}
-            value={currentPitch}
-            options={EDGE_PITCH_OPTIONS}
-            onChange={(val) =>
-              useIndependent
-                ? updatePackVoiceOverride({ pitch: val })
-                : updateVoiceSettings({ pitch: val })
-            }
-          />
-
-          {useIndependent && (
-            <Select
-              label={`${targetPackName}默认语气`}
-              value={activePackOverride.style || 'gentle'}
-              options={EDGE_STYLE_OPTIONS}
-              onChange={(val) => updatePackVoiceOverride({ style: val })}
-            />
-          )}
-        </div>
-      )}
 
       {/* Route B: OpenAI-Compatible Cloud Config */}
       {voice.provider === 'openai' && (

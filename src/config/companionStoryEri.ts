@@ -2,7 +2,7 @@ import type { StoryChapter } from './companionStory';
 
 /**
  * Eri Line (绘里线 · 10 Chapters spanning m-00h -> m-100h)
- * Voice: cool, rational, dry-humored, poetic film/editing/code sensibility (Goodbye Eri spirit).
+ * Voice: cool, rational, dry-humored, poetic indie-film / editing / code sensibility.
  */
 export const ERI_STORY_CHAPTERS: StoryChapter[] = [
   {

@@ -397,11 +397,11 @@ describe('Cross-Layer Accounting, Audio, Backup & Concurrency Regression Suite',
     expect(k1).not.toBe(k3);
 
     const unified = resolveEffectiveVoiceSettings(
-      { ...DEFAULT_VOICE_SETTINGS, useIndependentPackVoice: false, edgeVoice: 'zh-CN-YunjianNeural' },
+      { ...DEFAULT_VOICE_SETTINGS, useIndependentPackVoice: false, customVoice: 'global-voice-x' },
       'eri',
       'cool',
     );
-    expect(unified.settings.edgeVoice).toBe('zh-CN-YunjianNeural');
+    expect(unified.settings.customVoice).toBe('global-voice-x');
     expect(unified.usedPackOverride).toBe(false);
   });
 

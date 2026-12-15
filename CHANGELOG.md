@@ -8,6 +8,14 @@
 
 ---
 
+## [0.7.2] - 2026-12-15
+
+### Changed
+- **开源合规与语音代理精简**：彻底移除依赖非官方逆向协议及 LGPL 移植算法的 Edge TTS 模块（`src-tauri/src/tts.rs`、`scripts/viteTtsMiddleware.mjs`、`src/engines/voiceEngine.ts` 与设置 UI），移除不再需要的 Rust 依赖 `tokio-tungstenite` 与 `futures-util`，保持全栈 100% MIT 开源合规；保留并强化内置 223 条 CosyVoice2 离线包、云端 OpenAI/自定义 HTTP TTS、本地开源克隆模板与系统内置语音，旧版本地配置或备份中的历史 `edge` 选项自动无痛迁移至 `offline-pack`。
+- **代码与素材授权分离及文档去敏**：在 `README.md` 补充开源协议（源代码 MIT）与 `public/art/`、`public/audio/` 非商业学习素材边界及独立项目免责声明，并柔化代码注释与美术文档中的第三方作品及创作者点名表述。
+
+---
+
 ## [0.7.1] - 2026-12-15
 
 ### Fixed

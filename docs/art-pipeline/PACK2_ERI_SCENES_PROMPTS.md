@@ -1,6 +1,6 @@
 # 第二套「绘里（Eri）」现代都市窗外风景 — 网页端 Nano Banana 3 提示词手册
 
-> **定位**：与第一套吉卜力田园/古镇水粉风彻底拉开视觉代差，走 **「现代都市电影感 × 新海诚式空气透视 × 细腻 35mm 胶片质感」**，并在每张窗景中埋入克制、耐看的电影/都市小巧思（呼应《再见绘梨》的银幕与天台氛围）。
+> **定位**：与第一套田园/古镇水粉手绘风彻底拉开视觉代差，走 **「现代都市电影感 × 清透空气透视 × 细腻 35mm 胶片质感」**，并在每张窗景中埋入克制、耐看的独立影院与都市天台小巧思。
 
 ---
 
@@ -20,7 +20,7 @@
 - **隐藏小巧思**：右侧中景一栋复古低层大楼楼顶立着一块微亮的独立电影院小灯牌，旁边的窄窗透出一束正在放映的暖白胶片光束。
 - **英文 Prompt（直接复制）**：
   ```text
-  16:9 widescreen modern Japanese urban anime background illustration, pure outdoor view from a high-rise apartment window overlooking a rainy Tokyo-style city nightscape (NO indoor window frame, NO curtains, NO desk, NO people inside). Semi-painterly cinematic Makoto Shinkai / 35mm anime film aesthetic with crisp atmospheric depth, soft cool indigo rain clouds, wet shimmering asphalt streets below, a glowing elevated commuter train gliding past in the mid-distance leaving warm amber window light trails, and modern glass buildings dotted with warm late-night office windows. Subtle poetic Easter egg on the right mid-ground: a small nostalgic rooftop indie cinema marquee softly glowing in warm amber beside a tiny projection-booth window casting a faint pale beam into the misty night air. Keep key visual details in the upper two-thirds and left/right flanks so the center foreground remains calm and unobstructed. Fine filmic color harmony, painterly gouache brushwork, ultra-clean 2K quality.
+  16:9 widescreen modern Japanese urban anime background illustration, pure outdoor view from a high-rise apartment window overlooking a rainy Tokyo-style city nightscape (NO indoor window frame, NO curtains, NO desk, NO people inside). Semi-painterly cinematic 35mm anime film aesthetic with crisp atmospheric depth, soft cool indigo rain clouds, wet shimmering asphalt streets below, a glowing elevated commuter train gliding past in the mid-distance leaving warm amber window light trails, and modern glass buildings dotted with warm late-night office windows. Subtle poetic Easter egg on the right mid-ground: a small nostalgic rooftop indie cinema marquee softly glowing in warm amber beside a tiny projection-booth window casting a faint pale beam into the misty night air. Keep key visual details in the upper two-thirds and left/right flanks so the center foreground remains calm and unobstructed. Fine filmic color harmony, painterly gouache brushwork, ultra-clean 2K quality.
   ```
 - **保存文件名**：`art-workbench/inbox/pack2-scenes/urban-neon-rain.png`
 
@@ -42,7 +42,7 @@
 - **隐藏小巧思**：清透的高空划过一道细长笔直的**银白色飞机拉烟**，远方跨海大桥上一列银白色晨间轻轨正迎着朝阳驶过，海面闪烁细碎银光。
 - **英文 Prompt（直接复制）**：
   ```text
-  16:9 widescreen modern Japanese cinematic anime background illustration, pure outdoor view from a high-rise coastal apartment window on a crisp clear early morning (NO indoor window frame, NO curtains, NO desk, NO people). Semi-painterly Makoto Shinkai / contemporary Lo-Fi illustration aesthetic with luminous pale cerulean sky, soft pastel morning mist over a calm shimmering harbor bay, a sleek modern suspension bridge carrying a silver commuter monorail catching the first warm golden sunrise rays on the right, and clean minimalist white-and-glass seaside towers on the left. Subtle poetic Easter egg: a crisp slender white airplane contrail slicing diagonally across the upper-left morning sky with two tiny distant seabirds gliding in the breeze. Airy, refreshing, clean 2K quality.
+  16:9 widescreen modern Japanese cinematic anime background illustration, pure outdoor view from a high-rise coastal apartment window on a crisp clear early morning (NO indoor window frame, NO curtains, NO desk, NO people). Semi-painterly luminous atmospheric contemporary Lo-Fi illustration aesthetic with pale cerulean sky, soft pastel morning mist over a calm shimmering harbor bay, a sleek modern suspension bridge carrying a silver commuter monorail catching the first warm golden sunrise rays on the right, and clean minimalist white-and-glass seaside towers on the left. Subtle poetic Easter egg: a crisp slender white airplane contrail slicing diagonally across the upper-left morning sky with two tiny distant seabirds gliding in the breeze. Airy, refreshing, clean 2K quality.
   ```
 - **保存文件名**：`art-workbench/inbox/pack2-scenes/dawn-metro-bay.png`
 

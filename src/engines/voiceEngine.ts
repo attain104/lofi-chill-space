@@ -11,67 +11,15 @@ import type {
 import { isDesktopRuntime } from '../utils/desktopWindow';
 import { audioEngine } from './audioEngine';
 
-export interface EdgeVoicePreset {
-  id: string;
-  label: string;
-  tag: string;
-  description: string;
-}
-
-export const EDGE_VOICE_PRESETS: EdgeVoicePreset[] = [
-  {
-    id: 'zh-CN-XiaoxiaoNeural',
-    label: '晓晓 · 温暖自然',
-    tag: '推荐',
-    description: '微软旗舰多情绪中文神经音，自然细腻，支持温柔/平静/轻语等全套语气',
-  },
-  {
-    id: 'zh-TW-HsiaoChenNeural',
-    label: '晓臻 · 软糯轻语',
-    tag: '治愈',
-    description: '语调柔和舒缓，深夜和雨天特别解压',
-  },
-  {
-    id: 'zh-CN-XiaoyiNeural',
-    label: '晓伊 · 明亮少女',
-    tag: '轻快',
-    description: '清甜明快的少女音色，适合活泼轻快的节奏',
-  },
-  {
-    id: 'zh-CN-YunxiNeural',
-    label: '云希 · 温和少年',
-    tag: '清澈',
-    description: '干净沉稳的清澈声线，适合换换风格',
-  },
-];
-
-export const EDGE_PITCH_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '-6Hz', label: '-6Hz 沉静低音' },
-  { value: '-4Hz', label: '-4Hz 冷静微低（绘里推荐）' },
-  { value: '-2Hz', label: '-2Hz 柔和微沉' },
-  { value: '+0Hz', label: '+0Hz 自然原声' },
-  { value: '+2Hz', label: '+2Hz 轻盈微亮（小屿推荐）' },
-  { value: '+4Hz', label: '+4Hz 明亮清甜' },
-];
-
-export const EDGE_STYLE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'gentle', label: '轻柔温柔 (gentle)' },
-  { value: 'calm', label: '平静克制 (calm)' },
-  { value: 'cheerful', label: '明快愉悦 (cheerful)' },
-  { value: 'affectionate', label: '温暖鼓励 (affectionate)' },
-  { value: 'whispering', label: '轻声耳语 (whispering)' },
-  { value: 'general', label: '标准中性 (general)' },
-];
-
 export const DEFAULT_PER_PACK_VOICE: Record<'xiaoyu' | 'eri', PerPackVoiceOverride> = {
   xiaoyu: {
-    edgeVoice: 'zh-CN-XiaoxiaoNeural',
+    customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
     rate: 0.96,
     pitch: '+2Hz',
     style: 'gentle',
   },
   eri: {
-    edgeVoice: 'zh-CN-XiaoxiaoNeural',
+    customVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire',
     rate: 0.94,
     pitch: '-4Hz',
     style: 'calm',
@@ -96,7 +44,7 @@ export interface VoiceVendorPreset {
 }
 
 export const VOICE_VENDOR_PRESETS: VoiceVendorPreset[] = [
-  // Default Route: Built-in SiliconFlow CosyVoice2 Offline Pack (0ms, zero Edge/system speech)
+  // Default Route: Built-in CosyVoice2 Offline Pack (0ms, zero-key)
   {
     id: 'offline-pack',
     route: 'A',
@@ -104,7 +52,7 @@ export const VOICE_VENDOR_PRESETS: VoiceVendorPreset[] = [
     label: '内置 CosyVoice2 离线包',
     tag: '推荐 · 免 Key',
     description:
-      '内置 223 条硅基流动 CosyVoice2 预录语音（剧情 / 闲聊 / 道具 / 专注开场），0ms 秒播，不再播放机械 Edge/系统音',
+      '内置 223 条 CosyVoice2 预录语音（剧情 / 闲聊 / 道具 / 专注开场），0ms 秒播，离线免 Key 即用',
     provider: 'offline-pack',
     defaultEndpoint: '',
     defaultModel: 'FunAudioLLM/CosyVoice2-0.5B',
@@ -112,23 +60,6 @@ export const VOICE_VENDOR_PRESETS: VoiceVendorPreset[] = [
     defaultBodyTemplate: '',
     requiresApiKey: false,
     supportsEmotion: false,
-  },
-  // Optional Route A: Enhanced Edge Neural SSML (opt-in under Advanced)
-  {
-    id: 'edge',
-    route: 'A',
-    routeLabel: '路线 A · 零配免费',
-    label: 'Edge 神经音 (可选兜底)',
-    tag: '免费免 Key',
-    description: '微软中文在线神经音，仅在手动选择时用于补全动态台词',
-    provider: 'edge',
-    defaultEndpoint: '',
-    defaultModel: '',
-    defaultVoice: 'zh-CN-XiaoxiaoNeural',
-    defaultBodyTemplate: '',
-    requiresApiKey: false,
-    supportsEmotion: true,
-    recommendedPerPack: DEFAULT_PER_PACK_VOICE,
   },
   // Route B: Cloud High-Expressiveness Neural TTS
   {
@@ -306,8 +237,6 @@ export function applyVoiceVendorPreset(
 
   if (preset.provider === 'offline-pack') {
     patch.enableStaticStoryPack = true;
-  } else if (preset.provider === 'edge') {
-    patch.edgeVoice = current.edgeVoice || preset.defaultVoice;
   } else if (preset.provider === 'openai' || preset.provider === 'custom-post') {
     patch.customEndpoint = preset.defaultEndpoint;
     patch.customModel = preset.defaultModel;
@@ -323,17 +252,8 @@ export function applyVoiceVendorPreset(
       if (!rec) continue;
       mergedPerPack[packKey] = {
         ...mergedPerPack[packKey],
-        ...(preset.provider === 'edge'
-          ? {
-              edgeVoice: mergedPerPack[packKey]?.edgeVoice || rec.edgeVoice,
-              pitch: mergedPerPack[packKey]?.pitch || rec.pitch,
-              style: mergedPerPack[packKey]?.style || rec.style,
-              rate: mergedPerPack[packKey]?.rate ?? rec.rate,
-            }
-          : {
-              customVoice: rec.customVoice ?? mergedPerPack[packKey]?.customVoice,
-              rate: mergedPerPack[packKey]?.rate ?? rec.rate,
-            }),
+        customVoice: rec.customVoice ?? mergedPerPack[packKey]?.customVoice,
+        rate: mergedPerPack[packKey]?.rate ?? rec.rate,
       };
     }
     patch.perPackVoice = mergedPerPack;
@@ -383,7 +303,7 @@ export interface SpeakOptions {
 
 export interface SpeakResult {
   ok: boolean;
-  source: 'static' | 'cache' | 'edge' | 'http' | 'browser' | 'skipped';
+  source: 'static' | 'cache' | 'http' | 'browser' | 'skipped';
   error?: string;
 }
 
@@ -393,8 +313,6 @@ export interface ResolvedVoiceConfig {
   usedPackOverride: boolean;
   emotion: VoiceEmotion;
   pitch: string;
-  edgeStyle?: string;
-  edgeStyleDegree?: number;
   instruct?: string;
   refAudioPath?: string;
   refText?: string;
@@ -405,26 +323,18 @@ interface TtsAudioPayload {
   audioBase64: string;
 }
 
-export function mapVoiceEmotionToEdgeStyle(
-  emotion: VoiceEmotion,
-): { style: string; styleDegree: number } {
-  switch (emotion) {
-    case 'warm':
-      return { style: 'gentle', styleDegree: 1.1 };
-    case 'calm':
-      return { style: 'calm', styleDegree: 1.0 };
-    case 'happy':
-      return { style: 'cheerful', styleDegree: 1.05 };
-    case 'cool':
-      return { style: 'calm', styleDegree: 0.9 };
-    case 'whisper':
-      return { style: 'whispering', styleDegree: 1.05 };
-    case 'encouraging':
-      return { style: 'affectionate', styleDegree: 1.05 };
-    case 'neutral':
-    default:
-      return { style: 'general', styleDegree: 1.0 };
+export function normalizeLegacyVoiceProvider(provider: unknown): VoiceProvider {
+  if (
+    provider === 'offline-pack' ||
+    provider === 'openai' ||
+    provider === 'custom-get' ||
+    provider === 'custom-post' ||
+    provider === 'browser' ||
+    provider === 'off'
+  ) {
+    return provider;
   }
+  return 'offline-pack';
 }
 
 export function mapVoiceEmotionToInstruct(emotion: VoiceEmotion): string | undefined {
@@ -466,16 +376,13 @@ export function resolveEffectiveVoiceSettings(
     typeof packOverride?.rate === 'number' && Number.isFinite(packOverride.rate)
       ? packOverride.rate
       : settings.rate;
-  const resolvedEdgeVoice =
-    (packOverride?.edgeVoice && packOverride.edgeVoice.trim()) ||
-    settings.edgeVoice ||
-    'zh-CN-XiaoxiaoNeural';
   const resolvedCustomVoice =
     (packOverride?.customVoice && packOverride.customVoice.trim()) || settings.customVoice;
+  const normalizedProvider = normalizeLegacyVoiceProvider(settings.provider);
 
   const effectiveSettings: VoiceSettings = {
     ...settings,
-    edgeVoice: resolvedEdgeVoice,
+    provider: normalizedProvider,
     customVoice: resolvedCustomVoice,
     rate: resolvedRate,
     pitch: resolvedPitch,
@@ -484,22 +391,10 @@ export function resolveEffectiveVoiceSettings(
   const resolvedEmotion: VoiceEmotion = emotion ?? 'neutral';
   const emotionEnabled = settings.enableEmotionStyle !== false;
 
-  let edgeStyle: string | undefined;
-  let edgeStyleDegree: number | undefined;
   let instruct: string | undefined;
 
-  if (emotionEnabled) {
-    if (emotion && emotion !== 'neutral') {
-      const mapped = mapVoiceEmotionToEdgeStyle(emotion);
-      if (mapped.style !== 'general') {
-        edgeStyle = mapped.style;
-        edgeStyleDegree = mapped.styleDegree;
-      }
-      instruct = mapVoiceEmotionToInstruct(emotion);
-    } else if (packOverride?.style && packOverride.style.trim() && packOverride.style !== 'general') {
-      edgeStyle = packOverride.style.trim();
-      edgeStyleDegree = 1.0;
-    }
+  if (emotionEnabled && emotion && emotion !== 'neutral') {
+    instruct = mapVoiceEmotionToInstruct(emotion);
   }
 
   return {
@@ -508,8 +403,6 @@ export function resolveEffectiveVoiceSettings(
     usedPackOverride,
     emotion: resolvedEmotion,
     pitch: resolvedPitch,
-    edgeStyle,
-    edgeStyleDegree,
     instruct,
     refAudioPath: packOverride?.refAudioPath?.trim() || undefined,
     refText: packOverride?.refText?.trim() || undefined,
@@ -518,7 +411,7 @@ export function resolveEffectiveVoiceSettings(
 
 /**
  * Produces a concise human-readable provenance badge showing exactly which
- * voice/pitch/rate settings are active for a character (prevents invisible override confusion).
+ * voice/rate settings are active for a character (prevents invisible override confusion).
  */
 export function describeEffectiveVoiceSource(
   settings: VoiceSettings,
@@ -532,23 +425,11 @@ export function describeEffectiveVoiceSource(
   }
   const modeLabel = resolved.usedPackOverride ? '独立声线' : '继承全局';
   const providerLabel =
-    resolved.settings.provider === 'edge'
-      ? (EDGE_VOICE_PRESETS.find((p) => p.id === resolved.settings.edgeVoice)?.label.split(' · ')[0] ??
-        resolved.settings.edgeVoice)
-      : resolved.settings.provider === 'browser'
-        ? '系统内置'
-        : resolved.settings.customVoice || '自定义接口';
+    resolved.settings.provider === 'browser'
+      ? '系统内置'
+      : resolved.settings.customVoice || '自定义接口';
   const rateText = `${resolved.settings.rate.toFixed(2)}x`;
-  if (resolved.settings.provider === 'edge') {
-    return `${charLabel} · ${modeLabel} · ${providerLabel} (${resolved.pitch} / ${rateText})`;
-  }
   return `${charLabel} · ${modeLabel} · ${providerLabel} (${rateText})`;
-}
-
-export function formatEdgeRate(rate: number): string {
-  const clamped = Math.min(1.5, Math.max(0.5, Number.isFinite(rate) ? rate : 1));
-  const pct = Math.round((clamped - 1) * 100);
-  return pct >= 0 ? `+${pct}%` : `${pct}%`;
 }
 
 export interface VoiceCacheKeyExtras {
@@ -576,20 +457,11 @@ export function buildVoiceCacheKey(
 ): string {
   const normalized = text.trim().replace(/\s+/g, ' ');
   const rateTag = Math.round((Number.isFinite(settings.rate) ? settings.rate : 1) * 100);
-  const pitchTag = (extras?.pitch || settings.pitch || '+0Hz').trim() || '+0Hz';
-  const styleTag = (extras?.style || '').trim();
   const emotionTag = extras?.emotion && extras.emotion !== 'neutral' ? extras.emotion : '';
   const refTag = (extras?.refAudioPath || '').trim();
   const refTextTag = (extras?.refText || '').trim();
   const instructTag = (extras?.instruct || '').trim();
 
-  if (settings.provider === 'edge') {
-    const suffix =
-      pitchTag !== '+0Hz' || styleTag || emotionTag
-        ? `|p=${pitchTag}|s=${styleTag}|e=${emotionTag}`
-        : '';
-    return `v1|edge|${settings.edgeVoice}|${rateTag}${suffix}|${normalized}`;
-  }
   const ep = settings.customEndpoint.trim();
   const model = settings.customModel.trim();
   const voice = settings.customVoice.trim();
@@ -598,7 +470,8 @@ export function buildVoiceCacheKey(
   const rtHash = refTextTag ? `|rt=${shortFnvHash(refTextTag)}` : '';
   const insHash = instructTag ? `|i=${shortFnvHash(instructTag)}` : '';
   const extraPart = emotionTag || refTag ? `|e=${emotionTag}|r=${refTag}` : '';
-  return `v1|${settings.provider}|${ep}|${model}|${voice}|${rateTag}${extraPart}${tplHash}${rtHash}${insHash}|${normalized}`;
+  const provider = normalizeLegacyVoiceProvider(settings.provider);
+  return `v1|${provider}|${ep}|${model}|${voice}|${rateTag}${extraPart}${tplHash}${rtHash}${insHash}|${normalized}`;
 }
 
 export function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -718,52 +591,6 @@ async function parseTtsProxyJson<T>(res: Response): Promise<T> {
     }
   }
   return (await res.json()) as T;
-}
-
-async function synthesizeViaEdge(
-  text: string,
-  resolved: ResolvedVoiceConfig,
-): Promise<TtsAudioPayload> {
-  const payload = {
-    text,
-    voice: resolved.settings.edgeVoice || 'zh-CN-XiaoxiaoNeural',
-    rate: formatEdgeRate(resolved.settings.rate),
-    pitch: resolved.pitch || '+0Hz',
-    ...(resolved.edgeStyle
-      ? {
-          style: resolved.edgeStyle,
-          styleDegree: resolved.edgeStyleDegree ?? 1.0,
-        }
-      : {}),
-  };
-
-  if (isDesktopRuntime()) {
-    return invoke<TtsAudioPayload>('synthesize_edge_tts', { req: payload });
-  }
-
-  const res = await fetchWithTimeout('/__tts/edge', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    let errMsg = '';
-    try {
-      const errBody = await parseTtsProxyJson<{ error?: string }>(res);
-      errMsg = typeof errBody?.error === 'string' ? errBody.error : '';
-    } catch (parseErr) {
-      if (parseErr instanceof Error && parseErr.message === STATIC_TTS_PROXY_UNAVAILABLE_MSG) {
-        throw parseErr;
-      }
-    }
-    throw new Error(
-      errMsg ||
-        (res.status === 404
-          ? STATIC_TTS_PROXY_UNAVAILABLE_MSG
-          : `本地语音代理不可用 (HTTP ${res.status})`),
-    );
-  }
-  return await parseTtsProxyJson<TtsAudioPayload>(res);
 }
 
 async function synthesizeViaHttp(
@@ -977,10 +804,9 @@ class VoiceEngine {
   private async resolveAudioChunk(
     chunkText: string,
     resolved: ResolvedVoiceConfig,
-  ): Promise<{ blob: Blob; source: 'cache' | 'edge' | 'http' }> {
+  ): Promise<{ blob: Blob; source: 'cache' | 'http' }> {
     const cacheKey = buildVoiceCacheKey(chunkText, resolved.settings, {
       emotion: resolved.emotion,
-      style: resolved.edgeStyle,
       pitch: resolved.pitch,
       refAudioPath: resolved.refAudioPath,
       refText: resolved.refText,
@@ -993,14 +819,11 @@ class VoiceEngine {
     }
 
     const provider = resolved.settings.provider;
-    const result =
-      provider === 'edge'
-        ? await synthesizeViaEdge(chunkText, resolved)
-        : await synthesizeViaHttp(
-            provider as Extract<VoiceProvider, 'openai' | 'custom-get' | 'custom-post'>,
-            chunkText,
-            resolved,
-          );
+    const result = await synthesizeViaHttp(
+      provider as Extract<VoiceProvider, 'openai' | 'custom-get' | 'custom-post'>,
+      chunkText,
+      resolved,
+    );
 
     const blob = base64ToBlob(result.audioBase64, result.mimeType);
     if (blob.size === 0) {
@@ -1008,7 +831,7 @@ class VoiceEngine {
     }
 
     void putCachedVoiceClip(cacheKey, result.mimeType || 'audio/mpeg', blob);
-    return { blob, source: provider === 'edge' ? 'edge' : 'http' };
+    return { blob, source: 'http' };
   }
 
   async speak(
@@ -1032,8 +855,9 @@ class VoiceEngine {
     this.setState({ activeText: text, lastError: null });
 
     // Route D: Prefer static pre-rendered offline voice pack (story & built-in desk bubbles/props)
+    const normalizedProvider = normalizeLegacyVoiceProvider(settings.provider);
     const staticUrl =
-      settings.provider === 'offline-pack' || settings.enableStaticStoryPack !== false
+      normalizedProvider === 'offline-pack' || settings.enableStaticStoryPack !== false
         ? options.storyClip
           ? buildStaticStoryClipUrl(options.storyClip)
           : options.dialogueClip
@@ -1054,7 +878,7 @@ class VoiceEngine {
           return { ok: true, source: 'static' };
         }
         // Playback failure (e.g., browser autoplay policy block) must NOT poison the missing-clip cache
-        if (settings.provider === 'offline-pack') {
+        if (normalizedProvider === 'offline-pack') {
           return { ok: false, source: 'static', error: this.state.lastError ?? undefined };
         }
       }
@@ -1062,7 +886,7 @@ class VoiceEngine {
 
     const resolved = resolveEffectiveVoiceSettings(settings, options.packId, options.emotion);
 
-    // Offline CosyVoice2-only mode: never fall back to mechanical Edge TTS or OS speech synthesis
+    // Offline CosyVoice2-only mode: never fall back to OS speech synthesis
     if (resolved.settings.provider === 'offline-pack') {
       if (mySeq === this.seq) {
         this.setState({ speaking: false, loading: false, activeText: null });
@@ -1086,7 +910,6 @@ class VoiceEngine {
     const singleText = sentences[0] ?? text;
     const cacheKey = buildVoiceCacheKey(singleText, resolved.settings, {
       emotion: resolved.emotion,
-      style: resolved.edgeStyle,
       pitch: resolved.pitch,
       refAudioPath: resolved.refAudioPath,
       refText: resolved.refText,
@@ -1109,20 +932,17 @@ class VoiceEngine {
       return { ok: false, source: 'cache', error: this.state.lastError ?? undefined };
     }
 
-    // 2) Synthesize via Edge Neural TTS or OpenAI/Custom HTTP TTS
+    // 2) Synthesize via OpenAI-compatible or Custom HTTP TTS
     this.setState({ loading: true });
     try {
-      const result =
-        resolved.settings.provider === 'edge'
-          ? await synthesizeViaEdge(singleText, resolved)
-          : await synthesizeViaHttp(
-              resolved.settings.provider as Extract<
-                VoiceProvider,
-                'openai' | 'custom-get' | 'custom-post'
-              >,
-              singleText,
-              resolved,
-            );
+      const result = await synthesizeViaHttp(
+        resolved.settings.provider as Extract<
+          VoiceProvider,
+          'openai' | 'custom-get' | 'custom-post'
+        >,
+        singleText,
+        resolved,
+      );
 
       if (mySeq !== this.seq) {
         return { ok: false, source: 'skipped' };
@@ -1140,10 +960,9 @@ class VoiceEngine {
       if (mySeq !== this.seq) {
         return { ok: false, source: 'skipped' };
       }
-      const source = resolved.settings.provider === 'edge' ? 'edge' : 'http';
       return played
-        ? { ok: true, source }
-        : { ok: false, source, error: this.state.lastError ?? undefined };
+        ? { ok: true, source: 'http' }
+        : { ok: false, source: 'http', error: this.state.lastError ?? undefined };
     } catch (err) {
       if (mySeq !== this.seq) {
         return { ok: false, source: 'skipped' };
@@ -1163,7 +982,7 @@ class VoiceEngine {
       options.onEnd?.();
       return {
         ok: false,
-        source: resolved.settings.provider === 'edge' ? 'edge' : 'http',
+        source: 'http',
         error: message,
       };
     }
@@ -1177,8 +996,7 @@ class VoiceEngine {
     options: SpeakOptions,
   ): Promise<SpeakResult> {
     this.setState({ loading: true });
-    let firstSource: 'cache' | 'edge' | 'http' =
-      resolved.settings.provider === 'edge' ? 'edge' : 'http';
+    let firstSource: 'cache' | 'http' = 'http';
     let startedNotified = false;
 
     try {
@@ -1250,7 +1068,7 @@ class VoiceEngine {
       options.onEnd?.();
       return {
         ok: false,
-        source: resolved.settings.provider === 'edge' ? 'edge' : 'http',
+        source: 'http',
         error: message,
       };
     }

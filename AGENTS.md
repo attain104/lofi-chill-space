@@ -16,7 +16,7 @@
   - `src/db/**`（Dexie v4 仓储与 JSON 备份；仅依赖 `types/` 与 `dexie`）
   - `src/types/**`、`src/utils/**`、`src/config/**`（基础类型、插件契约、纯函数、静态配置）
   - `src/pet/**` & `pet.html`（独立轻量 Q 版透明桌宠多页入口）
-- **桌面端后端**：`src-tauri/src/`（系统托盘、置顶同步、Q 版桌宠窗管理 `pet.rs`、后台防节流调度器 `scheduler.rs`、原生 Edge/HTTP TTS 代理 `tts.rs`、原生 AI 对话代理 `ai.rs`）；`scripts/viteTtsMiddleware.mjs` 与 `scripts/viteAiMiddleware.mjs` 为对应的 Web 开发态代理。
+- **桌面端后端**：`src-tauri/src/`（系统托盘、置顶同步、Q 版桌宠窗管理 `pet.rs`、后台防节流调度器 `scheduler.rs`、原生 HTTP TTS 代理 `tts.rs`、原生 AI 对话代理 `ai.rs`）；`scripts/viteTtsMiddleware.mjs` 与 `scripts/viteAiMiddleware.mjs` 为对应的 Web 开发态代理。
 
 ---
 

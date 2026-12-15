@@ -10,7 +10,6 @@ export const LEGACY_GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enabled: true,
   provider: 'offline-pack',
-  edgeVoice: 'zh-CN-XiaoxiaoNeural',
   rate: 0.96,
   autoSpeakBubbles: true,
   customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
@@ -22,14 +21,12 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   pitch: '+0Hz',
   perPackVoice: {
     xiaoyu: {
-      edgeVoice: 'zh-CN-XiaoxiaoNeural',
       customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
       rate: 0.96,
       pitch: '+2Hz',
       style: 'gentle',
     },
     eri: {
-      edgeVoice: 'zh-CN-XiaoxiaoNeural',
       customVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire',
       rate: 0.94,
       pitch: '-4Hz',
@@ -40,7 +37,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enableEmotionStyle: true,
   enableSentenceStreaming: true,
   enableStaticStoryPack: true,
-  voiceDefaultVersion: 4,
+  voiceDefaultVersion: 5,
 };
 
 export const DEFAULT_AI_SETTINGS: AiDialogueSettings = {
@@ -174,6 +171,16 @@ export const useSpaceStore = create<SpaceStoreState>()(
               ? {
                   ...state.settings.voice,
                   ...partial.voice,
+                  // Migrate any deprecated legacy Edge provider from older backups cleanly to offline-pack
+                  ...((partial.voice.provider as string | undefined) === 'edge'
+                    ? {
+                        provider: 'offline-pack' as const,
+                        presetVendor: 'offline-pack' as const,
+                        enableStaticStoryPack: true,
+                      }
+                    : (partial.voice.presetVendor as string | undefined) === 'edge'
+                      ? { presetVendor: 'offline-pack' as const }
+                      : {}),
                   // Preserve local TTS key on redacted backup ONLY when endpoint origin stays identical;
                   // clear on cross-origin change to prevent leaking credentials to another host.
                   customApiKey:
@@ -254,9 +261,12 @@ export const useSpaceStore = create<SpaceStoreState>()(
             : readLegacyGlasses();
         const persistedVoice: Partial<VoiceSettings> = persistedSettings.voice ?? {};
         const voiceVersion = persistedVoice.voiceDefaultVersion ?? 1;
+        const persistedProviderRaw = persistedVoice.provider as string | undefined;
+        const persistedVendorRaw = persistedVoice.presetVendor as string | undefined;
         const shouldMigrateEdgeToOfflinePack =
-          voiceVersion < 4 &&
-          (persistedVoice.provider === undefined || persistedVoice.provider === 'edge');
+          persistedProviderRaw === undefined ||
+          persistedProviderRaw === 'edge' ||
+          persistedVendorRaw === 'edge';
         const legacyXiaoyu = persistedVoice.perPackVoice?.xiaoyu;
         const legacyEri = persistedVoice.perPackVoice?.eri;
         const isUntouchedLegacyGlobal =
@@ -332,12 +342,11 @@ export const useSpaceStore = create<SpaceStoreState>()(
                 : {}),
               ...(isUntouchedLegacyGlobal
                 ? {
-                    edgeVoice: DEFAULT_VOICE_SETTINGS.edgeVoice,
                     rate: DEFAULT_VOICE_SETTINGS.rate,
                   }
                 : {}),
               perPackVoice: mergedPerPackVoice,
-              voiceDefaultVersion: 4,
+              voiceDefaultVersion: 5,
             },
             ai: {
               ...DEFAULT_AI_SETTINGS,

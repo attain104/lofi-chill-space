@@ -11,7 +11,7 @@ interface WatercolorTomatoIconProps {
 }
 
 /**
- * Handcrafted botanical watercolor tomato SVG matching the warm Washi & Ghibli palette.
+ * Handcrafted botanical watercolor tomato SVG matching the warm Washi watercolor palette.
  * Uses muted persimmon-terracotta (#C85B45) and sage calyx leaves (#5A7A56).
  */
 export function WatercolorTomatoIcon({

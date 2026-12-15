@@ -49,7 +49,7 @@ const THEME_ATMOSPHERE_OVERLAY: Record<SpaceTheme, string> = {
 };
 
 /**
- * Full-bleed living Studio Ghibli window & atmosphere stage:
+ * Full-bleed living painterly window & atmosphere stage:
  * - Autonomous cinema camera drift + 60fps mouse parallax (--cs-px, --cs-py)
  * - Scene-specific living light overlays (sunbeams, tram glow, hearth flicker)
  * - Multi-layer weather/water/starlight canvas particles

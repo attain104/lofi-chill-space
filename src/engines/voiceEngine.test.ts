@@ -32,17 +32,21 @@ import {
   buildStaticBubbleClipUrl,
   buildStaticStoryClipUrl,
   buildVoiceCacheKey,
-  formatEdgeRate,
+  normalizeLegacyVoiceProvider,
   resolveEffectiveVoiceSettings,
   splitIntoSentences,
   VOICE_VENDOR_PRESETS,
   voiceEngine,
 } from './voiceEngine';
 
-const EDGE_VOICE_SETTINGS: VoiceSettings = {
+const OPENAI_VOICE_SETTINGS: VoiceSettings = {
   ...DEFAULT_VOICE_SETTINGS,
-  provider: 'edge',
-  presetVendor: 'edge',
+  provider: 'openai',
+  presetVendor: 'siliconflow-cosyvoice2',
+  customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
+  customApiKey: 'sk-test-key',
+  customModel: 'FunAudioLLM/CosyVoice2-0.5B',
+  customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
 };
 
 describe('voiceEngine utilities & orchestration', () => {
@@ -56,12 +60,10 @@ describe('voiceEngine utilities & orchestration', () => {
     vi.restoreAllMocks();
   });
 
-  it('formats Edge SSML rate percentages accurately', () => {
-    expect(formatEdgeRate(1)).toBe('+0%');
-    expect(formatEdgeRate(0.98)).toBe('-2%');
-    expect(formatEdgeRate(1.15)).toBe('+15%');
-    expect(formatEdgeRate(0.2)).toBe('-50%');
-    expect(formatEdgeRate(3)).toBe('+50%');
+  it('normalizes deprecated legacy edge provider cleanly to offline-pack', () => {
+    expect(normalizeLegacyVoiceProvider('edge')).toBe('offline-pack');
+    expect(normalizeLegacyVoiceProvider('openai')).toBe('openai');
+    expect(normalizeLegacyVoiceProvider(undefined)).toBe('offline-pack');
   });
 
   it('produces deterministic cache keys without including API keys', () => {
@@ -81,21 +83,18 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(k1).not.toContain('sk-secret');
   });
 
-  it('differentiates cache keys across emotion styles and pitch offsets', () => {
-    const warmKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
+  it('differentiates cache keys across emotion styles and instruct hints', () => {
+    const warmKey = buildVoiceCacheKey('晚安，早点休息。', OPENAI_VOICE_SETTINGS, {
       emotion: 'warm',
-      style: 'gentle',
-      pitch: '+0Hz',
+      instruct: '用温柔语气',
     });
-    const coolKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
+    const coolKey = buildVoiceCacheKey('晚安，早点休息。', OPENAI_VOICE_SETTINGS, {
       emotion: 'cool',
-      style: 'calm',
-      pitch: '-4Hz',
+      instruct: '用冷静语气',
     });
-    const whisperKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
+    const whisperKey = buildVoiceCacheKey('晚安，早点休息。', OPENAI_VOICE_SETTINGS, {
       emotion: 'whisper',
-      style: 'whispering',
-      pitch: '+0Hz',
+      instruct: '用轻语语气',
     });
     expect(warmKey).not.toBe(coolKey);
     expect(warmKey).not.toBe(whisperKey);
@@ -134,14 +133,13 @@ describe('voiceEngine utilities & orchestration', () => {
     const snapshot = JSON.stringify(DEFAULT_VOICE_SETTINGS);
 
     const xiaoyu = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'xiaoyu', 'warm');
-    expect(xiaoyu.settings.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(xiaoyu.settings.customVoice).toBe('FunAudioLLM/CosyVoice2-0.5B:anna');
     expect(xiaoyu.pitch).toBe('+2Hz');
-    expect(xiaoyu.edgeStyle).toBe('gentle');
+    expect(xiaoyu.instruct).toContain('温柔');
 
     const eri = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'eri', 'cool');
-    expect(eri.settings.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(eri.settings.customVoice).toBe('FunAudioLLM/CosyVoice2-0.5B:claire');
     expect(eri.pitch).toBe('-4Hz');
-    expect(eri.edgeStyle).toBe('calm');
     expect(eri.instruct).toContain('冷静');
 
     // Original settings object must remain completely unmutated
@@ -152,7 +150,7 @@ describe('voiceEngine utilities & orchestration', () => {
     const ids = VOICE_VENDOR_PRESETS.map((p) => p.id);
     expect(ids).toEqual(
       expect.arrayContaining([
-        'edge',
+        'offline-pack',
         'siliconflow-cosyvoice2',
         'doubao-seed',
         'minimax-speech',
@@ -160,8 +158,10 @@ describe('voiceEngine utilities & orchestration', () => {
         'gpt-sovits',
         'cosyvoice-local',
         'indextts-local',
+        'browser',
       ]),
     );
+    expect(ids).not.toContain('edge');
 
     const sovitsPatch = applyVoiceVendorPreset(DEFAULT_VOICE_SETTINGS, 'gpt-sovits');
     expect(sovitsPatch.provider).toBe('custom-post');
@@ -200,7 +200,7 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(playSpeechBlobMock).not.toHaveBeenCalled();
   });
 
-  it('synthesizes via Edge proxy, caches clip, and replays second call from IndexedDB cache', async () => {
+  it('synthesizes via HTTP TTS proxy, caches clip, and replays second call from IndexedDB cache', async () => {
     const mockB64 = btoa('FAKE_MP3_AUDIO_FRAME');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: mockB64 }), {
@@ -213,13 +213,13 @@ describe('voiceEngine utilities & orchestration', () => {
       onEnded?.();
     });
 
-    const first = await voiceEngine.speak('嗨，今天也在窗边开工吗？', EDGE_VOICE_SETTINGS);
-    expect(first).toEqual({ ok: true, source: 'edge' });
+    const first = await voiceEngine.speak('嗨，今天也在窗边开工吗？', OPENAI_VOICE_SETTINGS);
+    expect(first).toEqual({ ok: true, source: 'http' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(playSpeechBlobMock).toHaveBeenCalledTimes(1);
 
     // Second call with identical text & settings must hit cache (0 network calls)
-    const second = await voiceEngine.speak('嗨，今天也在窗边开工吗？', EDGE_VOICE_SETTINGS);
+    const second = await voiceEngine.speak('嗨，今天也在窗边开工吗？', OPENAI_VOICE_SETTINGS);
     expect(second).toEqual({ ok: true, source: 'cache' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(playSpeechBlobMock).toHaveBeenCalledTimes(2);
@@ -239,7 +239,7 @@ describe('voiceEngine utilities & orchestration', () => {
         return new Response('Not Found', { status: 404 });
       }
       return new Response(
-        JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: btoa('EDGE_FALLBACK_MP3') }),
+        JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: btoa('HTTP_FALLBACK_MP3') }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
@@ -249,24 +249,24 @@ describe('voiceEngine utilities & orchestration', () => {
     });
 
     // Hit static pack directly
-    const hit = await voiceEngine.speak('雨声里的第一句台词', EDGE_VOICE_SETTINGS, {
+    const hit = await voiceEngine.speak('雨声里的第一句台词', OPENAI_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 1 },
     });
     expect(hit).toEqual({ ok: true, source: 'static' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Miss static pack (404) -> falls through cleanly to Edge TTS
-    const missFirst = await voiceEngine.speak('不存在静态音轨的句子', EDGE_VOICE_SETTINGS, {
+    // Miss static pack (404) -> falls through cleanly to HTTP TTS
+    const missFirst = await voiceEngine.speak('不存在静态音轨的句子', OPENAI_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
     });
-    expect(missFirst).toEqual({ ok: true, source: 'edge' });
-    // 1 static 404 probe + 1 Edge proxy call = 3 total calls so far
+    expect(missFirst).toEqual({ ok: true, source: 'http' });
+    // 1 static 404 probe + 1 HTTP TTS proxy call = 3 total calls so far
     expect(fetchSpy).toHaveBeenCalledTimes(3);
 
     // Repeat missing clip -> negative cache skips static probe (0ms) and hits IndexedDB cache (0 fetch)
-    const missSecond = await voiceEngine.speak('不存在静态音轨的句子', EDGE_VOICE_SETTINGS, {
+    const missSecond = await voiceEngine.speak('不存在静态音轨的句子', OPENAI_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
     });
@@ -300,7 +300,7 @@ describe('voiceEngine utilities & orchestration', () => {
     const longText =
       '高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。雨夜果然最适合戴上耳机写点东西，我们慢慢推进吧！';
 
-    const speakPromise = voiceEngine.speak(longText, EDGE_VOICE_SETTINGS, {
+    const speakPromise = voiceEngine.speak(longText, OPENAI_VOICE_SETTINGS, {
       packId: 'eri',
       emotion: 'cool',
     });
@@ -314,7 +314,7 @@ describe('voiceEngine utilities & orchestration', () => {
     // Chunk 2 was already prefetched BEFORE chunk 1 finished playing!
     finishFirstPlayback();
     const res = await speakPromise;
-    expect(res).toEqual({ ok: true, source: 'edge' });
+    expect(res).toEqual({ ok: true, source: 'http' });
     expect(playCallCount).toBe(2);
   });
 
@@ -333,7 +333,7 @@ describe('voiceEngine utilities & orchestration', () => {
         }),
     );
 
-    const pending = voiceEngine.speak('第一句尚未返回', EDGE_VOICE_SETTINGS);
+    const pending = voiceEngine.speak('第一句尚未返回', OPENAI_VOICE_SETTINGS);
     await fetchStarted;
     // Cancel while fetch is actively in flight
     voiceEngine.stop();

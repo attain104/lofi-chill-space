@@ -441,18 +441,8 @@ export const CompanionStage = memo(function CompanionStage({
 
   const handleSelectPack = useCallback(
     (nextPackId: string) => {
-      const nextManifest = getRigManifest(nextPackId);
-      const currentVoice = useSpaceStore.getState().settings.voice;
-      const shouldSyncDefaultVoice =
-        currentVoice.provider === 'edge' &&
-        nextManifest.recommendedEdgeVoice &&
-        (currentVoice.edgeVoice === 'zh-CN-XiaoyiNeural' ||
-          currentVoice.edgeVoice === 'zh-CN-XiaoxiaoNeural');
       updateSpaceSettings({
         companionPack: nextPackId,
-        ...(shouldSyncDefaultVoice
-          ? { voice: { ...currentVoice, edgeVoice: nextManifest.recommendedEdgeVoice! } }
-          : {}),
       });
       const amb = useAmbienceStore.getState();
       if (!amb.settings.customImageAssetId) {

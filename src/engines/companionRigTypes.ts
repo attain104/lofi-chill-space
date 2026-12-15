@@ -204,7 +204,6 @@ export interface RigManifest {
   focusPoseLabel?: string;
   glassesLabel?: string;
   lampLabel?: string;
-  recommendedEdgeVoice?: string;
   recommendedScene?: BuiltinBackgroundId;
   width: number;
   height: number;

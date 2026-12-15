@@ -16,7 +16,6 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glasses = useSpaceStore((s) => s.settings.companionGlasses);
   const deskLampMode = useSpaceStore((s) => s.settings.deskLampMode);
-  const voice = useSpaceStore((s) => s.settings.voice);
   const updateSettings = useSpaceStore((s) => s.updateSettings);
 
   const packs = listRigPacks();
@@ -29,16 +28,8 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
   ];
 
   const handleSelectPack = (nextPackId: string) => {
-    const nextPack = getRigManifest(nextPackId);
-    const shouldSyncDefaultVoice =
-      voice.provider === 'edge' &&
-      nextPack.recommendedEdgeVoice &&
-      (voice.edgeVoice === 'zh-CN-XiaoyiNeural' || voice.edgeVoice === 'zh-CN-XiaoxiaoNeural');
     updateSettings({
       companionPack: nextPackId,
-      ...(shouldSyncDefaultVoice
-        ? { voice: { ...voice, edgeVoice: nextPack.recommendedEdgeVoice! } }
-        : {}),
     });
     const amb = useAmbienceStore.getState();
     if (!amb.settings.customImageAssetId) {

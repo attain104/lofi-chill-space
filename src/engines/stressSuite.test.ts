@@ -1031,17 +1031,18 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
       expect(afterModernImport.voice.customApiKey).toBe('sk-voice-999');
       expect(afterModernImport.ai?.apiKey).toBe('sk-llm-888');
 
-      // Apply legacy v0.4.0 redacted backup (without `ai` field) -> BOTH local keys MUST still survive
+      // Apply legacy v0.4.0 redacted backup (without `ai` field & deprecated `edge` provider) -> migrates to offline-pack & preserves local keys
       useSpaceStore.getState().updateSettings({
         theme: 'sage',
         voice: {
           ...DEFAULT_VOICE_SETTINGS,
-          provider: 'edge',
+          provider: 'edge' as unknown as VoiceSettings['provider'],
           customApiKey: '',
         },
       });
       const afterLegacyImport = useSpaceStore.getState().settings;
       expect(afterLegacyImport.theme).toBe('sage');
+      expect(afterLegacyImport.voice.provider).toBe('offline-pack');
       expect(afterLegacyImport.voice.customApiKey).toBe('sk-voice-999');
       expect(afterLegacyImport.ai?.apiKey).toBe('sk-llm-888');
     });
@@ -1261,7 +1262,7 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
           staticProbeCounts.set(url, (staticProbeCounts.get(url) ?? 0) + 1);
           throw new TypeError('Offline');
         }
-        if (url === '/__tts/edge') {
+        if (url === '/__tts/http') {
           edgeSynthCount += 1;
           return new Response(
             JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: btoa('STRESS_MP3_BYTES') }),
@@ -1278,7 +1279,9 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
       const voiceSettings: VoiceSettings = {
         ...DEFAULT_VOICE_SETTINGS,
         enabled: true,
-        provider: 'edge',
+        provider: 'openai',
+        customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
+        customApiKey: 'sk-stress-tts',
         enableStaticStoryPack: true,
         enableSentenceStreaming: false,
       };
@@ -1291,7 +1294,7 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
           allowBrowserFallback: false,
         });
         expect(res.ok).toBe(true);
-        expect(res.source === 'edge' || res.source === 'cache').toBe(true);
+        expect(res.source === 'http' || res.source === 'cache').toBe(true);
       }
 
       // Every missing Route D clip (404 / SPA HTML / network error) must be probed STRICTLY ONCE!

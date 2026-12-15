@@ -128,16 +128,16 @@ describe('useSpaceStore outfit migration & API key preservation', () => {
     const { useSpaceStore } = await import('./useSpaceStore');
     const voice = useSpaceStore.getState().settings.voice;
 
-    // Legacy Edge default migrates cleanly to built-in offline CosyVoice2 pack (no mechanical Edge speech)
+    // Legacy Edge default migrates cleanly to built-in offline CosyVoice2 pack
     expect(voice.provider).toBe('offline-pack');
     expect(voice.presetVendor).toBe('offline-pack');
-    // Untouched legacy Xiaoyu default migrates cleanly to XiaoxiaoNeural (+2Hz / 0.96x)
-    expect(voice.perPackVoice?.xiaoyu?.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    // Untouched legacy Xiaoyu default migrates cleanly to CosyVoice2 anna (+2Hz / 0.96x)
+    expect(voice.perPackVoice?.xiaoyu?.customVoice).toBe('FunAudioLLM/CosyVoice2-0.5B:anna');
     expect(voice.perPackVoice?.xiaoyu?.pitch).toBe('+2Hz');
     expect(voice.perPackVoice?.xiaoyu?.rate).toBe(0.96);
     // Customized Eri rate/pitch must remain completely untouched
     expect(voice.perPackVoice?.eri?.rate).toBe(1.08);
     expect(voice.perPackVoice?.eri?.pitch).toBe('-2Hz');
-    expect(voice.voiceDefaultVersion).toBe(4);
+    expect(voice.voiceDefaultVersion).toBe(5);
   });
 });

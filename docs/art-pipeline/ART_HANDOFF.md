@@ -1,7 +1,14 @@
-# 美术升级、双主题系统与 v0.7.1 盲测加固交付总结（2026-12-15）
+# 美术升级、双主题系统与 v0.7.2 开源公开合规交付总结（2026-12-15）
 
-> **状态：🟢 v0.7.1 盲测加固版落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供查阅 v0.4.0–v0.7.1 全部交付成果、双视角盲测修复闭环与桌面端最终发布基线。
+> **状态：🟢 v0.7.2 开源合规版验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供查阅 v0.4.0–v0.7.2 全部交付成果、开源合规清理与桌面端最终发布基线。
+
+---
+
+## 零-A、v0.7.2 开源公开前合规与协议清理（2026-12-15）
+
+- **彻底移除 Edge TTS 逆向/LGPL 代码**：从 [tts.rs](../../src-tauri/src/tts.rs)、[lib.rs](../../src-tauri/src/lib.rs)、[viteTtsMiddleware.mjs](../../scripts/viteTtsMiddleware.mjs)、[voiceEngine.ts](../../src/engines/voiceEngine.ts) 与 [VoiceSettingsSection.tsx](../../src/components/settings/VoiceSettingsSection.tsx) 完整移除非官方 Edge WebSocket/DRM 逻辑，同步在 [Cargo.toml](../../src-tauri/Cargo.toml) 精简 `tokio-tungstenite` / `futures-util` 依赖；[useSpaceStore.ts](../../src/store/useSpaceStore.ts) 与 [voiceEngine.ts](../../src/engines/voiceEngine.ts) 保持旧存档 `edge` 选项自动无痛迁移至内置 `offline-pack`。
+- **代码/素材授权分离与文档去敏**：在 [README.md](../../README.md) 明确源代码 MIT 授权、AI 辅助生成美术/语音素材的非商业学习边界与独立项目免责声明，并柔化代码注释、角色卡与美术文档中的第三方作品及创作者点名表述。
 
 ---
 
@@ -116,7 +123,7 @@
 ### 2. 第二套「都市窗台 · 绘里（`eri`）」全套 26 层 2.5D 资产制作与上线
 资源目录：`public/art/packs/eri/`
 
-- **美术风格与人设**：以《再见绘梨》为气质灵感现代化改造的都市程序员 OL「绘里」——日式手绘漫画 G 笔线稿 + 细排线 + 低饱和水彩平涂；凌乱黑碎狼尾短发 + 浅冷灰蓝半睁眼眸 + 白衬衫/黑领结/方领黑背心 + 银表 + 原作彩蛋细框眼镜。
+- **美术风格与人设**：独立胶片电影感现代化都市程序员 OL「绘里」——日式手绘漫画 G 笔线稿 + 细排线 + 低饱和水彩平涂；凌乱黑碎狼尾短发 + 浅冷灰蓝半睁眼眸 + 白衬衫/黑领结/方领黑背心 + 银表 + 复古细框眼镜。
 - **都市全景场景与道具（与小屿错位布局）**：
   - `room-desk.webp`：极窄哑光黑全景无竖框落地窗（纯透明窗洞）+ 现代深灰工学椅背 + 左侧几何多肉/复古便携摄像机彩蛋/低倾角发光数位屏 + 中央 65% 撞色机械键盘 + 右侧极简音箱。
   - `room-desk-lit.webp` + `lamp-on.webp` / `lamp-off.webp`（右侧磨砂玻璃包豪斯蘑菇暖灯，轮廓重合率 **99.86%**）+ `mug-desk.webp`（暖拿铁杯）。

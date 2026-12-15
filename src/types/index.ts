@@ -1,6 +1,5 @@
 /**
- * Core domain types for Lo-Fi Chill Space (inspired by "Chill with You: Lo-Fi Story").
- * Decoupled from legacy e-book / bilingual / vocabulary structures.
+ * Core domain types for Lo-Fi Chill Space.
  */
 
 export type SpaceTheme = 'paper' | 'sage' | 'dusk' | 'night';
@@ -15,7 +14,6 @@ export type CloseBehavior = 'pet' | 'tray' | 'exit';
 export type PetSizePreset = 'sm' | 'md' | 'lg';
 export type VoiceProvider =
   | 'offline-pack'
-  | 'edge'
   | 'openai'
   | 'custom-get'
   | 'custom-post'
@@ -31,7 +29,6 @@ export type VoiceEmotion =
   | 'encouraging';
 export type VoicePresetVendor =
   | 'offline-pack'
-  | 'edge'
   | 'siliconflow-cosyvoice2'
   | 'doubao-seed'
   | 'minimax-speech'
@@ -43,6 +40,7 @@ export type VoicePresetVendor =
   | 'browser';
 
 export interface PerPackVoiceOverride {
+  /** Deprecated legacy field retained only for backward-compatible backup deserialization */
   edgeVoice?: string;
   customVoice?: string;
   rate?: number;
@@ -57,8 +55,8 @@ export interface PerPackVoiceOverride {
 export interface VoiceSettings {
   enabled: boolean;
   provider: VoiceProvider;
-  /** Microsoft Edge Neural voice short name (e.g. 'zh-CN-XiaoyiNeural') */
-  edgeVoice: string;
+  /** Deprecated legacy field retained only for backward-compatible backup deserialization */
+  edgeVoice?: string;
   /** Speech speed multiplier (0.75 .. 1.35) */
   rate: number;
   /** Automatically speak companion chat / reminder bubbles */
