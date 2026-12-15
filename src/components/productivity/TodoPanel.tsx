@@ -16,6 +16,7 @@ export function TodoPanel({ palette }: { palette: ThemePalette }) {
 
   const [draft, setDraft] = useState('');
   const [showCompleted, setShowCompleted] = useState(false);
+  const [autoBindNotice, setAutoBindNotice] = useState(false);
 
   const openTodos = useMemo(() => todos.filter((t) => !t.completed), [todos]);
   const doneTodos = useMemo(
@@ -29,8 +30,12 @@ export function TodoPanel({ palette }: { palette: ThemePalette }) {
 
   const submit = () => {
     if (!draft.trim()) return;
+    const willAutoBind = activeTodoId === null;
     void addTodo(draft);
     setDraft('');
+    if (willAutoBind) {
+      setAutoBindNotice(true);
+    }
   };
 
   return (
@@ -74,6 +79,18 @@ export function TodoPanel({ palette }: { palette: ThemePalette }) {
                 · <WatercolorTomatoIcon state="ripe" size={13} /> × {activeTodo.pomodoros}
               </span>
             )}
+          </div>
+        )}
+        {autoBindNotice && activeTodo && (
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-accent-ink">
+            <span>已自动绑定至专注钟（点任务右侧准星可随时取消或切换）</span>
+            <button
+              type="button"
+              onClick={() => setAutoBindNotice(false)}
+              className="shrink-0 text-muted hover:text-ink transition-colors"
+            >
+              知道了
+            </button>
           </div>
         )}
       </div>

@@ -270,11 +270,29 @@ export function InsightsModal({
 
                 <section className="rounded-card border border-edge bg-bg/75 p-4 flex flex-col justify-between gap-3">
                   <div>
-                    <div className="flex items-center justify-between text-xs mb-3">
+                    <div className="flex items-center justify-between text-xs mb-2.5">
                       <span className="font-medium text-ink">{analytics.monthLabel} 打卡与日记</span>
                       <span className="text-[11px] text-muted">点击日期回看或补写日记</span>
                     </div>
+                    <div
+                      aria-hidden="true"
+                      className="grid grid-cols-7 gap-1.5 mb-1 text-center text-[10px] text-muted"
+                    >
+                      {['日', '一', '二', '三', '四', '五', '六'].map((wd) => (
+                        <span key={wd}>{wd}</span>
+                      ))}
+                    </div>
                     <div className="grid grid-cols-7 gap-1.5">
+                      {(() => {
+                        const firstDate = analytics.monthCells[0]?.date;
+                        if (!firstDate) return null;
+                        const [y, m, d] = firstDate.split('-').map(Number);
+                        const leadingBlanks =
+                          y && m && d ? new Date(y, m - 1, d).getDay() : 0;
+                        return Array.from({ length: leadingBlanks }, (_, idx) => (
+                          <div key={`blank-${idx}`} className="h-7" aria-hidden="true" />
+                        ));
+                      })()}
                       {analytics.monthCells.map((cell) => {
                         const hasDiary = diaryMap.has(cell.date);
                         const isSelected = cell.date === selectedDate;

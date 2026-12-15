@@ -42,7 +42,7 @@ export function SpaceSettingsPopover({
         level="dialog"
         role="dialog"
         aria-label="空间氛围与偏好设置"
-        className="cs-panel-enter fixed top-16 right-4 sm:right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] overflow-y-auto p-5 space-y-4"
+        className="cs-panel-enter fixed top-16 right-4 sm:right-6 z-40 w-[22.5rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] overflow-y-auto p-5 space-y-4"
       >
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="w-4 h-4 text-accent-ink" strokeWidth={1.75} />

@@ -117,6 +117,35 @@ interface SpaceStoreState {
   resetSettings: () => void;
 }
 
+function normalizeEndpointForKeyGuard(rawUrl?: string | null): string {
+  return (rawUrl ?? '').trim();
+}
+
+function extractHttpOrigin(rawUrl?: string | null): string | null {
+  const trimmed = normalizeEndpointForKeyGuard(rawUrl);
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function shouldPreserveLocalApiKey(
+  existingEndpoint: string | undefined,
+  incomingEndpoint: string | undefined,
+): boolean {
+  if (incomingEndpoint === undefined) return true;
+  const prevRaw = normalizeEndpointForKeyGuard(existingEndpoint);
+  const nextRaw = normalizeEndpointForKeyGuard(incomingEndpoint);
+  if (prevRaw === nextRaw) return true;
+  const prevOrigin = extractHttpOrigin(prevRaw);
+  const nextOrigin = extractHttpOrigin(nextRaw);
+  return Boolean(prevOrigin && nextOrigin && prevOrigin === nextOrigin);
+}
+
 export const useSpaceStore = create<SpaceStoreState>()(
   persist(
     (set) => ({
@@ -145,17 +174,32 @@ export const useSpaceStore = create<SpaceStoreState>()(
               ? {
                   ...state.settings.voice,
                   ...partial.voice,
-                  // Preserve existing local API key if an imported backup redacted it
+                  // Preserve local TTS key on redacted backup ONLY when endpoint origin stays identical;
+                  // clear on cross-origin change to prevent leaking credentials to another host.
                   customApiKey:
-                    partial.voice.customApiKey || state.settings.voice.customApiKey,
+                    partial.voice.customApiKey ||
+                    (shouldPreserveLocalApiKey(
+                      state.settings.voice.customEndpoint,
+                      partial.voice.customEndpoint,
+                    )
+                      ? state.settings.voice.customApiKey
+                      : ''),
                 }
               : state.settings.voice,
             ai: partial.ai
               ? {
                   ...(state.settings.ai ?? DEFAULT_AI_SETTINGS),
                   ...partial.ai,
-                  // Preserve existing local AI API key if an imported backup redacted it
-                  apiKey: partial.ai.apiKey || state.settings.ai?.apiKey || '',
+                  // Preserve local AI key on redacted backup ONLY when endpoint origin stays identical;
+                  // clear on cross-origin change to prevent leaking credentials to another host.
+                  apiKey:
+                    partial.ai.apiKey ||
+                    (shouldPreserveLocalApiKey(
+                      state.settings.ai?.endpoint,
+                      partial.ai.endpoint,
+                    )
+                      ? state.settings.ai?.apiKey || ''
+                      : ''),
                 }
               : state.settings.ai,
           },

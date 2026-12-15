@@ -1,6 +1,6 @@
 [package]
 name = "lofi-chill-space"
-version = "0.7.0"
+version = "0.7.1"
 description = "Lo-Fi Chill Space - 沉浸式窗前陪伴与专注桌面应用"
 authors = ["Lo-Fi Chill Space"]
 edition = "2021"

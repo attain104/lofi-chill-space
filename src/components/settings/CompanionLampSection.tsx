@@ -22,10 +22,10 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
   const packs = listRigPacks();
   const activePack = getRigManifest(companionPack);
   const lampName = activePack.lampLabel ?? '黄铜台灯';
-  const lampModes: Array<{ value: DeskLampMode; icon: typeof Sparkles; hint: string }> = [
-    { value: 'auto', icon: Sparkles, hint: `${lampName}：自动` },
-    { value: 'on', icon: Lightbulb, hint: `${lampName}：常亮` },
-    { value: 'off', icon: LightbulbOff, hint: `${lampName}：关闭` },
+  const lampModes: Array<{ value: DeskLampMode; label: string; icon: typeof Sparkles; hint: string }> = [
+    { value: 'auto', label: '自动', icon: Sparkles, hint: `${lampName}：自动` },
+    { value: 'on', label: '常亮', icon: Lightbulb, hint: `${lampName}：常亮` },
+    { value: 'off', label: '关闭', icon: LightbulbOff, hint: `${lampName}：关闭` },
   ];
 
   const handleSelectPack = (nextPackId: string) => {

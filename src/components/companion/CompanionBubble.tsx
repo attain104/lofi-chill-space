@@ -7,6 +7,7 @@ import {
   Loader2,
   RefreshCw,
   SendHorizontal,
+  Settings2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -34,6 +35,8 @@ interface CompanionBubbleProps {
   onSnoozeSchedule?: (scheduleId: string, minutes: number) => void;
   aiEnabled?: boolean;
   aiThinking?: boolean;
+  rightPanelOpen?: boolean;
+  onOpenSettings?: () => void;
   onSendMessage?: (text: string) => void;
   onClose: () => void;
 }
@@ -53,6 +56,8 @@ export function CompanionBubble({
   onSnoozeSchedule,
   aiEnabled = false,
   aiThinking = false,
+  rightPanelOpen = false,
+  onOpenSettings,
   onSendMessage,
   onClose,
 }: CompanionBubbleProps) {
@@ -71,7 +76,10 @@ export function CompanionBubble({
   return (
     <section
       aria-label={`${companionName}对话气泡`}
-      className="fixed top-[4.5rem] left-1/2 -translate-x-1/2 md:top-[15%] md:left-[61.5%] md:translate-x-0 z-[25] pointer-events-none flex justify-center w-[min(90vw,21rem)]"
+      className={cn(
+        'fixed top-[4.5rem] left-1/2 -translate-x-1/2 md:top-[15%] md:translate-x-0 pointer-events-none flex justify-center w-[min(90vw,21rem)] transition-[left] duration-200',
+        rightPanelOpen ? 'md:left-6 z-[32]' : 'md:left-[61.5%] z-[25]',
+      )}
     >
       <Surface
         level="dialog"
@@ -128,9 +136,25 @@ export function CompanionBubble({
           </div>
         </div>
 
-        <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em] text-ink">
+        <p className="font-serif text-[13.5px] leading-[1.72] tracking-[0.02em] text-ink break-words">
           {replyText ?? dialogue.text}
         </p>
+
+        {!replyText && dialogue.fallbackHint && (
+          <div className="mt-2 rounded-ctl border border-edge bg-bg/75 px-2.5 py-1.5 space-y-1.5 text-[10.5px] leading-snug text-muted overflow-hidden">
+            <p className="break-words [overflow-wrap:anywhere]">{dialogue.fallbackHint}</p>
+            {dialogue.needsAiConfig && onOpenSettings && (
+              <Button
+                variant="outline"
+                size="xs"
+                leading={Settings2}
+                onClick={onOpenSettings}
+              >
+                前往配置 AI 接口
+              </Button>
+            )}
+          </div>
+        )}
 
         {!replyText && dialogue.choices && dialogue.choices.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -199,11 +223,12 @@ export function CompanionBubble({
           </form>
         )}
 
-        {/* Speech tail pointing left toward Xiaoyu on desktop, downward on compact */}
+        {/* Speech tail pointing toward companion on desktop (flips to right edge when dodging open right panel), downward on compact */}
         <div
           aria-hidden="true"
           className={cn(
-            'hidden md:block absolute top-6 -left-1.5 w-3 h-3 rotate-45 border-l border-b bg-surface',
+            'hidden md:block absolute top-6 w-3 h-3 rotate-45 bg-surface',
+            rightPanelOpen ? '-right-1.5 border-r border-t' : '-left-1.5 border-l border-b',
             isBreakActive ? 'border-accent/55' : 'border-edge',
           )}
         />

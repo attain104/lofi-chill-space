@@ -144,12 +144,21 @@ export function BackupRestoreSection({
         mirrorDisk: true,
       });
       await refreshSaveInventory();
-      setBackupNotice({
-        kind: 'ok',
-        text: res.syncedToDisk
-          ? `已保存快照并同步到本地磁盘（${res.record.summary.sessionsCount} 条专注 · ${res.record.summary.todosCount} 条待办）`
-          : `已创建本地存档快照（${res.record.summary.sessionsCount} 条专注 · ${res.record.summary.todosCount} 条待办）`,
-      });
+      if (isDesktop && (!res.syncedToDisk || !res.latestMirrored)) {
+        setBackupNotice({
+          kind: 'err',
+          text: res.syncedToDisk
+            ? `已创建本地与磁盘快照，但 ${res.diskError ?? '更新 latest.json 失败'}（可点击「立即存档」重试）`
+            : `已创建应用内快照，但写入本地磁盘失败：${res.diskError ?? '请检查存档目录权限或空间'}`,
+        });
+      } else {
+        setBackupNotice({
+          kind: 'ok',
+          text: res.syncedToDisk
+            ? `已保存快照并同步到本地磁盘（${res.record.summary.sessionsCount} 条专注 · ${res.record.summary.todosCount} 条待办）`
+            : `已创建本地存档快照（${res.record.summary.sessionsCount} 条专注 · ${res.record.summary.todosCount} 条待办）`,
+        });
+      }
     } catch (err) {
       setBackupNotice({
         kind: 'err',
@@ -313,17 +322,24 @@ export function BackupRestoreSection({
     setBackupBusy(true);
     setBackupNotice(null);
     try {
-      const { summary, rollbackSnapshot } = await restoreBackupPayloadSafely(payload, {
-        skipPreRestoreSnapshot,
-        onDataRestored,
-      });
+      const { summary, rollbackSnapshot, clearedCredentialKinds, diskWarning } =
+        await restoreBackupPayloadSafely(payload, {
+          skipPreRestoreSnapshot,
+          onDataRestored,
+        });
       setPendingRestore(null);
       await refreshSaveInventory();
+      const baseText = rollbackSnapshot
+        ? `已恢复 ${summary.sessionsCount} 条专注、${summary.todosCount} 条待办与 ${summary.diariesCount} 篇日记（已自动留存回滚点）`
+        : `已回滚至 ${summary.sessionsCount} 条专注、${summary.todosCount} 条待办与 ${summary.diariesCount} 篇日记`;
+      const credLabels = clearedCredentialKinds.map((k) => (k === 'ai' ? 'AI 对话' : '自定义语音'));
+      const credNote =
+        credLabels.length > 0
+          ? `；检测到备份的${credLabels.join('与')}接口域名与本机不同，已自动清空原 API Key 防误发，请重新确认填写`
+          : '';
       setBackupNotice({
-        kind: 'ok',
-        text: rollbackSnapshot
-          ? `已恢复 ${summary.sessionsCount} 条专注、${summary.todosCount} 条待办与 ${summary.diariesCount} 篇日记（已自动留存回滚点）`
-          : `已回滚至 ${summary.sessionsCount} 条专注、${summary.todosCount} 条待办与 ${summary.diariesCount} 篇日记`,
+        kind: diskWarning ? 'err' : 'ok',
+        text: diskWarning ? `${baseText}${credNote}；${diskWarning}` : `${baseText}${credNote}`,
       });
     } catch (err) {
       setBackupNotice({
@@ -355,17 +371,30 @@ export function BackupRestoreSection({
       setPathDraft(res.info.currentDir);
       setEditingPath(false);
       // Immediately mirror a fresh snapshot into the newly selected directory so it is ready right away
-      await createRollingSnapshot('manual', res.info.isCustom ? '切换存档路径同步' : '恢复默认路径同步', {
-        deduplicateByChecksum: false,
-        mirrorDisk: true,
-      });
+      const snapRes = await createRollingSnapshot(
+        'manual',
+        res.info.isCustom ? '切换存档路径同步' : '恢复默认路径同步',
+        {
+          deduplicateByChecksum: false,
+          mirrorDisk: true,
+        },
+      );
       await refreshSaveInventory();
-      setBackupNotice({
-        kind: 'ok',
-        text: res.info.isCustom
-          ? `已切换存档目录至 ${res.info.currentDir}，并同步最新快照`
-          : '已恢复默认应用数据存档目录，并同步最新快照',
-      });
+      if (!snapRes.syncedToDisk || !snapRes.latestMirrored) {
+        setBackupNotice({
+          kind: 'err',
+          text: res.info.isCustom
+            ? `已切换存档目录至 ${res.info.currentDir}，但同步磁盘快照失败：${snapRes.diskError ?? '请检查权限后点击「立即存档」重试'}`
+            : `已恢复默认存档目录，但同步磁盘快照失败：${snapRes.diskError ?? '请点击「立即存档」重试'}`,
+        });
+      } else {
+        setBackupNotice({
+          kind: 'ok',
+          text: res.info.isCustom
+            ? `已切换存档目录至 ${res.info.currentDir}，并同步最新快照`
+            : '已恢复默认应用数据存档目录，并同步最新快照',
+        });
+      }
     } finally {
       setBackupBusy(false);
     }

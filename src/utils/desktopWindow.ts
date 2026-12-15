@@ -27,6 +27,7 @@ export interface DesktopScheduledItemSync {
   remindWithVoice?: boolean;
   lastTriggeredDate?: string | null;
   completedDate?: string | null;
+  snoozedUntilEpochMs?: number | null;
 }
 
 export interface DesktopSchedulerSyncPayload {
@@ -40,7 +41,13 @@ export interface NativeSaveSnapshotMeta {
   filename: string;
   sizeBytes: number;
   modifiedAtMs: number;
+  latestMirrored?: boolean;
+  latestMirrorError?: string;
 }
+
+export type NativeSaveWriteResult =
+  | { ok: true; meta: NativeSaveSnapshotMeta }
+  | { ok: false; error: string };
 
 export interface NativeSavesDirInfo {
   currentDir: string;
@@ -272,21 +279,36 @@ export async function syncDesktopScheduler(
   }
 }
 
+export async function writeNativeSaveSnapshotWithStatus(
+  filename: string,
+  jsonContent: string,
+  mirrorLatest = true,
+): Promise<NativeSaveWriteResult> {
+  if (!isDesktopRuntime()) {
+    return { ok: false, error: '当前非桌面运行环境' };
+  }
+  try {
+    const meta = await invoke<NativeSaveSnapshotMeta>('write_native_save_snapshot', {
+      filename,
+      jsonContent,
+      mirrorLatest,
+    });
+    return { ok: true, meta };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err || '写入本地磁盘存档失败'),
+    };
+  }
+}
+
 export async function writeNativeSaveSnapshot(
   filename: string,
   jsonContent: string,
   mirrorLatest = true,
 ): Promise<NativeSaveSnapshotMeta | null> {
-  if (!isDesktopRuntime()) return null;
-  try {
-    return await invoke<NativeSaveSnapshotMeta>('write_native_save_snapshot', {
-      filename,
-      jsonContent,
-      mirrorLatest,
-    });
-  } catch {
-    return null;
-  }
+  const res = await writeNativeSaveSnapshotWithStatus(filename, jsonContent, mirrorLatest);
+  return res.ok ? res.meta : null;
 }
 
 export async function listNativeSaveSnapshots(): Promise<NativeSaveSnapshotMeta[]> {

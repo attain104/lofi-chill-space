@@ -156,7 +156,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
   // Compact mini-window mode: left compact status dot (expands text on hover) + right unified [声景][待办][计时] ┆ [⋯]
   if (isCompact) {
     return (
-      <header className="fixed top-[var(--cs-gap-edge)] left-[var(--cs-gap-edge)] right-[var(--cs-gap-edge)] z-20 pointer-events-none flex items-center justify-between gap-2">
+      <header className="fixed top-[var(--cs-gap-edge)] left-[var(--cs-gap-edge)] right-[var(--cs-gap-edge)] z-[35] pointer-events-none flex items-center justify-between gap-2">
         {/* Compact Desk Plaque: dot only, expands serif status label on hover */}
         <Surface
           level="dock"
@@ -325,7 +325,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
   }
 
   return (
-    <header className="fixed top-[var(--cs-gap-edge)] left-[var(--cs-gap-edge)] right-[var(--cs-gap-edge)] z-20 pointer-events-none flex items-center justify-between gap-3">
+    <header className="fixed top-[var(--cs-gap-edge)] left-[var(--cs-gap-edge)] right-[var(--cs-gap-edge)] z-[35] pointer-events-none flex items-center justify-between gap-3">
       {/* Left: Editorial Studio Desk Plaque (height 40px, rounded-dock 14px) */}
       <Surface
         level="dock"
@@ -402,7 +402,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
               ? `羁绊故事 · Lv.${bondLevel}（${unreadStoryCount} 话未读）`
               : `羁绊故事 · Lv.${bondLevel}`
           }
-          ribbon
+          ribbon={unreadStoryCount > 0}
           active={storyOpen}
           onClick={onOpenStory}
         />

@@ -66,6 +66,9 @@ export interface CompanionStageProps {
   onToggleLamp: (nextLit: boolean) => void;
   onBreakReply?: () => void;
   onOpenStoryChapter?: (chapterId: string) => void;
+  /** True when a right-anchored popover/drawer is open so CompanionBubble dodges cleanly to the left */
+  rightPanelOpen?: boolean;
+  onOpenSettings?: () => void;
 }
 
 function resolveLampLit(
@@ -111,8 +114,9 @@ export const CompanionStage = memo(function CompanionStage({
   onToggleLamp,
   onBreakReply,
   onOpenStoryChapter,
+  rightPanelOpen = false,
+  onOpenSettings,
 }: CompanionStageProps) {
-  const [assets, setAssets] = useState<LoadedRigAssets>({ images: new Map(), ready: false });
   const developerMode = useSpaceStore((s) => Boolean(s.settings.developerMode));
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
@@ -126,6 +130,12 @@ export const CompanionStage = memo(function CompanionStage({
   const unlockedProps = useBondStore((s) => s.progress.unlockedProps);
   const readChapters = useBondStore((s) => s.progress.readChapters);
   const activeManifest = useMemo(() => getRigManifest(companionPack), [companionPack]);
+  const [renderedPack, setRenderedPack] = useState<{
+    manifest: ReturnType<typeof getRigManifest>;
+    assets: LoadedRigAssets;
+  }>(() => ({ manifest: activeManifest, assets: { images: new Map(), ready: false } }));
+  const assets = renderedPack.assets;
+  const canvasManifest = renderedPack.manifest;
   const availablePacks = useMemo(() => listRigPacks(), []);
 
   // Contextual hover tag ("✎ 装扮") shown after hovering companion for 600ms
@@ -211,7 +221,7 @@ export const CompanionStage = memo(function CompanionStage({
   );
 
   // Preload all 0px-aligned RGBA WebP rig layers for the active companion theme pack
-  // and cleanly dispose trimmed GPU ImageBitmaps when switching packs or unmounting.
+  // and commit `{ manifest, assets }` atomically so hot-switching packs never flashes a blank frame.
   const loadedAssetsRef = useRef<LoadedRigAssets | null>(null);
   useEffect(() => {
     let active = true;
@@ -222,7 +232,7 @@ export const CompanionStage = memo(function CompanionStage({
       }
       const prev = loadedAssetsRef.current;
       loadedAssetsRef.current = loaded;
-      setAssets(loaded);
+      setRenderedPack({ manifest: activeManifest, assets: loaded });
       if (prev && prev !== loaded) {
         releaseRigAssets(prev);
       }
@@ -533,7 +543,7 @@ export const CompanionStage = memo(function CompanionStage({
     <>
       {/* Full-bleed grounded 16:9 study desk + 2.5D Live2D-style Companion */}
       <CompanionRigCanvas
-        manifest={activeManifest}
+        manifest={canvasManifest}
         assets={assets}
         pose={activePose}
         expression={activeExpression}
@@ -592,6 +602,8 @@ export const CompanionStage = memo(function CompanionStage({
           onSnoozeSchedule={handleSnoozeSchedule}
           aiEnabled={aiEnabled}
           aiThinking={aiThinking}
+          rightPanelOpen={rightPanelOpen}
+          onOpenSettings={onOpenSettings}
           onSendMessage={handleSendUserMessage}
           onClose={handleCloseBubble}
         />

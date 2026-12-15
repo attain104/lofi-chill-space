@@ -279,7 +279,7 @@ export function useCompanionDialogue({
   const tryAiDialogue = useCallback(
     async (
       trigger: AiDialogueTrigger,
-      fallback: () => CompanionDialogue,
+      fallback: (reason?: string) => CompanionDialogue,
       sticky: boolean,
       autoHideMs: number,
       userMessage?: string,
@@ -307,7 +307,9 @@ export function useCompanionDialogue({
         : null;
 
       try {
-        const { aiDialogueEngine } = await import('../../engines/aiDialogueEngine');
+        const { aiDialogueEngine, classifyAiRequestError } = await import(
+          '../../engines/aiDialogueEngine'
+        );
         const res = await aiDialogueEngine.generateDialogue(
           {
             packId,
@@ -347,7 +349,21 @@ export function useCompanionDialogue({
         }
 
         onAiExpression?.(null);
-        showBubble(fallback(), sticky, autoHideMs);
+        const classified = classifyAiRequestError(res.fallbackReason);
+        const fallbackBubble = fallback(classified.message);
+        if (userMessage) {
+          showBubble(
+            {
+              ...fallbackBubble,
+              fallbackHint: classified.message,
+              needsAiConfig: classified.needsAiConfig,
+            },
+            sticky,
+            autoHideMs,
+          );
+        } else {
+          showBubble(fallbackBubble, sticky, autoHideMs);
+        }
       } finally {
         if (seq === aiRequestSeqRef.current) {
           setAiThinking(false);

@@ -140,6 +140,21 @@ export function getActiveDeskProps(
   return props.filter((p) => unlockedSet.has(p.id));
 }
 
+let cachedFlipClockMinute = -1;
+let cachedFlipClockHH = '00';
+let cachedFlipClockMM = '00';
+
+function readCachedFlipClockDigits(): { hh: string; mm: string } {
+  const minuteBucket = Math.floor(Date.now() / 60_000);
+  if (minuteBucket !== cachedFlipClockMinute) {
+    const d = new Date();
+    cachedFlipClockMinute = minuteBucket;
+    cachedFlipClockHH = String(d.getHours()).padStart(2, '0');
+    cachedFlipClockMM = String(d.getMinutes()).padStart(2, '0');
+  }
+  return { hh: cachedFlipClockHH, mm: cachedFlipClockMM };
+}
+
 function renderDeskPropAmbientEffect(
   ctx: CanvasRenderingContext2D,
   prop: DeskPropSpec,
@@ -270,6 +285,39 @@ function renderDeskPropAmbientEffect(
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (effect === 'flip-clock') {
+    if (typeof ctx.fillText !== 'function') return;
+    const dx = bounds?.dx ?? rect.minX;
+    const dy = bounds?.dy ?? rect.minY;
+    const renderW = bounds?.renderW ?? Math.max(1, rect.maxX - rect.minX);
+    const renderH = bounds?.renderH ?? Math.max(1, rect.maxY - rect.minY);
+    const { hh, mm } = readCachedFlipClockDigits();
+    const fontSize = Math.max(10, Math.round(renderH * 0.245));
+    const cards: Array<{ cx: number; cy: number; text: string }> = [
+      { cx: dx + renderW * 0.416, cy: dy + renderH * 0.562, text: hh },
+      { cx: dx + renderW * 0.744, cy: dy + renderH * 0.478, text: mm },
+    ];
+    ctx.save();
+    ctx.font = `700 ${fontSize}px ui-monospace, "JetBrains Mono", "SFMono-Regular", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const card of cards) {
+      ctx.save();
+      ctx.translate(card.cx, card.cy);
+      ctx.transform(1, -0.188, 0.04, 1, 0, 0);
+      ctx.fillStyle = 'rgba(29, 32, 38, 0.9)';
+      ctx.fillText(card.text, 0, 0.5);
+      // Mechanical split-flap center hinge hairline
+      ctx.fillStyle = 'rgba(248, 245, 238, 0.65)';
+      ctx.fillRect(-renderW * 0.105, -0.5, renderW * 0.21, 1.1);
+      ctx.fillStyle = 'rgba(30, 33, 39, 0.34)';
+      ctx.fillRect(-renderW * 0.105, 0.4, renderW * 0.21, 0.75);
+      ctx.restore();
     }
     ctx.restore();
     return;
@@ -998,9 +1046,14 @@ export function renderRigHierarchy({
     const sideShearX = clamp(bangsSwayX * 0.006, -0.035, 0.035);
     const bangsShearX = clamp(bangsSwayX * 0.0095, -0.052, 0.052);
 
-    // Left dangling side lock (optional per hairstyle)
+    // Left dangling side lock (optional per hairstyle; clip dangling bun tip cleanly behind Xiaoyu's raised doze wrist)
     if (hairSpec.sideLeft && hairSpec.sideLeftPivot) {
       ctx.save();
+      if (manifest.id === 'xiaoyu' && state.pose === 'doze' && hairSpec.id === 'bun') {
+        ctx.beginPath();
+        ctx.rect(0, 0, W, 361);
+        ctx.clip();
+      }
       const sl = hairSpec.sideLeftPivot;
       ctx.translate(sl.x + frontShiftX, sl.y + frontShiftY);
       ctx.rotate(sideLRot * 0.72);

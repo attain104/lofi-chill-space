@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Local, Weekday};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Timelike, Weekday};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{
@@ -25,6 +25,8 @@ pub struct ScheduledItemSync {
     pub last_triggered_date: Option<String>,
     #[serde(default)]
     pub completed_date: Option<String>,
+    #[serde(default)]
+    pub snoozed_until_epoch_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -76,6 +78,8 @@ pub struct SchedulerState {
 
 const MAX_PENDING_PET_ALARMS: usize = 16;
 const TIMER_DEADLINE_DEDUP_TOLERANCE_MS: i64 = 2_000;
+const SCHEDULE_GRACE_WINDOW_MS: i64 = 120_000;
+const SNOOZE_KEY_RETENTION_MS: i64 = 86_400_000;
 
 pub fn enqueue_pending_pet_alarms(app: &AppHandle, alarms: &[SchedulerAlarmPayload]) {
     if alarms.is_empty() {
@@ -101,7 +105,7 @@ pub fn drain_pending_pet_alarms(app: &AppHandle) -> Vec<SchedulerAlarmPayload> {
     drained
 }
 
-fn normalize_hhmm(raw: &str) -> Option<String> {
+fn parse_hhmm(raw: &str) -> Option<(u32, u32, String)> {
     let trimmed = raw.trim();
     let (h_str, m_str) = trimmed.split_once(':')?;
     let hour: u32 = h_str.trim().parse().ok()?;
@@ -109,7 +113,52 @@ fn normalize_hhmm(raw: &str) -> Option<String> {
     if hour > 23 || minute > 59 {
         return None;
     }
-    Some(format!("{hour:02}:{minute:02}"))
+    Some((hour, minute, format!("{hour:02}:{minute:02}")))
+}
+
+fn resolve_schedule_epoch_ms(day: NaiveDate, hour: u32, minute: u32) -> Option<i64> {
+    Local
+        .with_ymd_and_hms(day.year(), day.month(), day.day(), hour, minute, 0)
+        .earliest()
+        .map(|dt| dt.timestamp_millis())
+}
+
+fn matches_repeat_rule(item: &ScheduledItemSync, day: NaiveDate, day_str: &str) -> bool {
+    let is_weekday = matches!(
+        day.weekday(),
+        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
+    );
+    match item.repeat.trim().to_ascii_lowercase().as_str() {
+        "once" => item.date.as_deref().map(str::trim) == Some(day_str),
+        "daily" => true,
+        "weekdays" => is_weekday,
+        _ => false,
+    }
+}
+
+fn prune_stale_schedule_keys(
+    keys: &mut HashSet<String>,
+    today: &str,
+    yesterday: Option<&str>,
+    now_ms: i64,
+) {
+    let today_needle = format!(":{today}:");
+    let yesterday_needle = yesterday.map(|y| format!(":{y}:"));
+    keys.retain(|key| {
+        if let Some(rest) = key.strip_prefix("snooze:") {
+            if let Some((_, ts_str)) = rest.rsplit_once(':') {
+                if let Ok(ts) = ts_str.parse::<i64>() {
+                    return now_ms - ts <= SNOOZE_KEY_RETENTION_MS;
+                }
+            }
+            return false;
+        }
+        key.contains(&today_needle)
+            || yesterday_needle
+                .as_deref()
+                .map(|needle| key.contains(needle))
+                .unwrap_or(false)
+    });
 }
 
 fn resolve_timer_alarm_title(payload: &SchedulerSyncPayload) -> String {
@@ -129,19 +178,20 @@ pub fn evaluate_due_alarms(
     now_local: DateTime<Local>,
     state: &mut SchedulerRuntime,
 ) -> Vec<SchedulerAlarmPayload> {
-    let today = now_local.format("%Y-%m-%d").to_string();
+    let today_date = now_local.date_naive();
+    let yesterday_date = today_date.pred_opt();
+    let today = today_date.format("%Y-%m-%d").to_string();
+    let yesterday = yesterday_date.map(|d| d.format("%Y-%m-%d").to_string());
     let current_hhmm = now_local.format("%H:%M").to_string();
     let now_ms = now_local.timestamp_millis();
-    let is_weekday = matches!(
-        now_local.weekday(),
-        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu | Weekday::Fri
-    );
 
     if state.last_checked_date.as_deref() != Some(today.as_str()) {
-        let today_suffix = format!(":{today}");
-        state
-            .fired_schedule_keys
-            .retain(|key| key.ends_with(&today_suffix));
+        prune_stale_schedule_keys(
+            &mut state.fired_schedule_keys,
+            &today,
+            yesterday.as_deref(),
+            now_ms,
+        );
         state.last_checked_date = Some(today.clone());
     }
 
@@ -170,48 +220,94 @@ pub fn evaluate_due_alarms(
         }
     }
 
+    let mut candidate_days = Vec::with_capacity(2);
+    if now_local.hour() == 0 && now_local.minute() <= 2 {
+        if let Some(prev_day) = yesterday_date {
+            candidate_days.push((prev_day, prev_day.format("%Y-%m-%d").to_string()));
+        }
+    }
+    candidate_days.push((today_date, today.clone()));
+
     for item in &state.payload.schedules {
-        if !item.enabled || item.completed_date.as_deref() == Some(today.as_str()) {
+        if !item.enabled {
             continue;
         }
-        let Some(hhmm) = normalize_hhmm(&item.time_of_day) else {
+
+        // 1) Active temporary snooze takes priority and fires independently of original HH:MM dedup
+        if item.completed_date.as_deref() != Some(today.as_str()) {
+            if let Some(snooze_ms) = item.snoozed_until_epoch_ms {
+                let snooze_delta = now_ms - snooze_ms;
+                if (0..=SCHEDULE_GRACE_WINDOW_MS).contains(&snooze_delta) {
+                    let snooze_key = format!("snooze:{}:{snooze_ms}", item.id);
+                    if !state.fired_schedule_keys.contains(&snooze_key) {
+                        state.fired_schedule_keys.insert(snooze_key);
+                        let title = if item.title.trim().is_empty() {
+                            "日程提醒".to_string()
+                        } else {
+                            item.title.clone()
+                        };
+                        let snooze_hhmm = Local
+                            .timestamp_millis_opt(snooze_ms)
+                            .single()
+                            .map(|dt| dt.format("%H:%M").to_string())
+                            .unwrap_or_else(|| current_hhmm.clone());
+                        due.push(SchedulerAlarmPayload {
+                            kind: "schedule".to_string(),
+                            schedule_id: Some(item.id.clone()),
+                            title,
+                            time_of_day: Some(snooze_hhmm),
+                            remind_with_voice: item.remind_with_voice,
+                            fired_at: now_ms,
+                        });
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let Some((hour, minute, hhmm)) = parse_hhmm(&item.time_of_day) else {
             continue;
         };
-        if hhmm != current_hhmm {
-            continue;
-        }
 
-        let dedup_key = format!("{}:{today}", item.id);
-        if item.last_triggered_date.as_deref() == Some(today.as_str()) {
-            state.fired_schedule_keys.insert(dedup_key);
-            continue;
-        }
-        if state.fired_schedule_keys.contains(&dedup_key) {
-            continue;
-        }
-
-        let matches_rule = match item.repeat.trim().to_ascii_lowercase().as_str() {
-            "once" => item.date.as_deref().map(str::trim) == Some(today.as_str()),
-            "daily" => true,
-            "weekdays" => is_weekday,
-            _ => false,
-        };
-
-        if matches_rule {
-            state.fired_schedule_keys.insert(dedup_key);
-            let title = if item.title.trim().is_empty() {
-                "日程提醒".to_string()
-            } else {
-                item.title.clone()
+        // 2) Evaluate today (plus yesterday during 00:00–00:02 midnight grace rollover)
+        for (cand_day, cand_day_str) in &candidate_days {
+            if item.completed_date.as_deref() == Some(cand_day_str.as_str()) {
+                continue;
+            }
+            let Some(target_ms) = resolve_schedule_epoch_ms(*cand_day, hour, minute) else {
+                continue;
             };
-            due.push(SchedulerAlarmPayload {
-                kind: "schedule".to_string(),
-                schedule_id: Some(item.id.clone()),
-                title,
-                time_of_day: Some(hhmm),
-                remind_with_voice: item.remind_with_voice,
-                fired_at: now_ms,
-            });
+            let delta_ms = now_ms - target_ms;
+            if !(0..=SCHEDULE_GRACE_WINDOW_MS).contains(&delta_ms) {
+                continue;
+            }
+
+            let dedup_key = format!("{}:{cand_day_str}:{hhmm}", item.id);
+            if item.last_triggered_date.as_deref() == Some(cand_day_str.as_str()) {
+                state.fired_schedule_keys.insert(dedup_key);
+                continue;
+            }
+            if state.fired_schedule_keys.contains(&dedup_key) {
+                continue;
+            }
+
+            if matches_repeat_rule(item, *cand_day, cand_day_str) {
+                state.fired_schedule_keys.insert(dedup_key);
+                let title = if item.title.trim().is_empty() {
+                    "日程提醒".to_string()
+                } else {
+                    item.title.clone()
+                };
+                due.push(SchedulerAlarmPayload {
+                    kind: "schedule".to_string(),
+                    schedule_id: Some(item.id.clone()),
+                    title,
+                    time_of_day: Some(hhmm.clone()),
+                    remind_with_voice: item.remind_with_voice,
+                    fired_at: now_ms,
+                });
+                break;
+            }
         }
     }
 
@@ -306,7 +402,6 @@ pub fn sync_scheduler_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     fn local_dt(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> DateTime<Local> {
         Local
@@ -332,6 +427,7 @@ mod tests {
             remind_with_voice: Some(true),
             last_triggered_date: None,
             completed_date: None,
+            snoozed_until_epoch_ms: None,
         }
     }
 
@@ -380,16 +476,23 @@ mod tests {
 
         // Duplicate tick within same minute -> no fire
         assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 23, 59, 58), &mut runtime).is_empty());
-        assert!(runtime.fired_schedule_keys.contains("s-daily:2026-12-15"));
+        assert!(runtime
+            .fired_schedule_keys
+            .contains("s-daily:2026-12-15:23:59"));
 
-        // Midnight rollover -> prunes old keys
+        // Midnight rollover -> retains yesterday key across grace window so 23:59 never double-fires
         assert!(evaluate_due_alarms(local_dt(2026, 12, 16, 0, 0, 1), &mut runtime).is_empty());
-        assert!(runtime.fired_schedule_keys.is_empty());
 
         // Next day at same time -> fires cleanly
         let day2_first = evaluate_due_alarms(local_dt(2026, 12, 16, 23, 59, 0), &mut runtime);
         assert_eq!(day2_first.len(), 1);
         assert_eq!(day2_first[0].schedule_id.as_deref(), Some("s-daily"));
+
+        // Day 3 rollover -> prunes Day 1 key cleanly
+        assert!(evaluate_due_alarms(local_dt(2026, 12, 17, 0, 10, 0), &mut runtime).is_empty());
+        assert!(!runtime
+            .fired_schedule_keys
+            .contains("s-daily:2026-12-15:23:59"));
     }
 
     #[test]
@@ -529,5 +632,72 @@ mod tests {
             schedules: Vec::new(),
         });
         assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 16, 0, 2), &mut runtime).is_empty());
+    }
+
+    #[test]
+    fn snooze_and_same_day_reschedule_fire_cleanly_after_initial_trigger() {
+        let mut runtime = SchedulerRuntime::default();
+        let base = make_schedule("s-standup", "早间同步", "09:00", "daily", None);
+        runtime.update_payload(SchedulerSyncPayload {
+            schedules: vec![base.clone()],
+            ..Default::default()
+        });
+
+        // Initial fire at 09:00
+        let first = evaluate_due_alarms(local_dt(2026, 12, 15, 9, 0, 2), &mut runtime);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].time_of_day.as_deref(), Some("09:00"));
+
+        // Snooze +5 minutes -> keeps recurring time_of_day = "09:00", sets temporary snooze deadline
+        let snooze_dt = local_dt(2026, 12, 15, 9, 5, 0);
+        let mut snoozed = base.clone();
+        snoozed.last_triggered_date = Some("2026-12-15".to_string());
+        snoozed.snoozed_until_epoch_ms = Some(snooze_dt.timestamp_millis());
+        runtime.update_payload(SchedulerSyncPayload {
+            schedules: vec![snoozed],
+            ..Default::default()
+        });
+
+        assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 9, 4, 59), &mut runtime).is_empty());
+        let snooze_fired = evaluate_due_alarms(local_dt(2026, 12, 15, 9, 5, 10), &mut runtime);
+        assert_eq!(snooze_fired.len(), 1);
+        assert_eq!(snooze_fired[0].schedule_id.as_deref(), Some("s-standup"));
+        assert_eq!(snooze_fired[0].time_of_day.as_deref(), Some("09:05"));
+        // Dedup prevents firing the same snooze twice
+        assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 9, 5, 45), &mut runtime).is_empty());
+
+        // Same-day reschedule to 09:30 -> new HH:MM key fires cleanly
+        let mut edited = base;
+        edited.time_of_day = "09:30".to_string();
+        edited.last_triggered_date = None;
+        runtime.update_payload(SchedulerSyncPayload {
+            schedules: vec![edited],
+            ..Default::default()
+        });
+        let edited_fired = evaluate_due_alarms(local_dt(2026, 12, 15, 9, 30, 5), &mut runtime);
+        assert_eq!(edited_fired.len(), 1);
+        assert_eq!(edited_fired[0].time_of_day.as_deref(), Some("09:30"));
+    }
+
+    #[test]
+    fn cross_midnight_and_sleep_grace_window_catch_up_missed_schedule() {
+        let mut runtime = SchedulerRuntime::default();
+        runtime.update_payload(SchedulerSyncPayload {
+            schedules: vec![make_schedule("s-late", "睡前复盘", "23:59", "daily", None)],
+            ..Default::default()
+        });
+
+        // Simulate PC sleeping across 23:59 and waking at 00:00:45 next day (within 2-min grace)
+        let woken = evaluate_due_alarms(local_dt(2026, 12, 16, 0, 0, 45), &mut runtime);
+        assert_eq!(woken.len(), 1);
+        assert_eq!(woken[0].schedule_id.as_deref(), Some("s-late"));
+        assert_eq!(woken[0].time_of_day.as_deref(), Some("23:59"));
+
+        // Must not double-fire on subsequent tick
+        assert!(evaluate_due_alarms(local_dt(2026, 12, 16, 0, 1, 10), &mut runtime).is_empty());
+
+        // Still fires for the new day at 2026-12-16 23:59
+        let next_night = evaluate_due_alarms(local_dt(2026, 12, 16, 23, 59, 20), &mut runtime);
+        assert_eq!(next_night.len(), 1);
     }
 }

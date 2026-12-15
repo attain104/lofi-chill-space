@@ -101,16 +101,33 @@ function readDemoConfig(): {
   }
 }
 
+function readStoredPackId(): CompanionPackId {
+  if (typeof window === 'undefined') return 'xiaoyu';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const queryPack = params.get('pack');
+    if (queryPack === 'eri' || queryPack === 'xiaoyu') return queryPack;
+
+    const raw = window.localStorage.getItem(SPACE_SETTINGS_STORAGE_KEY);
+    if (!raw) return 'xiaoyu';
+    const parsed = JSON.parse(raw) as { state?: { settings?: { companionPack?: unknown } } };
+    return parsed?.state?.settings?.companionPack === 'eri' ? 'eri' : 'xiaoyu';
+  } catch {
+    return 'xiaoyu';
+  }
+}
+
 function createInitialSnapshot(
   isDemo: boolean,
   demoPack: CompanionPackId,
   demoState: string | null,
 ): PetStateSnapshot {
-  const characterName = demoPack === 'eri' ? '绘里' : '小屿';
+  const initialPack = isDemo ? demoPack : readStoredPackId();
+  const characterName = initialPack === 'eri' ? '绘里' : '小屿';
   if (!isDemo) {
     return {
-      packId: 'xiaoyu',
-      characterName: '小屿',
+      packId: initialPack,
+      characterName,
       timerMode: 'pomodoro',
       timerStatus: 'idle',
       timerPhase: 'focus',
@@ -467,16 +484,28 @@ export function PetApp() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Listen to storage theme updates from main window
+  // Listen to storage theme & companion pack updates from main window
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === SPACE_SETTINGS_STORAGE_KEY || event.key === null) {
         setTheme(readStoredTheme());
+        if (!isDesktop && !demoConfig.isDemo) {
+          const nextPack = readStoredPackId();
+          setSnapshot((prev) =>
+            prev.packId === nextPack
+              ? prev
+              : {
+                  ...prev,
+                  packId: nextPack,
+                  characterName: nextPack === 'eri' ? '绘里' : '小屿',
+                },
+          );
+        }
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [isDesktop, demoConfig.isDemo]);
 
   // Pause pet CSS animations & timers whenever the pet window is hidden in the background
   useEffect(() => {
@@ -563,7 +592,7 @@ export function PetApp() {
   }, [isDesktop]);
 
   // Wall-clock local ticker: keeps desktop countdown fluid even while main WebView2 is hidden/throttled,
-  // and drives interactive ?demo=1 preview transitions in browser. Pauses cleanly when pet is hidden.
+  // and drives standalone Web / ?demo=1 interactive countdowns cleanly. Pauses when pet is hidden.
   useEffect(() => {
     if (snapshot.timerStatus !== 'running' || petHidden) return;
     if (isDesktop && !demoConfig.isDemo) {
@@ -573,18 +602,22 @@ export function PetApp() {
       }, 1000);
       return () => window.clearInterval(id);
     }
-    if (!demoConfig.isDemo) return;
+    let lastTickAt = Date.now();
     const id = window.setInterval(() => {
+      const now = Date.now();
+      const deltaSec = Math.max(1, Math.floor((now - lastTickAt) / 1000));
+      lastTickAt += deltaSec * 1000;
       setSnapshot((prev) => {
         if (prev.timerStatus !== 'running') return prev;
         if (prev.timerMode === 'pomodoro') {
-          const nextRemaining = Math.max(0, prev.remainingSec - 1);
+          const applied = Math.min(prev.remainingSec, deltaSec);
+          const nextRemaining = Math.max(0, prev.remainingSec - applied);
           if (nextRemaining === 0) {
             playGentleChime('gentle');
             return {
               ...prev,
               remainingSec: 0,
-              elapsedSec: prev.elapsedSec + 1,
+              elapsedSec: prev.elapsedSec + applied,
               timerStatus: 'completed',
               alertTitle:
                 prev.timerPhase === 'focus' ? '本轮专注完成啦！' : '休息结束，准备下一轮',
@@ -593,10 +626,10 @@ export function PetApp() {
           return {
             ...prev,
             remainingSec: nextRemaining,
-            elapsedSec: prev.elapsedSec + 1,
+            elapsedSec: prev.elapsedSec + applied,
           };
         }
-        return { ...prev, elapsedSec: prev.elapsedSec + 1 };
+        return { ...prev, elapsedSec: prev.elapsedSec + deltaSec };
       });
     }, 1000);
     return () => window.clearInterval(id);
@@ -630,25 +663,33 @@ export function PetApp() {
     };
   }, [contextMenu]);
 
-  // Dynamically measure fallback HTML menu against stage bounds so "退出应用" is never clipped
+  // Dynamically measure fallback HTML menu against stage bounds so menu stays clamped even across viewport resizes
   useLayoutEffect(() => {
-    if (!contextMenu || !stageRef.current || !menuRef.current) return;
-    const stageRect = stageRef.current.getBoundingClientRect();
-    const menuRect = menuRef.current.getBoundingClientRect();
-    if (stageRect.width <= 0 || stageRect.height <= 0 || menuRect.width <= 0 || menuRect.height <= 0) {
-      return;
-    }
-    const clamped = clampPetMenuPosition(
-      contextMenu.x,
-      contextMenu.y,
-      menuRect.width,
-      menuRect.height,
-      stageRect.width,
-      stageRect.height,
-    );
-    if (clamped.x !== contextMenu.x || clamped.y !== contextMenu.y) {
-      setContextMenu((prev) => (prev ? { ...prev, x: clamped.x, y: clamped.y } : null));
-    }
+    if (!contextMenu) return;
+    const reclamp = () => {
+      if (!stageRef.current || !menuRef.current) return;
+      const stageRect = stageRef.current.getBoundingClientRect();
+      const menuRect = menuRef.current.getBoundingClientRect();
+      if (stageRect.width <= 0 || stageRect.height <= 0 || menuRect.width <= 0 || menuRect.height <= 0) {
+        return;
+      }
+      setContextMenu((prev) => {
+        if (!prev) return null;
+        const clamped = clampPetMenuPosition(
+          prev.x,
+          prev.y,
+          menuRect.width,
+          menuRect.height,
+          stageRect.width,
+          stageRect.height,
+        );
+        if (clamped.x === prev.x && clamped.y === prev.y) return prev;
+        return { ...prev, x: clamped.x, y: clamped.y };
+      });
+    };
+    reclamp();
+    window.addEventListener('resize', reclamp);
+    return () => window.removeEventListener('resize', reclamp);
   }, [contextMenu]);
 
   // Clear pending timers on unmount
@@ -769,6 +810,10 @@ export function PetApp() {
         return;
       }
       if (command.action === 'open-main') {
+        if (!demoConfig.isDemo && typeof window !== 'undefined') {
+          window.location.assign('/');
+          return;
+        }
         setClickBubble('桌面端将展开完整窗前空间');
         if (interactionTimerRef.current !== null) window.clearTimeout(interactionTimerRef.current);
         interactionTimerRef.current = window.setTimeout(() => setClickBubble(null), 1800);
@@ -780,7 +825,7 @@ export function PetApp() {
         interactionTimerRef.current = window.setTimeout(() => setClickBubble(null), 1800);
       }
     },
-    [isDesktop],
+    [isDesktop, demoConfig.isDemo],
   );
 
   const triggerSingleClickReaction = useCallback(() => {
@@ -1074,77 +1119,81 @@ export function PetApp() {
         ) : null}
       </div>
 
-      {/* Chibi Figure + Circular Progress Ring (Draggable, Click, Double-Click) */}
+      {/* Chibi Figure + Circular Progress Ring + Sibling Hover Action Dock (no nested interactive buttons) */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label={`${snapshot.characterName || '伴学角色'} 桌宠，单击互动，双击回到主窗口，拖动可移动位置`}
-        title="拖动移动位置 · 单击互动 · 双击展开主窗口 · 右键更多"
-        onPointerDown={handleSpritePointerDown}
-        onPointerMove={handleSpritePointerMove}
-        onPointerUp={clearDragState}
-        onPointerCancel={clearDragState}
-        onClick={handleSpriteClick}
-        onDoubleClick={handleSpriteDoubleClick}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            triggerSingleClickReaction();
-          }
-        }}
-        className="relative flex items-center justify-center cursor-grab active:cursor-grabbing focus-visible:outline-none"
+        className="relative flex items-center justify-center"
         style={{
           width: 'clamp(96px, 52vh, 152px)',
           height: 'clamp(96px, 52vh, 152px)',
         }}
       >
-        {/* SVG Circular Progress Halo */}
-        <svg
-          viewBox="0 0 108 108"
-          className="absolute inset-0 h-full w-full pointer-events-none"
-          aria-hidden="true"
-        >
-          <circle
-            cx="54"
-            cy="54"
-            r={ringRadius}
-            fill="rgb(var(--cs-surface) / 0.36)"
-            stroke="rgb(var(--cs-ink) / 0.14)"
-            strokeWidth="3.2"
-          />
-          <circle
-            cx="54"
-            cy="54"
-            r={ringRadius}
-            fill="none"
-            stroke={ringStrokeColor}
-            strokeWidth="3.6"
-            strokeLinecap="round"
-            strokeDasharray={ringCircumference}
-            strokeDashoffset={ringDashOffset}
-            transform="rotate(-90 54 54)"
-            className="cs-pet-ring-arc"
-          />
-        </svg>
-
-        {/* Character Q-Version Transparent WebP Sprite (with SVG fallback) */}
         <div
-          className={`cs-pet-sprite-wrap ${spriteAnimClass} relative z-10 h-[86%] w-[86%] flex items-center justify-center`}
+          role="button"
+          tabIndex={0}
+          aria-label={`${snapshot.characterName || '伴学角色'} 桌宠，单击互动，双击回到主窗口，拖动可移动位置`}
+          title="拖动移动位置 · 单击互动 · 双击展开主窗口 · 右键更多"
+          onPointerDown={handleSpritePointerDown}
+          onPointerMove={handleSpritePointerMove}
+          onPointerUp={clearDragState}
+          onPointerCancel={clearDragState}
+          onClick={handleSpriteClick}
+          onDoubleClick={handleSpriteDoubleClick}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              triggerSingleClickReaction();
+            }
+          }}
+          className="relative h-full w-full flex items-center justify-center cursor-grab active:cursor-grabbing focus-visible:outline-none"
         >
-          {imgStage !== 'fallback' ? (
-            <img
-              src={imageUrl}
-              alt={`${snapshot.characterName} (${activePose})`}
-              draggable={false}
-              onError={handleImageError}
-              className="h-full w-full object-contain pointer-events-none select-none"
+          {/* SVG Circular Progress Halo */}
+          <svg
+            viewBox="0 0 108 108"
+            className="absolute inset-0 h-full w-full pointer-events-none"
+            aria-hidden="true"
+          >
+            <circle
+              cx="54"
+              cy="54"
+              r={ringRadius}
+              fill="rgb(var(--cs-surface) / 0.36)"
+              stroke="rgb(var(--cs-ink) / 0.14)"
+              strokeWidth="3.2"
             />
-          ) : (
-            <FallbackChibiSvg packId={packId} pose={activePose} />
-          )}
+            <circle
+              cx="54"
+              cy="54"
+              r={ringRadius}
+              fill="none"
+              stroke={ringStrokeColor}
+              strokeWidth="3.6"
+              strokeLinecap="round"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringDashOffset}
+              transform="rotate(-90 54 54)"
+              className="cs-pet-ring-arc"
+            />
+          </svg>
+
+          {/* Character Q-Version Transparent WebP Sprite (with SVG fallback) */}
+          <div
+            className={`cs-pet-sprite-wrap ${spriteAnimClass} relative z-10 h-[86%] w-[86%] flex items-center justify-center`}
+          >
+            {imgStage !== 'fallback' ? (
+              <img
+                src={imageUrl}
+                alt={`${snapshot.characterName} (${activePose})`}
+                draggable={false}
+                onError={handleImageError}
+                className="h-full w-full object-contain pointer-events-none select-none"
+              />
+            ) : (
+              <FallbackChibiSvg packId={packId} pose={activePose} />
+            )}
+          </div>
         </div>
 
-        {/* Hover Compact Action Dock */}
+        {/* Hover Compact Action Dock (sibling of role="button" for valid ARIA & keyboard focus) */}
         <div
           className="cs-pet-dock cs-surface cs-surface--capsule absolute -bottom-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 px-1 py-0.5"
           onPointerDown={stopInteractiveEvent}
@@ -1288,20 +1337,24 @@ export function PetApp() {
             className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors shrink-0"
           >
             <Maximize2 className="w-3 h-3 text-muted shrink-0" />
-            <span className="truncate">展开主窗口</span>
+            <span className="truncate">{isDesktop ? '展开主窗口' : '回到主空间'}</span>
           </button>
 
-          <div className="my-0.5 border-t border-edge shrink-0" />
+          {(isDesktop || demoConfig.isDemo) && (
+            <>
+              <div className="my-0.5 border-t border-edge shrink-0" />
 
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => sendCommand({ action: 'quit' })}
-            className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-danger hover:bg-hover active:bg-press transition-colors shrink-0"
-          >
-            <Power className="w-3 h-3 shrink-0" />
-            <span className="truncate">退出应用</span>
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => sendCommand({ action: 'quit' })}
+                className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-danger hover:bg-hover active:bg-press transition-colors shrink-0"
+              >
+                <Power className="w-3 h-3 shrink-0" />
+                <span className="truncate">退出应用</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

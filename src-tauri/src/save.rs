@@ -17,6 +17,10 @@ pub struct NativeSaveMeta {
     pub filename: String,
     pub size_bytes: u64,
     pub modified_at_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_mirrored: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_mirror_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -224,6 +228,8 @@ fn read_meta_for_path(path: &Path, filename: String) -> Option<NativeSaveMeta> {
         filename,
         size_bytes: meta.len(),
         modified_at_ms,
+        latest_mirrored: None,
+        latest_mirror_error: None,
     })
 }
 
@@ -247,15 +253,24 @@ pub fn write_save_into_dir(
     let target = dir.join(&safe_name);
     atomic_write_bytes(&target, bytes)?;
 
-    if mirror_latest && safe_name != LATEST_SAVE_FILENAME {
-        let latest_path = dir.join(LATEST_SAVE_FILENAME);
-        let _ = atomic_write_bytes(&latest_path, bytes);
-    }
+    let (latest_mirrored, latest_mirror_error) =
+        if mirror_latest && safe_name != LATEST_SAVE_FILENAME {
+            let latest_path = dir.join(LATEST_SAVE_FILENAME);
+            match atomic_write_bytes(&latest_path, bytes) {
+                Ok(()) => (Some(true), None),
+                Err(err) => (Some(false), Some(err)),
+            }
+        } else {
+            (None, None)
+        };
 
     rotate_saves_in_dir(dir, MAX_ROTATING_FILES);
 
-    read_meta_for_path(&target, safe_name)
-        .ok_or_else(|| "写入后读取存档元信息失败".to_string())
+    let mut meta = read_meta_for_path(&target, safe_name)
+        .ok_or_else(|| "写入后读取存档元信息失败".to_string())?;
+    meta.latest_mirrored = latest_mirrored;
+    meta.latest_mirror_error = latest_mirror_error;
+    Ok(meta)
 }
 
 pub fn list_saves_in_dir(dir: &Path) -> Result<Vec<NativeSaveMeta>, String> {
@@ -555,6 +570,8 @@ mod tests {
             let meta = write_save_into_dir(&dir, &name, payload, true).expect("write save");
             assert_eq!(meta.filename, name);
             assert!(meta.size_bytes > 0);
+            assert_eq!(meta.latest_mirrored, Some(true));
+            assert!(meta.latest_mirror_error.is_none());
         }
 
         let listed = list_saves_in_dir(&dir).expect("list saves");

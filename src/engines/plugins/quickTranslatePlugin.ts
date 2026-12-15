@@ -21,6 +21,7 @@ export interface StudyTranslationError {
   ok: false;
   error: string;
   needsAiConfig?: boolean;
+  retryable?: boolean;
   latencyMs: number;
 }
 
@@ -100,11 +101,27 @@ export async function translateStudyText(
 
   const endpoint = aiSettings?.endpoint?.trim() ?? '';
   const model = aiSettings?.model?.trim() ?? '';
+  const apiKey = aiSettings?.apiKey?.trim() ?? '';
   if (!endpoint || !model) {
     return {
       ok: false,
       needsAiConfig: true,
+      retryable: false,
       error: '请先在「空间设置 → AI 角色卡动态对话」中配置中转站或模型接口地址与 Key',
+      latencyMs: elapsed(),
+    };
+  }
+
+  const { classifyAiRequestError, isLocalLlmEndpoint, requestRawChatCompletion } = await import(
+    '../aiDialogueEngine'
+  );
+  if (!apiKey && !isLocalLlmEndpoint(endpoint)) {
+    return {
+      ok: false,
+      needsAiConfig: true,
+      retryable: false,
+      error:
+        '尚未填写 AI API Key：请先在「空间设置 → AI 对话」中填写中转站/模型 Key（或改用免 Key 的本机 Ollama 地址）',
       latencyMs: elapsed(),
     };
   }
@@ -128,10 +145,9 @@ export async function translateStudyText(
   );
 
   try {
-    const { requestRawChatCompletion } = await import('../aiDialogueEngine');
     const resp = await requestRawChatCompletion({
       endpoint,
-      apiKey: aiSettings?.apiKey?.trim() || undefined,
+      apiKey: apiKey || undefined,
       model,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -167,11 +183,15 @@ export async function translateStudyText(
       };
     }
 
-    return { ok: false, error: '翻译返回为空，请重试', latencyMs: elapsed() };
+    return { ok: false, error: '翻译返回为空，请重试', retryable: true, latencyMs: elapsed() };
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : '翻译请求失败，请检查接口与网络';
+    const classified = classifyAiRequestError(rawMsg);
     return {
       ok: false,
-      error: err instanceof Error ? err.message : '翻译请求失败，请检查接口与网络',
+      error: classified.message,
+      needsAiConfig: classified.needsAiConfig,
+      retryable: classified.retryable,
       latencyMs: elapsed(),
     };
   }

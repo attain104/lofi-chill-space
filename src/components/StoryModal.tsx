@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookHeart,
@@ -566,7 +566,7 @@ function StoryChapterReader({
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
-  const narrationSettledRef = useRef(false);
+  const [narrationSettled, setNarrationSettled] = useState(false);
 
   useEffect(() => {
     setLineIndex(0);
@@ -602,9 +602,14 @@ function StoryChapterReader({
     Boolean(currentLine.choices && currentLine.choices.length > 0) &&
     pickedChoices[currentNode.baseLineIdx] === undefined;
 
+  const effectiveVoiceProvider =
+    voiceSettings.provider === 'off' ? ('offline-pack' as const) : voiceSettings.provider;
+  const skipOfflineNarratorVoice =
+    effectiveVoiceProvider === 'offline-pack' && currentLine.speaker === '旁白';
+
   useEffect(() => {
     setRevealedChars(0);
-    narrationSettledRef.current = false;
+    setNarrationSettled(false);
   }, [lineIndex, chapter.id]);
 
   useEffect(() => {
@@ -616,14 +621,14 @@ function StoryChapterReader({
   }, [revealedChars, currentLine.text]);
 
   useEffect(() => {
-    if (!narrationEnabled) {
+    if (!narrationEnabled || skipOfflineNarratorVoice) {
       voiceEngine.stop();
-      narrationSettledRef.current = true;
+      setNarrationSettled(true);
       return;
     }
 
     let cancelled = false;
-    narrationSettledRef.current = false;
+    setNarrationSettled(false);
 
     const speakerPackId: CompanionPackId =
       currentLine.speaker === '绘里'
@@ -637,8 +642,7 @@ function StoryChapterReader({
     const effectiveVoice = {
       ...voiceSettings,
       enabled: true,
-      provider:
-        voiceSettings.provider === 'off' ? ('offline-pack' as const) : voiceSettings.provider,
+      provider: effectiveVoiceProvider,
       rate:
         currentLine.speaker === '旁白'
           ? Math.max(0.75, Number((voiceSettings.rate - 0.03).toFixed(2)))
@@ -666,7 +670,7 @@ function StoryChapterReader({
       })
       .finally(() => {
         if (!cancelled) {
-          narrationSettledRef.current = true;
+          setNarrationSettled(true);
         }
       });
 
@@ -676,6 +680,8 @@ function StoryChapterReader({
     };
   }, [
     narrationEnabled,
+    skipOfflineNarratorVoice,
+    effectiveVoiceProvider,
     currentLine.text,
     currentLine.speaker,
     currentLine.mood,
@@ -716,13 +722,14 @@ function StoryChapterReader({
     timeline.length,
   ]);
 
-  // Auto-advance once typing & optional narration both finish
+  // Auto-advance once typing & optional narration both settle cleanly
   useEffect(() => {
     if (!autoAdvance || isTyping || waitingForChoice || isLastLine || historyOpen) return;
-    if (narrationEnabled && (voiceRuntime.speaking || voiceRuntime.loading)) return;
-    const delayMs = narrationEnabled ? 1100 : 2600;
+    if (narrationEnabled && (!narrationSettled || voiceRuntime.speaking || voiceRuntime.loading)) {
+      return;
+    }
+    const delayMs = narrationEnabled && !skipOfflineNarratorVoice ? 1100 : 2500;
     const id = window.setTimeout(() => {
-      if (narrationEnabled && !narrationSettledRef.current) return;
       setLineIndex((i) => Math.min(timeline.length - 1, i + 1));
     }, delayMs);
     return () => window.clearTimeout(id);
@@ -733,6 +740,8 @@ function StoryChapterReader({
     isLastLine,
     historyOpen,
     narrationEnabled,
+    narrationSettled,
+    skipOfflineNarratorVoice,
     voiceRuntime.speaking,
     voiceRuntime.loading,
     timeline.length,
@@ -821,13 +830,23 @@ function StoryChapterReader({
         loading={narrationEnabled && voiceRuntime.loading}
         onClick={() => setNarrationEnabled((v) => !v)}
         className="rounded-full bg-surface/90 backdrop-blur-md"
-        title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
+        title={
+          effectiveVoiceProvider === 'offline-pack'
+            ? '内置离线语音已覆盖全部角色对白，旁白行保持静默阅读'
+            : '开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情'
+        }
       >
         {narrationEnabled
           ? voiceRuntime.loading
             ? '合成中...'
-            : 'AI 朗读中'
-          : 'AI 轻声朗读'}
+            : skipOfflineNarratorVoice
+              ? '旁白静默'
+              : effectiveVoiceProvider === 'offline-pack'
+                ? '角色配音中'
+                : 'AI 朗读中'
+          : effectiveVoiceProvider === 'offline-pack'
+            ? '开启角色配音'
+            : 'AI 轻声朗读'}
       </Button>
     </div>
   );

@@ -24,6 +24,10 @@ export interface CompanionDialogue {
   snoozeMinutes?: number;
   /** Marks a focus-complete whisper so useCompanionDialogue can optionally invoke AI. */
   triggerKind?: 'focus-complete' | 'return-greeting' | 'memory-echo';
+  /** Concise diagnostic reason shown gently when an AI reply falls back to offline text. */
+  fallbackHint?: string;
+  /** Whether the fallback error is actionable by opening AI settings (e.g., missing/invalid API Key). */
+  needsAiConfig?: boolean;
 }
 
 export const COMPANION_NAME = '小屿';

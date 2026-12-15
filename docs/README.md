@@ -10,7 +10,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.0 最终交付版 | 双主题 2.5D 眼部抠图与动作精修、223 条 CosyVoice2 离线语音包、AI 中转站/角色卡/气泡自由聊、窗边译词插件、本地存档快照、全链路性能优化与多轮严格审计总结 |
+| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.1 盲测加固版 | 双视角盲测闭环（跨域备份凭据隔离、日程 Snooze/跨午夜补发、桌宠独立倒计时、译词/AI 报错治理、16:10 边缘安全区与绘里实时翻页钟）及 v0.7.0 223 条离线语音与性能优化总基线 |
 | [PACK2_ERI_SCENES_PROMPTS.md](./art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) | ✅ 已入库 | 绘里（Eri）4 套现代都市电影感窗外风景的生图规范与 Prompt 手册（已完成入库，保留作三层视差扩展参考） |
 
 ---

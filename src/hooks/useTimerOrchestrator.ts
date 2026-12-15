@@ -17,6 +17,7 @@ import {
   useTimerStore,
   type AwayCheckAction,
 } from '../store';
+import type { ScheduleItem } from '../types';
 import type { PetStateSnapshot } from '../types/ui';
 import { toLocalDateKey } from '../utils/date';
 import {
@@ -42,13 +43,113 @@ export interface TimerOrchestratorResult {
   handleResolveAwayCheck: (action: AwayCheckAction) => void;
 }
 
-function parseHhmmToMinutes(hhmm: string): number | null {
+export const WEB_SCHEDULE_GRACE_MS = 2 * 60 * 1000;
+
+export interface DueWebScheduleMatch {
+  item: ScheduleItem;
+  triggerDateKey: string;
+  displayTimeOfDay: string;
+  isSnooze: boolean;
+}
+
+function parseHhmmParts(hhmm: string): { hour: number; minute: number } | null {
   const m = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
   if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return h * 60 + min;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
+function formatEpochHhmm(epochMs: number): string {
+  const d = new Date(epochMs);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * Evaluates due schedules for Web runtime using full local timestamps, supporting:
+ * - Active temporary snooze deadlines (`snoozedUntilEpochMs`) without mutating recurring times
+ * - Sleep/throttle catch-up within `graceMs` (default 2 min)
+ * - Cross-midnight rollover (e.g., 23:59 schedule when waking at 00:00–00:01)
+ */
+export function findDueWebSchedules(
+  schedules: ScheduleItem[],
+  nowMs: number,
+  graceMs = WEB_SCHEDULE_GRACE_MS,
+): DueWebScheduleMatch[] {
+  const now = new Date(nowMs);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = toLocalDateKey(todayStart);
+
+  const candidateDays: Array<{ dayDate: Date; dayKey: string; isWeekday: boolean }> = [];
+  if (nowMs - todayStart.getTime() <= graceMs + 60_000) {
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yDow = yesterday.getDay();
+    candidateDays.push({
+      dayDate: yesterday,
+      dayKey: toLocalDateKey(yesterday),
+      isWeekday: yDow >= 1 && yDow <= 5,
+    });
+  }
+  const tDow = todayStart.getDay();
+  candidateDays.push({
+    dayDate: todayStart,
+    dayKey: todayKey,
+    isWeekday: tDow >= 1 && tDow <= 5,
+  });
+
+  const due: DueWebScheduleMatch[] = [];
+  for (const item of schedules) {
+    if (!item.enabled) continue;
+
+    if (
+      typeof item.snoozedUntilEpochMs === 'number' &&
+      Number.isFinite(item.snoozedUntilEpochMs) &&
+      !item.completedDates?.includes(todayKey)
+    ) {
+      const snoozeDelta = nowMs - item.snoozedUntilEpochMs;
+      if (snoozeDelta >= 0 && snoozeDelta <= graceMs) {
+        due.push({
+          item,
+          triggerDateKey: todayKey,
+          displayTimeOfDay: formatEpochHhmm(item.snoozedUntilEpochMs),
+          isSnooze: true,
+        });
+        continue;
+      }
+    }
+
+    const parts = parseHhmmParts(item.timeOfDay);
+    if (!parts) continue;
+
+    for (const cand of candidateDays) {
+      if (item.lastTriggeredDate === cand.dayKey) continue;
+      if (item.completedDates?.includes(cand.dayKey)) continue;
+      if (item.repeat === 'once' && item.date && item.date !== cand.dayKey) continue;
+      if (item.repeat === 'weekdays' && !cand.isWeekday) continue;
+
+      const scheduledAtMs = new Date(
+        cand.dayDate.getFullYear(),
+        cand.dayDate.getMonth(),
+        cand.dayDate.getDate(),
+        parts.hour,
+        parts.minute,
+        0,
+        0,
+      ).getTime();
+      const deltaMs = nowMs - scheduledAtMs;
+      if (deltaMs >= 0 && deltaMs <= graceMs) {
+        due.push({
+          item,
+          triggerDateKey: cand.dayKey,
+          displayTimeOfDay: item.timeOfDay,
+          isSnooze: false,
+        });
+        break;
+      }
+    }
+  }
+  return due;
 }
 
 export function useTimerOrchestrator(
@@ -213,6 +314,7 @@ export function useTimerOrchestrator(
         remindWithVoice: s.remindWithVoice,
         lastTriggeredDate: s.lastTriggeredDate ?? null,
         completedDate: s.completedDates?.includes(todayKey) ? todayKey : null,
+        snoozedUntilEpochMs: s.snoozedUntilEpochMs ?? null,
       })),
     });
     void broadcastPetSnapshot(buildCurrentPetSnapshot());
@@ -325,8 +427,9 @@ export function useTimerOrchestrator(
       title: string,
       timeOfDay?: string,
       remindWithVoice?: boolean,
+      triggerDateKey?: string,
     ) => {
-      const todayKey = toLocalDateKey();
+      const todayKey = triggerDateKey ?? toLocalDateKey();
       const prod = useProductivityStore.getState();
       const matchedItem = scheduleId
         ? (prod.schedules ?? []).find((item) => item.id === scheduleId)
@@ -349,7 +452,7 @@ export function useTimerOrchestrator(
           ? `${timeOfDay ? `${timeOfDay} 到了` : '时间到了'}。日程「${title}」，别错过节点。`
           : `${timeOfDay ? `已经 ${timeOfDay} 啦，` : ''}提醒你该处理日程「${title}」了哦。`;
       setCompanionWhisper({
-        id: `schedule-${scheduleId ?? Date.now()}-${todayKey}`,
+        id: `schedule-${scheduleId ?? Date.now()}-${todayKey}-${timeOfDay ?? Date.now()}`,
         tag: timeOfDay ? `日程 · ${timeOfDay}` : '日程提醒',
         text: line,
         voiceMode: shouldSpeak ? 'force' : 'silent',
@@ -385,30 +488,21 @@ export function useTimerOrchestrator(
     });
   }, [triggerScheduleReminder, runTimerTick]);
 
-  // Web browser fallback: check due schedules immediately and every 15 seconds (2-minute grace window)
+  // Web browser fallback: check due schedules immediately and every 15 seconds (2-minute grace + cross-midnight + snooze)
   useEffect(() => {
     if (isDesktopRuntime()) return;
     const checkSchedules = () => {
       const prod = useProductivityStore.getState();
       if (!prod.loaded || !Array.isArray(prod.schedules) || prod.schedules.length === 0) return;
-      const now = new Date();
-      const todayKey = toLocalDateKey(now);
-      const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const dayOfWeek = now.getDay(); // 0 Sun .. 6 Sat
-      const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
-
-      for (const item of prod.schedules) {
-        if (!item.enabled) continue;
-        const itemMinutes = parseHhmmToMinutes(item.timeOfDay);
-        if (itemMinutes === null) continue;
-        // Allow up to a 2-minute catch-up window in case the browser throttled timers
-        const deltaMin = nowMinutes - itemMinutes;
-        if (deltaMin < 0 || deltaMin > 2) continue;
-        if (item.lastTriggeredDate === todayKey) continue;
-        if (item.completedDates?.includes(todayKey)) continue;
-        if (item.repeat === 'once' && item.date && item.date !== todayKey) continue;
-        if (item.repeat === 'weekdays' && !isWeekday) continue;
-        triggerScheduleReminder(item.id, item.title, item.timeOfDay, item.remindWithVoice);
+      const dueMatches = findDueWebSchedules(prod.schedules, Date.now());
+      for (const match of dueMatches) {
+        triggerScheduleReminder(
+          match.item.id,
+          match.item.title,
+          match.displayTimeOfDay,
+          match.item.remindWithVoice,
+          match.triggerDateKey,
+        );
       }
     };
     checkSchedules();
@@ -429,6 +523,7 @@ export function useTimerOrchestrator(
         state.status === 'running' &&
         state.phase === 'focus'
       ) {
+        productivity.resetRoundFocusTracking?.();
         petAlertTitleRef.current = null;
         const packId = useSpaceStore.getState().settings.companionPack ?? 'xiaoyu';
         setCompanionWhisper(buildFocusStartDialogue(activeTitle, packId));
@@ -513,6 +608,9 @@ export function useTimerOrchestrator(
       }
       if (prev.status === 'running' && state.status !== 'running') {
         void productivity.flushFocus();
+      }
+      if (state.status === 'idle' && prev.status !== 'idle') {
+        productivity.resetRoundFocusTracking?.();
       }
     });
   }, [grantBondExp]);

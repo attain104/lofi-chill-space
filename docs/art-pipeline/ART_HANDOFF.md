@@ -1,11 +1,23 @@
-# 美术升级、双主题系统与 v0.7.0 最终交付总结（2026-12-15）
+# 美术升级、双主题系统与 v0.7.1 盲测加固交付总结（2026-12-15）
 
-> **状态：🟢 v0.7.0 最终交付版落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供查阅 v0.4.0–v0.7.0 全部交付成果、严审闭环与桌面端最终发布基线。
+> **状态：🟢 v0.7.1 盲测加固版落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供查阅 v0.4.0–v0.7.1 全部交付成果、双视角盲测修复闭环与桌面端最终发布基线。
 
 ---
 
-## 零、v0.7.0 最终交付版核心总结（2026-12-15）
+## 零、v0.7.1 双视角盲测闭环与可靠性加固（2026-12-15）
+
+基于 Antigravity 真机浏览器/源码核验 × 本机 Codex（`gpt-6.3-astra`）独立只读盲测的交叉审计结果，一次性闭环全部 **5 项 P1、11 项 P2 与主要 UX 打磨**：
+
+- **存档安全、磁盘同步反馈与待办一致性**：[useSpaceStore.ts](../../src/store/useSpaceStore.ts) 与 [saveService.ts](../../src/hooks/saveService.ts) 恢复脱敏备份时校验新旧 AI/TTS 端点 `origin`，跨域自动清空旧本地 API Key 并提示重填；[save.rs](../../src-tauri/src/save.rs) 与 [BackupRestoreSection.tsx](../../src/components/settings/BackupRestoreSection.tsx) 透传磁盘快照与 `latest.json` 真实写盘状态；备份显式无活动待办时严格清空 `activeTodoId`。
+- **日程 Snooze/跨午夜补发与番茄归属**：[scheduler.rs](../../src-tauri/src/scheduler.rs) 与 [useTimerOrchestrator.ts](../../src/hooks/useTimerOrchestrator.ts) 统一按完整本地时间戳与 `snoozedUntilEpochMs` 临时延后字段调度，去重键纳入 `HH:MM` 与独立 `snooze:` 键，补齐 2 分钟休眠与 `23:59 → 00:00` 跨午夜补发且不漂移重复日程时间；[useProductivityStore.ts](../../src/store/useProductivityStore.ts) 按本轮累计专注最长的待办结算番茄。
+- **桌宠 `/pet.html` 与译词/AI/语音报错治理**：[PetApp.tsx](../../src/pet/PetApp.tsx) 统一非桌面墙钟 1Hz 倒计时、同步主窗角色包、消除 `role="button"` 嵌套 `<button>`、右键菜单缩放重夹紧并精简普通 Web 菜单；[aiDialogueEngine.ts](../../src/engines/aiDialogueEngine.ts)、[voiceEngine.ts](../../src/engines/voiceEngine.ts)、[quickTranslatePlugin.ts](../../src/engines/plugins/quickTranslatePlugin.ts) 与 [QuickTranslateModal.tsx](../../src/components/QuickTranslateModal.tsx) 增加非本地端点缺 Key 前置拦截、静态站 HTML 回退识别、错误分类与防溢出换行。
+- **2.5D 16:10 安全区、绘里实时翻页钟、剧情与交互精修**：[manifest.ts](../../src/engines/rig/manifest.ts) 将 16 件书桌道具全部收拢进 16:10 安全区 `[78, 1266]`；[rigRenderer.ts](../../src/engines/rig/rigRenderer.ts) 为绘里翻页钟新增按分钟缓存的 `flip-clock` 实时 `HH:MM` 透视数字绘制并裁净小屿丸子头托腮手腕 67px 发尾；[CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx) 成对原子提交 `{ manifest, assets }` 消除切角空帧；[StoryModal.tsx](../../src/components/StoryModal.tsx) 离线模式跳过 48 条旁白行请求并将 `narrationSettled` 状态化；[SpaceHudBar.tsx](../../src/components/SpaceHudBar.tsx) 升至 `z-[35]` 实现全顶栏一键直切且按未读显隐丝带，[CompanionBubble.tsx](../../src/components/companion/CompanionBubble.tsx) 右侧开面板时自动左移避让，[InsightsModal.tsx](../../src/components/InsightsModal.tsx) 月历补齐星期表头与首日偏移，设置面板放宽至 `w-[22.5rem]` 并补齐台灯短标、暗色滑块对比度与首次轻提示。
+- **v0.7.1 最终验证与打包基线**：`npm run lint` ✅ · `npm run lint:ui` ✅（54 文件 0 回退）· `npm test` ✅（31 套件 **167/167** 通过，含 [blindTestFixes.test.ts](../../src/__tests__/blindTestFixes.test.ts) 7 项专项回归）· `npm run build` ✅（1,720 modules，0 警告）· `cargo test` ✅（**29 通过 / 0 失败**）· `cargo clippy --all-targets -- -D warnings` ✅；Windows x64 产物已重新构建至 `lofi-chill-space.exe`（`45.31 MiB`）、NSIS（`36.46 MiB`）与 MSI（`37.56 MiB`）。
+
+---
+
+## 零-B、v0.7.0 交付版核心总结（2026-12-15）
 
 ### 1. 小屿/绘里眼部抠图与 2.5D 异常动作精修
 - **眼部贴片无痕修复**：修复 [patch-eye-happy.webp](../../public/art/rig/patch-eye-happy.webp)、[patch-eye-closed.webp](../../public/art/rig/patch-eye-closed.webp) 下眼眶漏白与眼尾残点，并清除绘里 [eri/patch-eye-happy.webp](../../public/art/packs/eri/patch-eye-happy.webp) / [eri/patch-eye-closed.webp](../../public/art/packs/eri/patch-eye-closed.webp) 眼尾残点；渲染层 [rigRenderer.ts](../../src/engines/rig/rigRenderer.ts) 绘制闭眼/弯眼笑时同步抑制底层虹膜与眼眶。
@@ -156,8 +168,8 @@
 
 ## 三、下个阶段待办清单（v0.8+ 可选演进）
 
-1. **v0.7.0 GitHub Release 发布与桌面端安装包分发（立即可做）**
-   - 推送 `master` 与 `v0.7.0` Tag 至远端仓库，并附带上传 Windows x64 NSIS（`Lo-Fi Chill Space_0.7.0_x64-setup.exe`）与 MSI（`Lo-Fi Chill Space_0.7.0_x64_en-US.msi`）安装包。
+1. **v0.7.1 GitHub Release 发布与桌面端安装包分发（立即可做）**
+   - 推送 `master` 与 `v0.7.1` Tag 至远端仓库，并附带上传 Windows x64 NSIS（`Lo-Fi Chill Space_0.7.1_x64-setup.exe`）与 MSI（`Lo-Fi Chill Space_0.7.1_x64_en-US.msi`）安装包。
 2. **第二轮深度性能与续航优化（按需）**
    - `src-tauri/Cargo.toml` Release LTO/strip 二进制瘦身、统计页 `Insights` 增量聚合缓存、低功耗/电池省电模式切换与实机 FPS / WebView2 内存基线观测。
 3. **更多实用专注插件生态（基于 `PluginHost`）**

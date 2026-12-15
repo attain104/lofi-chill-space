@@ -396,6 +396,159 @@ export async function requestRawChatCompletion(req: RawChatRequest): Promise<Raw
   return requestChatCompletion(req);
 }
 
+const STATIC_PROXY_UNAVAILABLE_MSG =
+  '当前为纯静态网页环境，未启用本地 AI 代理（请使用桌面端应用，或在本地通过 npm run dev 运行）';
+
+export function isLocalLlmEndpoint(rawUrl?: string | null): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return false;
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export interface ClassifiedAiError {
+  message: string;
+  needsAiConfig: boolean;
+  retryable: boolean;
+}
+
+export function classifyAiRequestError(rawMsg: string): ClassifiedAiError {
+  const msg = rawMsg.trim();
+  const lower = msg.toLowerCase();
+
+  if (
+    msg.includes('纯静态网页环境') ||
+    lower.includes('unexpected token') && lower.includes('<')
+  ) {
+    return {
+      message: STATIC_PROXY_UNAVAILABLE_MSG,
+      needsAiConfig: false,
+      retryable: false,
+    };
+  }
+
+  if (
+    /http\s*(401|403)\b/i.test(msg) ||
+    lower.includes('authentication') ||
+    lower.includes('invalid_api_key') ||
+    lower.includes('unauthorized')
+  ) {
+    return {
+      message: '接口鉴权失败（HTTP 401/403）：请检查设置中的 API Key 是否已填写且与当前中转站匹配',
+      needsAiConfig: true,
+      retryable: false,
+    };
+  }
+
+  if (
+    /http\s*404\b/i.test(msg) &&
+    !msg.includes('本地 AI 代理不可用')
+  ) {
+    return {
+      message: '接口路径或模型不存在（HTTP 404）：请检查中转站地址与模型 ID 是否正确',
+      needsAiConfig: true,
+      retryable: false,
+    };
+  }
+
+  if (msg.includes('本地 AI 代理不可用 (HTTP 404)')) {
+    return {
+      message: STATIC_PROXY_UNAVAILABLE_MSG,
+      needsAiConfig: false,
+      retryable: false,
+    };
+  }
+
+  if (/http\s*429\b/i.test(msg) || lower.includes('rate limit') || lower.includes('quota')) {
+    return {
+      message: '请求过于频繁或额度不足（HTTP 429），请稍后重试或更换模型/Key',
+      needsAiConfig: false,
+      retryable: true,
+    };
+  }
+
+  if (
+    msg.includes('超时') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('econnrefused') ||
+    lower.includes('load failed')
+  ) {
+    return {
+      message: '网络连线失败或请求超时，请检查网络、代理或本机服务状态后重试',
+      needsAiConfig: false,
+      retryable: true,
+    };
+  }
+
+  // Extract concise upstream message from embedded JSON error payload if present
+  const jsonStart = msg.indexOf('{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(msg.slice(jsonStart)) as {
+        error?: { message?: unknown } | string;
+        message?: unknown;
+      };
+      const detail =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : typeof parsed.error?.message === 'string'
+            ? parsed.error.message
+            : typeof parsed.message === 'string'
+              ? parsed.message
+              : '';
+      if (detail.trim()) {
+        const prefix = msg.slice(0, jsonStart).replace(/[：:\s]+$/, '');
+        return {
+          message: prefix ? `${prefix}：${detail.trim().slice(0, 140)}` : detail.trim().slice(0, 140),
+          needsAiConfig: /400|401|403|404/.test(prefix),
+          retryable: /5\d\d|429/.test(prefix),
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return {
+    message: msg ? msg.slice(0, 180) : '请求 AI 接口失败，请检查接口配置与网络',
+    needsAiConfig: msg.includes('请先配置') || msg.includes('请先填写'),
+    retryable: true,
+  };
+}
+
+async function parseProxyJsonResponse<T>(res: Response): Promise<T> {
+  const contentType = res.headers?.get?.('content-type')?.toLowerCase() ?? '';
+  if (contentType.includes('text/html')) {
+    throw new Error(STATIC_PROXY_UNAVAILABLE_MSG);
+  }
+  if (typeof res.text === 'function') {
+    const raw = await res.text();
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('<!') || trimmed.toLowerCase().startsWith('<html')) {
+      throw new Error(STATIC_PROXY_UNAVAILABLE_MSG);
+    }
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      throw new Error('AI 代理返回了无法解析的响应格式');
+    }
+  }
+  return (await res.json()) as T;
+}
+
 async function requestChatCompletion(req: ProxyChatRequest): Promise<ProxyChatResponse> {
   if (isDesktopRuntime()) {
     return invoke<ProxyChatResponse>('chat_completion_proxy', { req });
@@ -413,10 +566,18 @@ async function requestChatCompletion(req: ProxyChatRequest): Promise<ProxyChatRe
       signal: controller.signal,
     });
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errBody.error || `本地 AI 代理不可用 (HTTP ${res.status})`);
+      let errMsg = '';
+      try {
+        const parsed = await parseProxyJsonResponse<{ error?: string }>(res);
+        errMsg = typeof parsed?.error === 'string' ? parsed.error : '';
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message === STATIC_PROXY_UNAVAILABLE_MSG) {
+          throw parseErr;
+        }
+      }
+      throw new Error(errMsg || `本地 AI 代理不可用 (HTTP ${res.status})`);
     }
-    return (await res.json()) as ProxyChatResponse;
+    return await parseProxyJsonResponse<ProxyChatResponse>(res);
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error(`AI 请求超时（>${req.timeoutMs}ms）`);
@@ -473,6 +634,13 @@ export class AiDialogueEngine {
     }
     if (!model) {
       return { ok: false, fallbackReason: '请先填写 AI 模型名称', latencyMs: elapsed() };
+    }
+    if (!settings.apiKey.trim() && !isLocalLlmEndpoint(endpoint)) {
+      return {
+        ok: false,
+        fallbackReason: '请先填写 AI API Key（或切换为免 Key 的本机 Ollama 地址）',
+        latencyMs: elapsed(),
+      };
     }
 
     const packId = ctx.packId || 'xiaoyu';

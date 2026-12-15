@@ -47,7 +47,11 @@ export function QuickTranslateModal({
   const [targetLang, setTargetLang] = useState<TranslateTargetLang>('auto');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<StudyTranslationResult | null>(null);
-  const [error, setError] = useState<{ text: string; needsAiConfig?: boolean } | null>(null);
+  const [error, setError] = useState<{
+    text: string;
+    needsAiConfig?: boolean;
+    retryable?: boolean;
+  } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const reqSeqRef = useRef(0);
@@ -80,7 +84,11 @@ export function QuickTranslateModal({
         setResult(res);
       } else {
         setResult(null);
-        setError({ text: res.error, needsAiConfig: res.needsAiConfig });
+        setError({
+          text: res.error,
+          needsAiConfig: res.needsAiConfig,
+          retryable: res.retryable,
+        });
       }
     } finally {
       if (mySeq === reqSeqRef.current) {
@@ -233,21 +241,32 @@ export function QuickTranslateModal({
         </form>
 
         {error && (
-          <div className="rounded-ctl border border-danger/55 bg-danger/10 p-2.5 space-y-2 text-[11px] leading-relaxed text-danger">
-            <p>{error.text}</p>
-            {error.needsAiConfig && onOpenSettings && (
-              <Button
-                variant="outline"
-                size="xs"
-                leading={Settings2}
-                onClick={() => {
-                  onClose();
-                  onOpenSettings();
-                }}
-              >
-                前往配置 AI 中转站 / 模型
-              </Button>
-            )}
+          <div className="rounded-ctl border border-danger/55 bg-danger/10 p-2.5 space-y-2 text-[11px] leading-relaxed text-danger overflow-hidden">
+            <p className="break-words [overflow-wrap:anywhere]">{error.text}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {error.needsAiConfig && onOpenSettings && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  leading={Settings2}
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                >
+                  前往配置 AI 中转站 / 模型
+                </Button>
+              )}
+              {error.retryable && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => void runTranslate()}
+                >
+                  重试翻译
+                </Button>
+              )}
+            </div>
           </div>
         )}
 

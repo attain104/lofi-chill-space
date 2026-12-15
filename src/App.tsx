@@ -51,6 +51,17 @@ function readInitialRigDebugFlag(): boolean {
   }
 }
 
+const ONBOARDING_DISMISSED_KEY = 'chillspace-onboarding-dismissed';
+
+function readInitialOnboardingDismissed(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   const spaceSettings = useSpaceStore((s) => s.settings);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
@@ -81,6 +92,17 @@ export default function App() {
 
   const [rigDebugOpen, setRigDebugOpen] = useState<boolean>(readInitialRigDebugFlag);
   const [pendingFocusNote, setPendingFocusNote] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(
+    readInitialOnboardingDismissed,
+  );
+  const dismissOnboarding = useCallback(() => {
+    setOnboardingDismissed(true);
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const { loading, error, consumeInitialSessions } = useAppBootstrap();
   useAutoSaveSnapshots(!loading && !error);
@@ -425,6 +447,22 @@ export default function App() {
   const activeLevelUp = levelUpQueue[0] ?? null;
   const activeAchievement = toastQueue[0] ?? null;
   const hasNoticeToast = Boolean(activeLevelUp || activeAchievement);
+  const hasRightPanelOpen =
+    nav.settingsOpen ||
+    nav.ambienceOpen ||
+    nav.timerOpen ||
+    nav.translateOpen ||
+    nav.productivityOpen;
+  const showFirstRunHint =
+    !onboardingDismissed &&
+    !isCompactLayout &&
+    !hasRightPanelOpen &&
+    !nav.storyOpen &&
+    !nav.insightsOpen &&
+    !rigDebugOpen &&
+    (analytics?.totalDurationSec ?? 0) === 0 &&
+    openTodoCount === 0 &&
+    timerStatus === 'idle';
 
   return (
     <div className="relative h-screen w-full overflow-hidden select-none bg-bg">
@@ -447,10 +485,12 @@ export default function App() {
         todayPomodoros={todayPomodoros}
         weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
         debugOpen={rigDebugOpen}
+        rightPanelOpen={hasRightPanelOpen}
         onDebugOpenChange={handleRigDebugChange}
         onToggleLamp={handleToggleLamp}
         onBreakReply={handleBreakReply}
         onOpenStoryChapter={nav.handleReadStoryChapter}
+        onOpenSettings={nav.handleToggleSettings}
       />
 
       <SpaceHudBar
@@ -612,6 +652,29 @@ export default function App() {
             onDismiss={dismissAchievementToast}
           />
         </ToastHost>
+      )}
+
+      {/* Lightweight one-time first-run onboarding pill (disappears automatically on interaction or dismissal) */}
+      {showFirstRunHint && (
+        <div className="hidden md:flex fixed inset-x-0 bottom-5 z-[18] justify-center pointer-events-none px-4">
+          <div
+            role="status"
+            aria-label="窗前空间新手提示"
+            className="cs-panel-enter pointer-events-auto flex items-center gap-2.5 rounded-full border border-edge bg-surface/90 px-3.5 py-1.5 text-[11px] text-ink shadow-cs-1 backdrop-blur-md"
+          >
+            <span className="text-muted">
+              轻触伙伴或桌面小物可互动 · 右上角切换声景与双角色 ·{' '}
+              <kbd className="font-mono text-[10px] text-accent-ink">Alt+D</kbd> 随时译词
+            </span>
+            <button
+              type="button"
+              onClick={dismissOnboarding}
+              className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium bg-selected text-accent-ink hover:bg-hover transition-colors"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
       )}
 
       {hasReminderOverlay && (

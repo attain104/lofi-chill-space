@@ -358,6 +358,8 @@ export interface ScheduleItem {
   linkedTodoId?: string;
   /** Local YYYY-MM-DD when this schedule last fired to prevent duplicate alarms */
   lastTriggeredDate?: string;
+  /** Temporary one-shot snooze deadline (epoch ms) so snoozing never mutates recurring timeOfDay */
+  snoozedUntilEpochMs?: number;
   createdAt: number;
   updatedAt: number;
 }

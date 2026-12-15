@@ -697,6 +697,29 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
+const STATIC_TTS_PROXY_UNAVAILABLE_MSG =
+  '当前为纯静态网页环境，未启用本地在线语音代理（内置离线语音可正常使用，在线语音请使用桌面端）';
+
+async function parseTtsProxyJson<T>(res: Response): Promise<T> {
+  const contentType = res.headers?.get?.('content-type')?.toLowerCase() ?? '';
+  if (contentType.includes('text/html')) {
+    throw new Error(STATIC_TTS_PROXY_UNAVAILABLE_MSG);
+  }
+  if (typeof res.text === 'function') {
+    const raw = await res.text();
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('<!') || trimmed.toLowerCase().startsWith('<html')) {
+      throw new Error(STATIC_TTS_PROXY_UNAVAILABLE_MSG);
+    }
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      throw new Error('语音代理返回了无法解析的响应格式');
+    }
+  }
+  return (await res.json()) as T;
+}
+
 async function synthesizeViaEdge(
   text: string,
   resolved: ResolvedVoiceConfig,
@@ -724,10 +747,23 @@ async function synthesizeViaEdge(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({} as { error?: string }));
-    throw new Error(errBody.error || `本地语音代理不可用 (HTTP ${res.status})`);
+    let errMsg = '';
+    try {
+      const errBody = await parseTtsProxyJson<{ error?: string }>(res);
+      errMsg = typeof errBody?.error === 'string' ? errBody.error : '';
+    } catch (parseErr) {
+      if (parseErr instanceof Error && parseErr.message === STATIC_TTS_PROXY_UNAVAILABLE_MSG) {
+        throw parseErr;
+      }
+    }
+    throw new Error(
+      errMsg ||
+        (res.status === 404
+          ? STATIC_TTS_PROXY_UNAVAILABLE_MSG
+          : `本地语音代理不可用 (HTTP ${res.status})`),
+    );
   }
-  return (await res.json()) as TtsAudioPayload;
+  return await parseTtsProxyJson<TtsAudioPayload>(res);
 }
 
 async function synthesizeViaHttp(
@@ -766,10 +802,23 @@ async function synthesizeViaHttp(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({} as { error?: string }));
-    throw new Error(errBody.error || `自定义 TTS 请求失败 (HTTP ${res.status})`);
+    let errMsg = '';
+    try {
+      const errBody = await parseTtsProxyJson<{ error?: string }>(res);
+      errMsg = typeof errBody?.error === 'string' ? errBody.error : '';
+    } catch (parseErr) {
+      if (parseErr instanceof Error && parseErr.message === STATIC_TTS_PROXY_UNAVAILABLE_MSG) {
+        throw parseErr;
+      }
+    }
+    throw new Error(
+      errMsg ||
+        (res.status === 404
+          ? STATIC_TTS_PROXY_UNAVAILABLE_MSG
+          : `自定义 TTS 请求失败 (HTTP ${res.status})`),
+    );
   }
-  return (await res.json()) as TtsAudioPayload;
+  return await parseTtsProxyJson<TtsAudioPayload>(res);
 }
 
 class VoiceEngine {

@@ -81,6 +81,8 @@ interface ProductivityStoreState {
   /** Seconds credited in memory but not yet persisted */
   pendingFocusSec: number;
   pendingTodoId: string | null;
+  /** Per-round accumulated focus seconds by todo ID so pomodoro credit goes to the dominant task */
+  roundFocusByTodo: Record<string, number>;
 
   load: () => Promise<void>;
 
@@ -95,6 +97,7 @@ interface ProductivityStoreState {
   creditFocus: (sec?: number) => void;
   adjustActiveTodoFocus: (deltaSec: number) => Promise<void>;
   creditPomodoro: () => Promise<void>;
+  resetRoundFocusTracking: () => void;
   flushFocus: () => Promise<void>;
 
   addMemo: (content?: string) => string;
@@ -202,6 +205,7 @@ export const useProductivityStore = create<ProductivityStoreState>()(
       activeTodoId: null,
       pendingFocusSec: 0,
       pendingTodoId: null,
+      roundFocusByTodo: {},
 
       load: async () => {
         const [todos, memos, diaries, schedules, focusLogs] = await Promise.all([
@@ -286,7 +290,14 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         if (get().activeTodoId === id) {
           await get().setActiveTodo(null);
         }
-        set((s) => ({ todos: s.todos.filter((t) => t.id !== id) }));
+        set((s) => {
+          const nextRound = { ...s.roundFocusByTodo };
+          delete nextRound[id];
+          return {
+            todos: s.todos.filter((t) => t.id !== id),
+            roundFocusByTodo: nextRound,
+          };
+        });
         await deleteTodo(id);
       },
 
@@ -294,9 +305,14 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         if (get().pendingTodoId === id) {
           set({ pendingFocusSec: 0, pendingTodoId: null });
         }
-        set((s) => ({
-          todos: s.todos.map((t) => (t.id === id ? { ...t, focusSec: 0, pomodoros: 0 } : t)),
-        }));
+        set((s) => {
+          const nextRound = { ...s.roundFocusByTodo };
+          delete nextRound[id];
+          return {
+            todos: s.todos.map((t) => (t.id === id ? { ...t, focusSec: 0, pomodoros: 0 } : t)),
+            roundFocusByTodo: nextRound,
+          };
+        });
         await resetTodoFocusInDb(id);
       },
 
@@ -328,6 +344,10 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         set((s) => ({
           pendingTodoId: activeTodoId,
           pendingFocusSec: nextPending,
+          roundFocusByTodo: {
+            ...s.roundFocusByTodo,
+            [activeTodoId]: (s.roundFocusByTodo[activeTodoId] ?? 0) + sec,
+          },
           todos: s.todos.map((t) =>
             t.id === activeTodoId ? { ...t, focusSec: t.focusSec + sec } : t,
           ),
@@ -343,6 +363,13 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         if (!activeTodoId || deltaSec === 0) return;
         await get().flushFocus();
         set((s) => ({
+          roundFocusByTodo:
+            activeTodoId in s.roundFocusByTodo
+              ? {
+                  ...s.roundFocusByTodo,
+                  [activeTodoId]: Math.max(0, (s.roundFocusByTodo[activeTodoId] ?? 0) + deltaSec),
+                }
+              : s.roundFocusByTodo,
           todos: s.todos.map((t) =>
             t.id === activeTodoId
               ? { ...t, focusSec: Math.max(0, t.focusSec + deltaSec) }
@@ -353,14 +380,34 @@ export const useProductivityStore = create<ProductivityStoreState>()(
       },
 
       creditPomodoro: async () => {
-        const { activeTodoId } = get();
-        if (!activeTodoId) return;
+        const { activeTodoId, roundFocusByTodo, todos } = get();
+        // Credit the completed tomato to whichever open task received the most focus time this round
+        let winnerTodoId: string | null = null;
+        let maxSec = 0;
+        for (const [todoId, sec] of Object.entries(roundFocusByTodo)) {
+          if (sec <= maxSec) continue;
+          if (todos.some((t) => t.id === todoId && !t.completed)) {
+            maxSec = sec;
+            winnerTodoId = todoId;
+          }
+        }
+        const targetTodoId =
+          winnerTodoId ??
+          (activeTodoId && todos.some((t) => t.id === activeTodoId && !t.completed)
+            ? activeTodoId
+            : activeTodoId);
+        set({ roundFocusByTodo: {} });
+        if (!targetTodoId) return;
         set((s) => ({
           todos: s.todos.map((t) =>
-            t.id === activeTodoId ? { ...t, pomodoros: (t.pomodoros ?? 0) + 1 } : t,
+            t.id === targetTodoId ? { ...t, pomodoros: (t.pomodoros ?? 0) + 1 } : t,
           ),
         }));
-        await creditTodoFocus(activeTodoId, 0, 1);
+        await creditTodoFocus(targetTodoId, 0, 1);
+      },
+
+      resetRoundFocusTracking: () => {
+        set({ roundFocusByTodo: {} });
       },
 
       flushFocus: async () => {
@@ -515,18 +562,24 @@ export const useProductivityStore = create<ProductivityStoreState>()(
             ? patch.title.trim().slice(0, SCHEDULE_TITLE_MAX) || target.title
             : target.title;
         const nextRepeat = patch.repeat ?? target.repeat;
+        const nextTime =
+          patch.timeOfDay !== undefined
+            ? normalizeTimeOfDay(patch.timeOfDay)
+            : target.timeOfDay;
+        const nextDate =
+          nextRepeat === 'once'
+            ? (patch.date ?? target.date ?? toLocalDateKey())
+            : patch.date;
+        const scheduleTimeChanged = nextTime !== target.timeOfDay || nextDate !== target.date;
         const updated: ScheduleItem = {
           ...target,
           ...patch,
           title: nextTitle,
-          timeOfDay:
-            patch.timeOfDay !== undefined
-              ? normalizeTimeOfDay(patch.timeOfDay)
-              : target.timeOfDay,
-          date:
-            nextRepeat === 'once'
-              ? (patch.date ?? target.date ?? toLocalDateKey())
-              : patch.date,
+          timeOfDay: nextTime,
+          date: nextDate,
+          ...(scheduleTimeChanged
+            ? { lastTriggeredDate: undefined, snoozedUntilEpochMs: undefined }
+            : {}),
           updatedAt: Date.now(),
         };
         set((s) => ({
@@ -560,6 +613,7 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         const updated: ScheduleItem = {
           ...target,
           completedDates,
+          ...(!exists ? { snoozedUntilEpochMs: undefined } : {}),
           updatedAt: Date.now(),
         };
         set((s) => ({
@@ -570,10 +624,14 @@ export const useProductivityStore = create<ProductivityStoreState>()(
 
       markScheduleTriggeredToday: async (id, dateKey = toLocalDateKey()) => {
         const target = get().schedules.find((item) => item.id === id);
-        if (!target || target.lastTriggeredDate === dateKey) return;
+        if (!target) return;
+        if (target.lastTriggeredDate === dateKey && target.snoozedUntilEpochMs === undefined) {
+          return;
+        }
         const updated: ScheduleItem = {
           ...target,
           lastTriggeredDate: dateKey,
+          snoozedUntilEpochMs: undefined,
           updatedAt: Date.now(),
         };
         set((s) => ({
@@ -585,14 +643,13 @@ export const useProductivityStore = create<ProductivityStoreState>()(
       snoozeSchedule: async (id, minutes = 5) => {
         const target = get().schedules.find((item) => item.id === id);
         if (!target) return null;
-        const snoozeDate = new Date(Date.now() + Math.max(1, minutes) * 60_000);
+        const snoozeEpochMs = Date.now() + Math.max(1, minutes) * 60_000;
+        const snoozeDate = new Date(snoozeEpochMs);
         const hhmm = `${String(snoozeDate.getHours()).padStart(2, '0')}:${String(snoozeDate.getMinutes()).padStart(2, '0')}`;
-        const dateKey = toLocalDateKey(snoozeDate);
+        // Store a temporary one-shot snooze deadline so recurring daily/weekdays timeOfDay never drifts
         const updated: ScheduleItem = {
           ...target,
-          timeOfDay: hhmm,
-          date: target.repeat === 'once' ? dateKey : target.date,
-          lastTriggeredDate: undefined,
+          snoozedUntilEpochMs: snoozeEpochMs,
           enabled: true,
           updatedAt: Date.now(),
         };
@@ -647,7 +704,7 @@ export const useProductivityStore = create<ProductivityStoreState>()(
           window.clearTimeout(timerId);
         }
         diarySaveTimers.clear();
-        set({ pendingFocusSec: 0, pendingTodoId: null });
+        set({ pendingFocusSec: 0, pendingTodoId: null, roundFocusByTodo: {} });
       },
     }),
     {

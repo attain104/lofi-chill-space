@@ -18,7 +18,10 @@ import {
 } from '../store';
 import type { SaveSnapshotKind } from '../types';
 import { toLocalDateKey } from '../utils/date';
-import { isDesktopRuntime, writeNativeSaveSnapshot } from '../utils/desktopWindow';
+import {
+  isDesktopRuntime,
+  writeNativeSaveSnapshotWithStatus,
+} from '../utils/desktopWindow';
 
 const AUTO_SAVE_MIN_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -27,11 +30,15 @@ export interface CreateSnapshotResult {
   payload: ChillSpaceBackupPayload;
   deduplicated: boolean;
   syncedToDisk: boolean;
+  latestMirrored: boolean;
+  diskError?: string;
 }
 
 export interface SafeRestoreResult {
   summary: BackupImportSummary;
   rollbackSnapshot: SaveSnapshotMeta | null;
+  clearedCredentialKinds: Array<'ai' | 'voice'>;
+  diskWarning?: string;
 }
 
 function formatFilenameTimestamp(epochMs: number): string {
@@ -95,17 +102,37 @@ export async function createRollingSnapshot(
   });
 
   let syncedToDisk = false;
+  let latestMirrored = false;
+  let diskError: string | undefined;
+  const shouldMirrorLatest = kind !== 'pre-restore';
   if (options?.mirrorDisk !== false && isDesktopRuntime() && !deduplicated) {
     const filename = `${kind}-${formatFilenameTimestamp(record.createdAt)}.json`;
-    const meta = await writeNativeSaveSnapshot(
+    const writeRes = await writeNativeSaveSnapshotWithStatus(
       filename,
       JSON.stringify(payload, null, 2),
-      kind !== 'pre-restore',
+      shouldMirrorLatest,
     );
-    syncedToDisk = meta !== null;
+    if (writeRes.ok) {
+      syncedToDisk = true;
+      latestMirrored = shouldMirrorLatest ? writeRes.meta.latestMirrored !== false : true;
+      if (shouldMirrorLatest && writeRes.meta.latestMirrored === false) {
+        diskError = writeRes.meta.latestMirrorError
+          ? `最新镜像 latest.json 写入失败：${writeRes.meta.latestMirrorError}`
+          : '快照已写入，但更新 latest.json 失败';
+      }
+    } else {
+      diskError = writeRes.error;
+    }
   }
 
-  return { record, payload, deduplicated, syncedToDisk };
+  return {
+    record,
+    payload,
+    deduplicated,
+    syncedToDisk,
+    latestMirrored,
+    ...(diskError ? { diskError } : {}),
+  };
 }
 
 /**
@@ -142,8 +169,19 @@ export async function restoreBackupPayloadSafely(
 
   const summary = await importLocalBackup(payload);
 
+  const clearedCredentialKinds: Array<'ai' | 'voice'> = [];
   if (payload.preferences?.spaceSettings) {
+    const beforeSettings = useSpaceStore.getState().settings;
+    const hadAiKey = Boolean(beforeSettings.ai?.apiKey?.trim());
+    const hadVoiceKey = Boolean(beforeSettings.voice.customApiKey?.trim());
     useSpaceStore.getState().updateSettings(payload.preferences.spaceSettings);
+    const afterSettings = useSpaceStore.getState().settings;
+    if (hadAiKey && !afterSettings.ai?.apiKey?.trim()) {
+      clearedCredentialKinds.push('ai');
+    }
+    if (hadVoiceKey && !afterSettings.voice.customApiKey?.trim()) {
+      clearedCredentialKinds.push('voice');
+    }
   }
   if (payload.preferences?.timerSettings) {
     useTimerStore.getState().updateSettings(payload.preferences.timerSettings);
@@ -160,26 +198,46 @@ export async function restoreBackupPayloadSafely(
 
   await options.onDataRestored();
 
-  // Reconcile activeTodoId cleanly against the freshly reloaded todos list
+  // Reconcile activeTodoId explicitly against backup preferences (including null when backup had no active todo)
   const prod = useProductivityStore.getState();
-  const desiredTodoId = payload.preferences?.activeTodoId ?? null;
-  if (desiredTodoId && prod.todos.some((item) => item.id === desiredTodoId)) {
-    await prod.setActiveTodo(desiredTodoId);
-  } else if (prod.activeTodoId && !prod.todos.some((item) => item.id === prod.activeTodoId)) {
+  if (payload.preferences && 'activeTodoId' in payload.preferences) {
+    const desiredTodoId = payload.preferences.activeTodoId ?? null;
+    const validDesired =
+      desiredTodoId && prod.todos.some((item) => item.id === desiredTodoId && !item.completed)
+        ? desiredTodoId
+        : null;
+    await prod.setActiveTodo(validDesired);
+  } else if (
+    prod.activeTodoId &&
+    !prod.todos.some((item) => item.id === prod.activeTodoId && !item.completed)
+  ) {
     await prod.setActiveTodo(null);
   }
 
   // Mirror restored state into desktop latest.json so disk stays aligned with active DB
+  let diskWarning: string | undefined;
   if (isDesktopRuntime()) {
     const postRestore = await buildCurrentBackupPayload();
-    await writeNativeSaveSnapshot(
+    const mirrorRes = await writeNativeSaveSnapshotWithStatus(
       `restored-${formatFilenameTimestamp(Date.now())}.json`,
       JSON.stringify(postRestore, null, 2),
       true,
     );
+    if (!mirrorRes.ok) {
+      diskWarning = `数据已恢复，但同步写入本地磁盘失败：${mirrorRes.error}`;
+    } else if (mirrorRes.meta.latestMirrored === false) {
+      diskWarning = mirrorRes.meta.latestMirrorError
+        ? `数据已恢复，但更新 latest.json 失败：${mirrorRes.meta.latestMirrorError}`
+        : '数据已恢复，但更新 latest.json 失败';
+    }
   }
 
-  return { summary, rollbackSnapshot };
+  return {
+    summary,
+    rollbackSnapshot,
+    clearedCredentialKinds,
+    ...(diskWarning ? { diskWarning } : {}),
+  };
 }
 
 /**

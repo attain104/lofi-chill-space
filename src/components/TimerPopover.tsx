@@ -108,7 +108,7 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
     () => [
       {
         value: '',
-        label: openTodos.length > 0 ? '不绑定任务' : '暂无待办（在「效率抽屉」中添加）',
+        label: openTodos.length > 0 ? '不绑定任务' : '暂无待办（在右上角「待办与日程」中添加）',
       },
       ...openTodos.map((t) => ({ value: t.id, label: t.title })),
     ],

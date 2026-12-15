@@ -411,6 +411,16 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
                       {REPEAT_BADGE[item.repeat]}
                       {item.repeat === 'once' && item.date ? ` · ${item.date.slice(5)}` : ''}
                     </span>
+                    {typeof item.snoozedUntilEpochMs === 'number' &&
+                      item.snoozedUntilEpochMs > now.getTime() &&
+                      !doneToday && (
+                        <span className="rounded px-1.5 py-0.5 bg-selected text-accent-ink font-mono tabular-nums">
+                          延后至{' '}
+                          {`${String(new Date(item.snoozedUntilEpochMs).getHours()).padStart(2, '0')}:${String(
+                            new Date(item.snoozedUntilEpochMs).getMinutes(),
+                          ).padStart(2, '0')}`}
+                        </span>
+                      )}
                     {!relevant && <span>非今日日程</span>}
                     {item.remindWithVoice && (
                       <span className="inline-flex items-center gap-0.5 text-accent-ink">
