@@ -73,7 +73,7 @@ export interface DeskPropSpec {
   interactionLines?: Record<string, string[]>;
   motionOnClick?: RigMotionType;
   expressionOnClick?: RigExpressionId;
-  ambientEffect?: 'steam' | 'pulse-red' | 'candle-glow' | 'music-notes' | 'none';
+  ambientEffect?: 'steam' | 'pulse-red' | 'candle-glow' | 'music-notes' | 'hourglass-sand' | 'none';
   effectPivot?: RigPoint;
 }
 

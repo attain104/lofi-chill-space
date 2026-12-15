@@ -1171,6 +1171,13 @@
   animation: csColonPulse 1.6s ease-in-out infinite;
 }
 
+/* Pause all CSS infinite animations immediately when window/tab is hidden or shrunk to Q-Pet/Tray */
+[data-page-hidden='true'] *,
+[data-page-hidden='true'] *::before,
+[data-page-hidden='true'] *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-panel-enter,
   .cs-cinema-drift,

@@ -7,6 +7,7 @@ import type {
   BuiltinBackgroundId,
   SpaceTheme,
 } from '../types';
+import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
 import { AmbientParticlesCanvas } from './AmbientParticlesCanvas';
 
 interface AmbienceLayerProps {
@@ -60,10 +61,14 @@ export const AmbienceLayer = memo(function AmbienceLayer({
 }: AmbienceLayerProps) {
   const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
 
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const farRef = useRef<HTMLDivElement | null>(null);
+  const midRef = useRef<HTMLDivElement | null>(null);
+  const nearRef = useRef<HTMLDivElement | null>(null);
+  const sheenRef = useRef<HTMLDivElement | null>(null);
+  const vignetteRef = useRef<HTMLDivElement | null>(null);
   const glowRef = useRef<HTMLDivElement | null>(null);
-  const targetRef = useRef({ x: 0, y: 0 });
-  const currentRef = useRef({ x: 0, y: 0 });
+  const targetRef = useRef({ x: 0, y: 0, clientX: 0, clientY: 0, hasPointer: false });
+  const currentRef = useRef({ x: 0, y: 0, clientX: 0, clientY: 0 });
 
   const interactive = settings.interactiveBackground;
 
@@ -100,50 +105,125 @@ export const AmbienceLayer = memo(function AmbienceLayer({
   useEffect(() => {
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const rootEl = rootRef.current;
-    if (!interactive || prefersReducedMotion || !rootEl) {
-      rootEl?.style.setProperty('--cs-px', '0');
-      rootEl?.style.setProperty('--cs-py', '0');
+    const resetTransforms = () => {
+      targetRef.current.hasPointer = false;
+      if (farRef.current) farRef.current.style.transform = '';
+      if (midRef.current) midRef.current.style.transform = '';
+      if (nearRef.current) nearRef.current.style.transform = '';
+      if (sheenRef.current) sheenRef.current.style.transform = '';
+      if (vignetteRef.current) vignetteRef.current.style.transform = '';
       if (glowRef.current) glowRef.current.style.opacity = '0';
+    };
+
+    if (!interactive || prefersReducedMotion) {
+      resetTransforms();
       return;
     }
 
     let rafId = 0;
+    let hidden = getVisibilityState().hidden;
+
+    const applyTransforms = (px: number, py: number) => {
+      if (farRef.current) {
+        farRef.current.style.transform = `translate3d(${(px * 6).toFixed(2)}px, ${(py * 4).toFixed(2)}px, 0)`;
+      }
+      if (midRef.current) {
+        midRef.current.style.transform = `scale(1.035) translate3d(${(px * 14).toFixed(2)}px, ${(py * 9).toFixed(2)}px, 0)`;
+      }
+      if (nearRef.current) {
+        nearRef.current.style.transform = `translate3d(${(px * 26).toFixed(2)}px, ${(py * 16).toFixed(2)}px, 0)`;
+      }
+      if (sheenRef.current) {
+        sheenRef.current.style.transform = `translate3d(${(px * 22).toFixed(2)}px, ${(py * 12).toFixed(2)}px, 0)`;
+      }
+      if (vignetteRef.current) {
+        vignetteRef.current.style.transform = `scale(1.02) translate3d(${(px * -6).toFixed(2)}px, ${(py * -4).toFixed(2)}px, 0)`;
+      }
+      if (glowRef.current && targetRef.current.hasPointer) {
+        glowRef.current.style.transform = `translate3d(${currentRef.current.clientX.toFixed(1)}px, ${currentRef.current.clientY.toFixed(1)}px, 0)`;
+      }
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    // On-demand parallax loop: runs ONLY while pointer parallax is settling, 0% CPU when mouse is idle!
     const animate = () => {
+      rafId = 0;
+      if (hidden) return;
+
       const dx = targetRef.current.x - currentRef.current.x;
       const dy = targetRef.current.y - currentRef.current.y;
-      if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001) {
+      const gx = targetRef.current.clientX - currentRef.current.clientX;
+      const gy = targetRef.current.clientY - currentRef.current.clientY;
+      const parallaxMoving = Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001;
+      const glowMoving = targetRef.current.hasPointer && (Math.abs(gx) > 0.5 || Math.abs(gy) > 0.5);
+
+      if (parallaxMoving || glowMoving) {
         currentRef.current.x += dx * 0.065;
         currentRef.current.y += dy * 0.065;
-        rootEl.style.setProperty('--cs-px', currentRef.current.x.toFixed(4));
-        rootEl.style.setProperty('--cs-py', currentRef.current.y.toFixed(4));
+        currentRef.current.clientX += gx * 0.22;
+        currentRef.current.clientY += gy * 0.22;
+        applyTransforms(currentRef.current.x, currentRef.current.y);
+        rafId = window.requestAnimationFrame(animate);
+      } else {
+        currentRef.current.x = targetRef.current.x;
+        currentRef.current.y = targetRef.current.y;
+        currentRef.current.clientX = targetRef.current.clientX;
+        currentRef.current.clientY = targetRef.current.clientY;
+        applyTransforms(currentRef.current.x, currentRef.current.y);
       }
-      rafId = window.requestAnimationFrame(animate);
     };
-    rafId = window.requestAnimationFrame(animate);
+
+    const ensureLoop = () => {
+      if (!hidden && rafId === 0) {
+        rafId = window.requestAnimationFrame(animate);
+      }
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       const w = Math.max(1, window.innerWidth);
       const h = Math.max(1, window.innerHeight);
       targetRef.current.x = (e.clientX / w - 0.5) * 2;
       targetRef.current.y = (e.clientY / h - 0.5) * 2;
-
-      if (glowRef.current) {
-        glowRef.current.style.opacity = '1';
-        // keep: dynamic — pointer-following ambient light glow
-        glowRef.current.style.background = `radial-gradient(460px circle at ${((e.clientX / w) * 100).toFixed(1)}% ${((e.clientY / h) * 100).toFixed(1)}%, ${palette.accent}20, transparent 70%)`;
+      if (!targetRef.current.hasPointer) {
+        currentRef.current.clientX = e.clientX;
+        currentRef.current.clientY = e.clientY;
+        targetRef.current.hasPointer = true;
+        if (glowRef.current) {
+          glowRef.current.style.opacity = '1';
+          glowRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+        }
       }
+      targetRef.current.clientX = e.clientX;
+      targetRef.current.clientY = e.clientY;
+      ensureLoop();
     };
+
+    const unsubVisibility = subscribeVisibility((vis) => {
+      hidden = vis.hidden;
+      if (hidden) {
+        stopLoop();
+      } else {
+        ensureLoop();
+      }
+    });
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
+      unsubVisibility();
       window.removeEventListener('pointermove', onPointerMove);
     };
-  }, [interactive, palette.accent]);
+  }, [interactive]);
 
   const builtinId = settings.builtinImageId;
   const builtinArtUrl = builtinId !== 'none' ? SCENE_ART_PATHS[builtinId] : null;
@@ -152,32 +232,47 @@ export const AmbienceLayer = memo(function AmbienceLayer({
 
   return (
     <div
-      ref={rootRef}
       aria-hidden="true"
       className="fixed inset-0 z-0 pointer-events-none overflow-hidden transition-colors duration-500 bg-bg"
     >
-      {/* Outdoor Ghibli / Custom Painting with autonomous slow cinema drift + parallax */}
+      {/* LAYER 1 (Far Plane, 0.4x depth): Distant horizon / sky ambient glow wash */}
       {activeBgUrl && (
         <div
+          ref={farRef}
+          className="absolute -inset-6"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 28%, rgba(255, 240, 214, 0.08), transparent 62%)',
+          }}
+        />
+      )}
+
+      {/* LAYER 2 (Mid Plane, 1.0x depth): Outdoor Scenery Painting with slow cinema drift + parallax */}
+      {activeBgUrl && (
+        <div
+          ref={midRef}
           className="absolute inset-0"
           style={{
-            transform: interactive
-              ? 'translate3d(calc(var(--cs-px, 0) * 16px), calc(var(--cs-py, 0) * 11px), 0)'
-              : undefined,
+            transform: interactive ? 'scale(1.035)' : undefined,
           }}
         >
           <img
             src={activeBgUrl}
             alt=""
-            className="h-full w-full object-cover transition-all duration-700 cs-cinema-drift"
+            className="h-full w-full object-cover transition-opacity duration-700 cs-cinema-drift"
             style={{
               opacity: settings.backgroundOpacity,
-              filter: `blur(${settings.backgroundBlur}px)`,
+              filter: settings.backgroundBlur > 0 ? `blur(${settings.backgroundBlur}px)` : undefined,
             }}
           />
         </div>
       )}
 
+      {/* LAYER 3 (Near Plane, 1.85x depth): Foreground window light beams, bokeh & atmospheric parallax */}
+      <div
+        ref={nearRef}
+        className="absolute -inset-8"
+      >
       {/* Scene-specific living light overlays */}
       {!customImageUrl && builtinId === 'window-rain' && (
         <div
@@ -332,6 +427,20 @@ export const AmbienceLayer = memo(function AmbienceLayer({
           opacity={settings.backgroundOpacity}
         />
       )}
+      </div>
+
+      {/* Subtle glass pane reflection sheen (foreground depth cue on urban & rain scenes) */}
+      {activeBgUrl && !customImageUrl && (
+        <div
+          ref={sheenRef}
+          className="absolute -inset-6 opacity-50"
+          style={{
+            background:
+              'linear-gradient(118deg, rgba(255, 255, 255, 0.045) 0%, transparent 24%, rgba(255, 255, 255, 0.025) 48%, transparent 66%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
 
       {/* Theme-aware lighting wash & soundscape mood tint */}
       {activeBgUrl && (
@@ -352,20 +461,24 @@ export const AmbienceLayer = memo(function AmbienceLayer({
       {/* Subtle cozy interior edge vignette (clean unobstructed scenery) */}
       {activeBgUrl && (
         <div
-          className="absolute inset-0 transition-transform duration-300"
+          ref={vignetteRef}
+          className="absolute inset-0"
           style={{
-            transform: interactive
-              ? 'scale(1.02) translate3d(calc(var(--cs-px, 0) * -6px), calc(var(--cs-py, 0) * -4px), 0)'
-              : undefined,
+            transform: interactive ? 'scale(1.02)' : undefined,
             boxShadow: 'inset 0 0 110px 18px rgba(14, 11, 9, 0.34)',
           }}
         />
       )}
 
+      {/* Pre-painted GPU-composited pointer light glow (zero full-screen radial repaint on mousemove) */}
       <div
         ref={glowRef}
-        className="absolute inset-0 transition-opacity duration-500"
-        style={{ opacity: 0 }}
+        className="absolute left-[-460px] top-[-460px] h-[920px] w-[920px] transition-opacity duration-500 will-change-transform"
+        style={{
+          opacity: 0,
+          // keep: dynamic — pointer-following ambient light glow
+          background: `radial-gradient(circle, ${palette.accent}20 0%, transparent 70%)`,
+        }}
       />
     </div>
   );

@@ -1,3 +1,4 @@
+import { getRadialSprite, isRealCanvasContext } from '../../utils/canvasSprites';
 import type {
   DeskPropSpec,
   HairStyleAssets,
@@ -7,13 +8,91 @@ import type {
 } from '../companionRigTypes';
 import type { TalkVowel } from './behaviorController';
 import type { HairPhysicsOutput } from './hairPhysics';
+import { RIG_LAYER_BOUNDS } from './layerBounds';
 import {
   DEFAULT_RIG_MOTION_ENVELOPE,
+  hasRigAsset,
   resolveDeskPropState,
   type CompanionRuntimeState,
   type LoadedRigAssets,
 } from './manifest';
 import { clamp } from './mathAndSpring';
+
+const CANDLE_GLOW_STOPS = [
+  { offset: 0, color: 'rgba(255, 224, 150, 0.42)' },
+  { offset: 0.45, color: 'rgba(255, 176, 86, 0.18)' },
+  { offset: 1, color: 'rgba(255, 160, 72, 0)' },
+] as const;
+
+const PULSE_RED_STOPS = [
+  { offset: 0, color: 'rgba(255, 68, 68, 0.65)' },
+  { offset: 0.5, color: 'rgba(255, 52, 52, 0.22)' },
+  { offset: 1, color: 'rgba(255, 52, 52, 0)' },
+] as const;
+
+const PROP_STEAM_STOPS = [
+  { offset: 0, color: 'rgba(255, 250, 244, 1)' },
+  { offset: 1, color: 'rgba(255, 250, 244, 0)' },
+] as const;
+
+const MUSIC_NOTE_STOPS = [
+  { offset: 0, color: 'rgba(255, 236, 196, 1)' },
+  { offset: 1, color: 'rgba(255, 236, 196, 0)' },
+] as const;
+
+const SAND_MOUND_STOPS = [
+  { offset: 0, color: 'rgba(246, 241, 230, 0.42)' },
+  { offset: 0.65, color: 'rgba(218, 211, 196, 0.18)' },
+  { offset: 1, color: 'rgba(218, 211, 196, 0)' },
+] as const;
+
+const PROP_SHADOW_STOPS = [
+  { offset: 0, color: 'rgba(20, 14, 10, 0.24)' },
+  { offset: 0.65, color: 'rgba(20, 14, 10, 0.1)' },
+  { offset: 1, color: 'rgba(20, 14, 10, 0)' },
+] as const;
+
+const PROP_HOVER_STOPS = [
+  { offset: 0, color: 'rgba(255, 240, 206, 0.18)' },
+  { offset: 1, color: 'rgba(255, 240, 206, 0)' },
+] as const;
+
+const CHEEK_BLUSH_STOPS = [
+  { offset: 0, color: 'rgba(244, 128, 122, 1)' },
+  { offset: 0.6, color: 'rgba(244, 138, 132, 0.42)' },
+  { offset: 1, color: 'rgba(244, 138, 132, 0)' },
+] as const;
+
+const LENS_GLINT_STOPS = [
+  { offset: 0, color: 'rgba(255, 252, 244, 1)' },
+  { offset: 0.45, color: 'rgba(232, 242, 255, 0.45)' },
+  { offset: 1, color: 'rgba(232, 242, 255, 0)' },
+] as const;
+
+export interface StaticBackdropCache {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  key: string;
+  assetsRef: LoadedRigAssets | null;
+}
+
+export function createStaticBackdropCache(
+  width: number,
+  height: number,
+): StaticBackdropCache | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext('2d');
+  } catch {
+    return null;
+  }
+  if (!ctx) return null;
+  return { canvas, ctx, key: '', assetsRef: null };
+}
 
 /**
  * Exact horizontal back-edge outline of the static wooden desk in room-desk.webp (1344x756).
@@ -34,10 +113,12 @@ export interface RenderRigHierarchyInput {
   talkVowel: TalkVowel;
   hopOffsetY: number;
   adjustGlassesWeight?: number;
+  writingSpeakWeight?: number;
   time: number;
   lampFade: number;
   manualMode: boolean;
   vis: RigLayerVisibility;
+  staticBackdrop?: StaticBackdropCache | null;
 }
 
 export interface RenderRigHierarchyResult {
@@ -65,6 +146,10 @@ function renderDeskPropAmbientEffect(
   stateKey: string,
   state: CompanionRuntimeState,
   time: number,
+  useSprites: boolean,
+  nowMs: number,
+  bounds?: { dx: number; dy: number; renderW: number; renderH: number },
+  suppressFlow = false,
 ) {
   const effect = prop.ambientEffect;
   if (!effect || effect === 'none') return;
@@ -82,16 +167,22 @@ function renderDeskPropAmbientEffect(
       1 +
       (Math.sin(time * 5.2) * 0.08 + Math.sin(time * 8.7 + 1.1) * 0.05) * motionScale;
     const radius = 58 * flicker;
+    const sprite = useSprites ? getRadialSprite('rig-candle-glow', 128, CANDLE_GLOW_STOPS) : null;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    const grad = ctx.createRadialGradient(pivot.x, pivot.y, 2, pivot.x, pivot.y, radius);
-    grad.addColorStop(0, `rgba(255, 224, 150, ${0.42 * flicker})`);
-    grad.addColorStop(0.45, `rgba(255, 176, 86, ${0.18 * flicker})`);
-    grad.addColorStop(1, 'rgba(255, 160, 72, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(pivot.x, pivot.y, radius, 0, Math.PI * 2);
-    ctx.fill();
+    if (sprite) {
+      ctx.globalAlpha = Math.min(1, flicker);
+      ctx.drawImage(sprite, pivot.x - radius, pivot.y - radius, radius * 2, radius * 2);
+    } else {
+      const grad = ctx.createRadialGradient(pivot.x, pivot.y, 2, pivot.x, pivot.y, radius);
+      grad.addColorStop(0, `rgba(255, 224, 150, ${0.42 * flicker})`);
+      grad.addColorStop(0.45, `rgba(255, 176, 86, ${0.18 * flicker})`);
+      grad.addColorStop(1, 'rgba(255, 160, 72, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pivot.x, pivot.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
@@ -99,16 +190,22 @@ function renderDeskPropAmbientEffect(
   if (effect === 'pulse-red') {
     if (stateKey !== 'active' && stateKey !== 'on') return;
     const pulse = 0.38 + 0.62 * (0.5 + 0.5 * Math.sin(time * 3.8 * (state.reducedMotion ? 0.5 : 1)));
+    const sprite = useSprites ? getRadialSprite('rig-pulse-red', 48, PULSE_RED_STOPS) : null;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    const halo = ctx.createRadialGradient(pivot.x, pivot.y, 1, pivot.x, pivot.y, 16);
-    halo.addColorStop(0, `rgba(255, 68, 68, ${0.65 * pulse})`);
-    halo.addColorStop(0.5, `rgba(255, 52, 52, ${0.22 * pulse})`);
-    halo.addColorStop(1, 'rgba(255, 52, 52, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(pivot.x, pivot.y, 16, 0, Math.PI * 2);
-    ctx.fill();
+    if (sprite) {
+      ctx.globalAlpha = pulse;
+      ctx.drawImage(sprite, pivot.x - 16, pivot.y - 16, 32, 32);
+    } else {
+      const halo = ctx.createRadialGradient(pivot.x, pivot.y, 1, pivot.x, pivot.y, 16);
+      halo.addColorStop(0, `rgba(255, 68, 68, ${0.65 * pulse})`);
+      halo.addColorStop(0.5, `rgba(255, 52, 52, ${0.22 * pulse})`);
+      halo.addColorStop(1, 'rgba(255, 52, 52, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(pivot.x, pivot.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.save();
@@ -122,6 +219,7 @@ function renderDeskPropAmbientEffect(
 
   if (effect === 'steam') {
     if (stateKey === 'off') return;
+    const sprite = useSprites ? getRadialSprite('rig-prop-steam', 48, PROP_STEAM_STOPS) : null;
     ctx.save();
     for (let i = 0; i < 3; i += 1) {
       const t = (time * 0.34 + i / 3) % 1;
@@ -129,13 +227,18 @@ function renderDeskPropAmbientEffect(
       const cy = pivot.y - t * 44;
       const rad = 6 + t * 11;
       const alpha = Math.sin(t * Math.PI) * 0.16;
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      grad.addColorStop(0, `rgba(255, 250, 244, ${alpha})`);
-      grad.addColorStop(1, 'rgba(255, 250, 244, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.fill();
+      if (sprite) {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, cx - rad, cy - rad, rad * 2, rad * 2);
+      } else {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+        grad.addColorStop(0, `rgba(255, 250, 244, ${alpha})`);
+        grad.addColorStop(1, 'rgba(255, 250, 244, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
     return;
@@ -147,21 +250,162 @@ function renderDeskPropAmbientEffect(
       stateKey === 'active' ||
       (prop.stateOrder.length <= 1 && state.musicPlaying);
     if (!isPlayingProp) return;
+    const sprite = useSprites ? getRadialSprite('rig-music-note', 32, MUSIC_NOTE_STOPS) : null;
     ctx.save();
     for (let i = 0; i < 2; i += 1) {
       const t = (time * 0.38 + i * 0.5) % 1;
       const cx = pivot.x + Math.sin(t * Math.PI * 2 + i * 2.1) * 9 * motionScale;
       const cy = pivot.y - 8 - t * 34;
       const alpha = Math.sin(t * Math.PI) * 0.45;
-      const r = 3.2 + t * 2.6;
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2);
-      grad.addColorStop(0, `rgba(255, 236, 196, ${alpha})`);
-      grad.addColorStop(1, 'rgba(255, 236, 196, 0)');
-      ctx.fillStyle = grad;
+      const r = (3.2 + t * 2.6) * 2.2;
+      if (sprite) {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, cx - r, cy - r, r * 2, r * 2);
+      } else {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        grad.addColorStop(0, `rgba(255, 236, 196, ${alpha})`);
+        grad.addColorStop(1, 'rgba(255, 236, 196, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (effect === 'hourglass-sand') {
+    if (suppressFlow) return;
+    const dx = bounds?.dx ?? rect.minX;
+    const dy = bounds?.dy ?? rect.minY;
+    const renderW = bounds?.renderW ?? Math.max(1, rect.maxX - rect.minX);
+    const renderH = bounds?.renderH ?? Math.max(1, rect.maxY - rect.minY);
+    const cx = dx + renderW * 0.5;
+    const neckY = dy + renderH * 0.495;
+    const lowerFloorY = dy + renderH * 0.81;
+
+    // Derive gentle progress: tie to active Pomodoro progress when focusing,
+    // or run a calm 36s continuous ambient sand cycle otherwise (restarts cleanly on click-flip).
+    const flipAtMs = state.propFlipAtMs?.[prop.id] ?? 0;
+    const sinceFlipSec = flipAtMs > 0 ? Math.max(0, (nowMs - flipAtMs) / 1000) : null;
+    let flowProgress: number;
+    if (
+      typeof state.timerProgress === 'number' &&
+      Number.isFinite(state.timerProgress) &&
+      (sinceFlipSec === null || sinceFlipSec > 18)
+    ) {
+      flowProgress = Math.min(0.95, Math.max(0.06, state.timerProgress));
+    } else {
+      const cycleSec = sinceFlipSec !== null ? sinceFlipSec : time;
+      const rawPhase = (cycleSec % 36) / 36;
+      // Smooth continuous fill with soft ease near full/empty
+      flowProgress = 0.08 + 0.84 * (0.5 - 0.5 * Math.cos(rawPhase * Math.PI));
+    }
+
+    const grainSpeed = (state.pose === 'focus' ? 2.5 : 1.75) * (state.reducedMotion ? 0.42 : 1);
+    const moundPeakY = lowerFloorY - renderH * (0.05 + flowProgress * 0.095);
+    const streamLen = Math.max(4, moundPeakY - neckY);
+    const upperSurfaceY = dy + renderH * (0.31 + flowProgress * 0.095);
+
+    ctx.save();
+
+    // 1) Subtle sinking shimmer along the upper bulb sand surface
+    const upperRx = renderW * (0.19 - flowProgress * 0.075);
+    if (upperRx > 1.5) {
+      const rimPulse = 0.22 + 0.12 * Math.sin(time * 2.4);
+      ctx.fillStyle = `rgba(244, 238, 224, ${rimPulse})`;
       ctx.beginPath();
-      ctx.arc(cx, cy, r * 2.2, 0, Math.PI * 2);
+      ctx.ellipse(cx, upperSurfaceY, upperRx, Math.max(1.2, renderH * 0.016), 0, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // 2) Continuous translucent fine sand filament from neck to lower mound peak
+    const streamW = Math.max(1.1, renderW * 0.022);
+    const streamAlpha = 0.46 + 0.14 * Math.sin(time * 7.5 * (state.reducedMotion ? 0.4 : 1));
+    ctx.fillStyle = `rgba(232, 224, 206, ${streamAlpha})`;
+    ctx.fillRect(cx - streamW * 0.5, neckY, streamW, streamLen);
+
+    // 3) Animated falling micro-grains streaming downward through the pinch
+    const grainCount = 7;
+    ctx.fillStyle = '#faf5e8';
+    for (let i = 0; i < grainCount; i += 1) {
+      const phase = (time * grainSpeed + i / grainCount) % 1;
+      const gy = neckY + phase * streamLen;
+      const gx =
+        cx + Math.sin(phase * Math.PI * 3 + i * 2.3) * (renderW * 0.014) * motionScale;
+      const alpha = Math.sin(phase * Math.PI) * 0.88;
+      const r = 0.85 + (i % 2) * 0.35;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 4) Soft rising pale-silver sand mound accent & landing micro-sparkle at apex
+    const moundRx = renderW * (0.12 + flowProgress * 0.085);
+    const moundRy = renderH * (0.026 + flowProgress * 0.032);
+    const moundSprite = useSprites ? getRadialSprite('rig-sand-mound', 64, SAND_MOUND_STOPS) : null;
+    if (moundSprite) {
+      ctx.drawImage(
+        moundSprite,
+        cx - moundRx,
+        moundPeakY + moundRy * 0.5 - moundRy,
+        moundRx * 2,
+        moundRy * 2,
+      );
+    } else {
+      const moundGrad = ctx.createRadialGradient(
+        cx,
+        moundPeakY + moundRy * 0.3,
+        0.5,
+        cx,
+        moundPeakY + moundRy * 0.5,
+        Math.max(4, moundRx),
+      );
+      moundGrad.addColorStop(0, 'rgba(246, 241, 230, 0.42)');
+      moundGrad.addColorStop(0.65, 'rgba(218, 211, 196, 0.18)');
+      moundGrad.addColorStop(1, 'rgba(218, 211, 196, 0)');
+      ctx.fillStyle = moundGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, moundPeakY + moundRy * 0.5, moundRx, moundRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3 tiny bouncing grains at the impact tip
+    ctx.fillStyle = '#fffaee';
+    for (let j = 0; j < 3; j += 1) {
+      const bouncePhase = (time * 3.1 * (state.reducedMotion ? 0.4 : 1) + j * 0.33) % 1;
+      const dir = j === 0 ? -1 : j === 1 ? 1 : 0.35;
+      const bx = cx + dir * bouncePhase * renderW * 0.055;
+      const by = moundPeakY - Math.sin(bouncePhase * Math.PI) * 2.2 + bouncePhase * 2.6;
+      const bAlpha = (1 - bouncePhase) * 0.72;
+      ctx.globalAlpha = bAlpha;
+      ctx.beginPath();
+      ctx.arc(bx, by, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 5) Gentle periodic glass specular sheen gliding along the curved glass bulb
+    const glintCycle = (time * 0.22) % 1;
+    if (glintCycle < 0.28) {
+      const u = glintCycle / 0.28;
+      const gAlpha = Math.sin(u * Math.PI) * 0.28 * motionScale;
+      const gy = dy + renderH * (0.24 + u * 0.54);
+      const gx = dx + renderW * 0.34;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.translate(gx, gy);
+      ctx.rotate(-0.28);
+      ctx.fillStyle = `rgba(245, 252, 255, ${gAlpha})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, renderW * 0.032, renderH * 0.065, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 }
@@ -173,10 +417,22 @@ function renderDeskPropsLayer(
   state: CompanionRuntimeState,
   time: number,
   layer: 'behind-body' | 'front-desk',
+  useSprites: boolean,
+  nowMs: number,
 ) {
-  const activeProps = getActiveDeskProps(manifest, state);
-  for (const prop of activeProps) {
-    if (prop.layer !== layer) continue;
+  const props = manifest.deskProps;
+  if (!props || props.length === 0) return;
+  const unlocked = state.unlockedDeskPropIds;
+  const unlockedSet =
+    unlocked instanceof Set ? unlocked : unlocked ? new Set(unlocked) : null;
+  const shadowSprite = useSprites ? getRadialSprite('rig-prop-shadow', 64, PROP_SHADOW_STOPS) : null;
+  const hoverSprite = useSprites ? getRadialSprite('rig-prop-hover', 64, PROP_HOVER_STOPS) : null;
+
+  for (let i = 0; i < props.length; i += 1) {
+    const prop = props[i];
+    if (!prop || prop.layer !== layer) continue;
+    const isUnlocked = unlockedSet ? unlockedSet.has(prop.id) : !prop.unlockMilestoneId;
+    if (!isUnlocked) continue;
     const stateKey = resolveDeskPropState(prop, manifest.id, state.deskPropStates);
     const assetUrl = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
     if (!assetUrl) continue;
@@ -202,36 +458,75 @@ function renderDeskPropsLayer(
     const baseY = dy + renderH - 2;
 
     // Grounded soft contact shadow
-    ctx.save();
     const shadowRx = Math.max(10, renderW * 0.42);
     const shadowRy = Math.max(4, renderH * 0.085);
-    const shadowGrad = ctx.createRadialGradient(cx, baseY, 1, cx, baseY, shadowRx);
-    shadowGrad.addColorStop(0, 'rgba(20, 14, 10, 0.24)');
-    shadowGrad.addColorStop(0.65, 'rgba(20, 14, 10, 0.1)');
-    shadowGrad.addColorStop(1, 'rgba(20, 14, 10, 0)');
-    ctx.fillStyle = shadowGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, baseY, shadowRx, shadowRy, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Subtle hover highlight halo
-    if (state.hoveredPropId === prop.id) {
+    if (shadowSprite) {
+      ctx.drawImage(shadowSprite, cx - shadowRx, baseY - shadowRy, shadowRx * 2, shadowRy * 2);
+    } else {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      const hoverR = Math.max(renderW, renderH) * 0.62;
-      const hoverGrad = ctx.createRadialGradient(cx, dy + renderH * 0.5, 4, cx, dy + renderH * 0.5, hoverR);
-      hoverGrad.addColorStop(0, 'rgba(255, 240, 206, 0.18)');
-      hoverGrad.addColorStop(1, 'rgba(255, 240, 206, 0)');
-      ctx.fillStyle = hoverGrad;
+      const shadowGrad = ctx.createRadialGradient(cx, baseY, 1, cx, baseY, shadowRx);
+      shadowGrad.addColorStop(0, 'rgba(20, 14, 10, 0.24)');
+      shadowGrad.addColorStop(0.65, 'rgba(20, 14, 10, 0.1)');
+      shadowGrad.addColorStop(1, 'rgba(20, 14, 10, 0)');
+      ctx.fillStyle = shadowGrad;
       ctx.beginPath();
-      ctx.arc(cx, dy + renderH * 0.5, hoverR, 0, Math.PI * 2);
+      ctx.ellipse(cx, baseY, shadowRx, shadowRy, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    ctx.drawImage(img, dx, dy, renderW, renderH);
-    renderDeskPropAmbientEffect(ctx, prop, stateKey, state, time);
+    // Subtle hover highlight halo
+    if (state.hoveredPropId === prop.id) {
+      const hoverR = Math.max(renderW, renderH) * 0.62;
+      const midY = dy + renderH * 0.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      if (hoverSprite) {
+        ctx.drawImage(hoverSprite, cx - hoverR, midY - hoverR, hoverR * 2, hoverR * 2);
+      } else {
+        const hoverGrad = ctx.createRadialGradient(cx, midY, 4, cx, midY, hoverR);
+        hoverGrad.addColorStop(0, 'rgba(255, 240, 206, 0.18)');
+        hoverGrad.addColorStop(1, 'rgba(255, 240, 206, 0)');
+        ctx.fillStyle = hoverGrad;
+        ctx.beginPath();
+        ctx.arc(cx, midY, hoverR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Check optional one-shot 180° physical flip animation (e.g. clicking the desk hourglass)
+    const flipAtMs =
+      prop.ambientEffect === 'hourglass-sand' ? (state.propFlipAtMs?.[prop.id] ?? 0) : 0;
+    const flipElapsedSec = flipAtMs > 0 ? (nowMs - flipAtMs) / 1000 : -1;
+    const FLIP_DURATION_SEC = 0.65;
+    const isFlipping = flipElapsedSec >= 0 && flipElapsedSec < FLIP_DURATION_SEC;
+
+    if (isFlipping) {
+      const u = flipElapsedSec / FLIP_DURATION_SEC;
+      const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      const liftY = -Math.sin(u * Math.PI) * (state.reducedMotion ? 3.5 : 10);
+      const midY = dy + renderH * 0.5;
+      ctx.save();
+      ctx.translate(cx, midY + liftY);
+      ctx.rotate(eased * Math.PI);
+      ctx.drawImage(img, -renderW * 0.5, -renderH * 0.5, renderW, renderH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, dx, dy, renderW, renderH);
+    }
+
+    renderDeskPropAmbientEffect(
+      ctx,
+      prop,
+      stateKey,
+      state,
+      time,
+      useSprites,
+      nowMs,
+      { dx, dy, renderW, renderH },
+      isFlipping,
+    );
   }
 }
 
@@ -251,53 +546,116 @@ export function renderRigHierarchy({
   talkVowel,
   hopOffsetY,
   adjustGlassesWeight = 0,
+  writingSpeakWeight = 1,
   time,
   lampFade,
   manualMode,
   vis,
+  staticBackdrop = null,
 }: RenderRigHierarchyInput): RenderRigHierarchyResult {
   const { bangsSwayX, bangsSwayRot, sideLRot, sideRRot, backHairX, backHairRot } = hairPhysics;
   const W = manifest.width;
   const H = manifest.height;
   const deskBackEdgeY = manifest.deskBackEdgeY ?? DESK_BACK_EDGE_Y;
+  const useSprites = isRealCanvasContext(ctx);
+  const nowMs = state.propFlipAtMs ? Date.now() : 0;
   ctx.clearRect(0, 0, W, H);
 
-  const drawImg = (url: string, alpha = 1) => {
+  const drawImgTo = (targetCtx: CanvasRenderingContext2D, url: string, alpha = 1) => {
+    if (alpha <= 0.005) return;
+    const trimmedBitmap = assets.bitmaps?.get(url);
     const img = assets.images.get(url);
-    if (!img || alpha <= 0.005) return;
+    if (!trimmedBitmap && !img) return;
+
+    const blit = () => {
+      if (trimmedBitmap) {
+        targetCtx.drawImage(
+          trimmedBitmap.bitmap,
+          trimmedBitmap.x,
+          trimmedBitmap.y,
+          trimmedBitmap.w,
+          trimmedBitmap.h,
+        );
+        return;
+      }
+      if (!img) return;
+      const bound = RIG_LAYER_BOUNDS[url];
+      if (bound && img.naturalWidth === W && img.naturalHeight === H) {
+        targetCtx.drawImage(
+          img,
+          bound.x,
+          bound.y,
+          bound.w,
+          bound.h,
+          bound.x,
+          bound.y,
+          bound.w,
+          bound.h,
+        );
+      } else {
+        targetCtx.drawImage(img, 0, 0, W, H);
+      }
+    };
+
     if (alpha < 0.995) {
-      const prev = ctx.globalAlpha;
-      ctx.globalAlpha = prev * alpha;
-      ctx.drawImage(img, 0, 0, W, H);
-      ctx.globalAlpha = prev;
+      const prev = targetCtx.globalAlpha;
+      targetCtx.globalAlpha = prev * alpha;
+      blit();
+      targetCtx.globalAlpha = prev;
     } else {
-      ctx.drawImage(img, 0, 0, W, H);
+      blit();
     }
   };
 
-  // ---- LAYER A: Grounded static room, window frame, curtain, chair back, wooden desk ----
+  const drawImg = (url: string, alpha = 1) => drawImgTo(ctx, url, alpha);
+
+  // ---- LAYER A + static LAYER B: Room desk, relit desk, lamp & desk mug ----
   const litDeskUrl = manifest.staticLayers.roomDeskLit;
-  const hasLitDesk = Boolean(litDeskUrl && assets.images.has(litDeskUrl));
-  if (vis.roomDesk) {
-    drawImg(manifest.staticLayers.roomDesk);
-    if (hasLitDesk && litDeskUrl && lampFade > 0.005) {
-      drawImg(litDeskUrl, clamp(lampFade, 0, 1));
+  const hasLitDesk = Boolean(litDeskUrl && hasRigAsset(assets, litDeskUrl));
+  const hasBreakBody = hasRigAsset(assets, manifest.bodies.break);
+  const showDeskMug = vis.mugDesk && !(state.pose === 'break' && hasBreakBody);
+
+  if (useSprites && staticBackdrop) {
+    const quantizedLampFade = hasLitDesk && lampFade > 0.005 ? Math.round(clamp(lampFade, 0, 1) * 200) : 0;
+    const cacheKey = `${manifest.id}|${W}x${H}|${vis.roomDesk ? 1 : 0}|${vis.lamp ? 1 : 0}|${showDeskMug ? 1 : 0}|${state.lampLit ? 1 : 0}|${quantizedLampFade}`;
+    if (staticBackdrop.assetsRef !== assets || staticBackdrop.key !== cacheKey) {
+      const bctx = staticBackdrop.ctx;
+      bctx.clearRect(0, 0, W, H);
+      if (vis.roomDesk) {
+        drawImgTo(bctx, manifest.staticLayers.roomDesk);
+        if (hasLitDesk && litDeskUrl && lampFade > 0.005) {
+          drawImgTo(bctx, litDeskUrl, clamp(lampFade, 0, 1));
+        }
+      }
+      if (vis.lamp) {
+        drawImgTo(bctx, state.lampLit ? manifest.staticLayers.lampOn : manifest.staticLayers.lampOff);
+      }
+      if (showDeskMug) {
+        drawImgTo(bctx, manifest.staticLayers.mugDesk);
+      }
+      staticBackdrop.assetsRef = assets;
+      staticBackdrop.key = cacheKey;
+    }
+    ctx.drawImage(staticBackdrop.canvas, 0, 0);
+  } else {
+    if (vis.roomDesk) {
+      drawImg(manifest.staticLayers.roomDesk);
+      if (hasLitDesk && litDeskUrl && lampFade > 0.005) {
+        drawImg(litDeskUrl, clamp(lampFade, 0, 1));
+      }
+    }
+    if (vis.lamp) {
+      const lampUrl = state.lampLit
+        ? manifest.staticLayers.lampOn
+        : manifest.staticLayers.lampOff;
+      drawImg(lampUrl);
+    }
+    if (showDeskMug) {
+      drawImg(manifest.staticLayers.mugDesk);
     }
   }
-
-  // ---- LAYER B: Real ON/OFF desk lamp, clean steam-free desk mug & behind-body desk props ----
-  if (vis.lamp) {
-    const lampUrl = state.lampLit
-      ? manifest.staticLayers.lampOn
-      : manifest.staticLayers.lampOff;
-    drawImg(lampUrl);
-  }
-  const hasBreakBody = assets.images.has(manifest.bodies.break);
-  if (vis.mugDesk && !(state.pose === 'break' && hasBreakBody)) {
-    drawImg(manifest.staticLayers.mugDesk);
-  }
   if (vis.roomDesk) {
-    renderDeskPropsLayer(ctx, manifest, assets, state, time, 'behind-body');
+    renderDeskPropsLayer(ctx, manifest, assets, state, time, 'behind-body', useSprites, nowMs);
   }
 
   // ---- LAYER C: Hierarchical 2.5D Rig (anchored cleanly at desk contact!) ----
@@ -320,9 +678,12 @@ export function renderRigHierarchy({
     (state.pose === 'focus' ? 0.0085 : state.pose === 'doze' ? 0.0125 : 0.0115) *
     (state.reducedMotion ? 0.6 : 1);
   const bodyShiftX = cur.bodyX * maxBodyShiftX;
-  const bodyShiftY = hopOffsetY * 0.65;
+  // Elbows & forearms stay 100% anchored to the wooden desk (never lift body off desk!)
+  const bodyShiftY = 0;
   const bodyRotRad = cur.bodyZ * maxBodyRotRad;
-  const bodyScaleY = 1 + breathDelta * breathScaleAmp;
+  // Subtle joyful chest lift during seated hop without detaching elbows from tabletop
+  const hopChestLift = hopOffsetY < 0 ? Math.min(0.009, (-hopOffsetY / 3.2) * 0.008) : 0;
+  const bodyScaleY = 1 + breathDelta * breathScaleAmp + hopChestLift;
   const bodyScaleX = 1 - breathDelta * (breathScaleAmp * 0.28);
   const invBodyScaleX = 1 / bodyScaleX;
   const invBodyScaleY = 1 / bodyScaleY;
@@ -331,7 +692,7 @@ export function renderRigHierarchy({
   const headShiftX = cur.headX * maxHeadShiftX;
   const rawHeadShiftY = cur.headY * maxHeadShiftY;
   const headShiftY =
-    (rawHeadShiftY < 0 ? rawHeadShiftY * headPitchUpScale : rawHeadShiftY) + hopOffsetY * 0.35;
+    (rawHeadShiftY < 0 ? rawHeadShiftY * headPitchUpScale : rawHeadShiftY) + hopOffsetY * 0.45;
   const headRotRad = cur.headZ * maxHeadRotRad;
   // Subtle 2.5D foreshortening proportional to the character's lateral/vertical envelope
   const foreshortenXScale = clamp(maxHeadShiftX / 8.5, 0.4, 1);
@@ -363,9 +724,9 @@ export function renderRigHierarchy({
     ctx.translate(-pivots.neck.x, -pivots.neck.y);
 
     const bp = hairSpec.backPivot;
-    // Root-anchored Live2D shear: top crown stays locked to skull while lower hair tips flow naturally
-    const backParallaxX = -cur.headX * 4.0 + backHairX * 0.18;
-    const backParallaxY = -cur.headY * 2.2;
+    // Root-anchored Live2D shear: subtle grounded depth parallax without separating crown roots
+    const backParallaxX = -cur.headX * 2.4 + backHairX * 0.16;
+    const backParallaxY = -cur.headY * 0.9;
     const backShearX = clamp(backHairX * 0.0085, -0.055, 0.055);
     ctx.translate(bp.x + backParallaxX, bp.y + backParallaxY);
     ctx.rotate(backHairRot * 0.68);
@@ -390,7 +751,12 @@ export function renderRigHierarchy({
   const focusPenUrl = manifest.foregroundArms?.focusPen;
   const useAnimatedFocusPen =
     state.pose === 'focus' &&
-    Boolean(focusBaseUrl && focusPenUrl && assets.images.has(focusBaseUrl) && assets.images.has(focusPenUrl));
+    Boolean(
+      focusBaseUrl &&
+        focusPenUrl &&
+        hasRigAsset(assets, focusBaseUrl) &&
+        hasRigAsset(assets, focusPenUrl),
+    );
 
   if (vis.body) {
     if (useAnimatedFocusPen && focusBaseUrl && focusPenUrl) {
@@ -408,13 +774,13 @@ export function renderRigHierarchy({
               : 0;
       const baseWriteWeight = manualMode
         ? clamp(cur.writingMotion, 0, 1)
-        : (state.speaking ? 0.18 : 1) * burstEnv;
+        : writingSpeakWeight * burstEnv;
       const writeWeight = baseWriteWeight * (state.reducedMotion ? 0.45 : 1);
 
       const penPivot = manifest.foregroundArms?.focusPenPivot ?? { x: 515, y: 625 };
-      const penDx = (Math.sin(time * 2.4) * 1.45 + Math.sin(time * 5.1) * 0.95) * writeWeight;
-      const penDy = (Math.cos(time * 4.7) * 0.85 + Math.sin(time * 2.1) * 0.45) * writeWeight;
-      const penRot = Math.sin(time * 3.8 + 0.6) * 0.018 * writeWeight;
+      const penDx = (Math.sin(time * 2.4) * 1.15 + Math.sin(time * 5.1) * 0.72) * writeWeight;
+      const penDy = (Math.cos(time * 4.7) * 0.62 + Math.sin(time * 2.1) * 0.32) * writeWeight;
+      const penRot = Math.sin(time * 3.8 + 0.6) * 0.013 * writeWeight;
 
       ctx.save();
       ctx.translate(penPivot.x + penDx, penPivot.y + penDy);
@@ -425,7 +791,7 @@ export function renderRigHierarchy({
     } else {
       const requestedBodyUrl = manifest.bodies[state.pose];
       const bodyUrl =
-        requestedBodyUrl && assets.images.has(requestedBodyUrl)
+        requestedBodyUrl && hasRigAsset(assets, requestedBodyUrl)
           ? requestedBodyUrl
           : manifest.bodies.idle;
       drawImg(bodyUrl);
@@ -443,8 +809,8 @@ export function renderRigHierarchy({
 
   // Head base (clean scalp cap + face + ears)
   const hasGazeSplit =
-    assets.images.has(manifest.head.sclera) &&
-    assets.images.has(manifest.head.irises);
+    hasRigAsset(assets, manifest.head.sclera) &&
+    hasRigAsset(assets, manifest.head.irises);
 
   if (vis.headBase) {
     drawImg(hasGazeSplit && vis.eyesPupils ? manifest.head.sclera : manifest.head.base);
@@ -455,12 +821,24 @@ export function renderRigHierarchy({
   // True 2.5D depth parallax is carried by backHair (-8px), head skew, glasses (+2.5px), sideLocks (+7.8px), and bangs (+9px).
   ctx.save();
 
+  // Determine opaque replacement eye state BEFORE drawing irises/eyeRim so closed or
+  // happy-crescent eyes never bleed shifted irises or outer eyelash tips underneath!
+  const avgEyeOpen = (cur.eyeOpenL + cur.eyeOpenR) * 0.5;
+  const eyeClosedActive = vis.faceOverlay && avgEyeOpen < 0.24;
+  const eyeHappyActive =
+    vis.faceOverlay &&
+    !eyeClosedActive &&
+    state.expression === 'happy' &&
+    hasRigAsset(assets, manifest.head.eyeHappy);
+  const eyeHalfActive = vis.faceOverlay && !eyeClosedActive && !eyeHappyActive && avgEyeOpen < 0.72;
+  const suppressOpenEyeStack = eyeClosedActive || eyeHappyActive;
+
   // Real 60fps Live2D 3-layer eye stack: clean sclera -> shifted full iris -> exact hand-drawn eye-rim mask
-  if (vis.eyesPupils && hasGazeSplit) {
+  if (vis.eyesPupils && hasGazeSplit && !suppressOpenEyeStack) {
     const { rx, ry, maxGazeX, maxGazeY } = manifest.eyeSocketRadii;
     const gx = cur.gazeX * maxGazeX;
     const gy = cur.gazeY * maxGazeY;
-    const hasEyeRim = assets.images.has(manifest.head.eyeRim);
+    const hasEyeRim = hasRigAsset(assets, manifest.head.eyeRim);
 
     ctx.save();
     ctx.beginPath();
@@ -480,47 +858,48 @@ export function renderRigHierarchy({
   // Procedural soft rosy cheek blush (scales smoothly with blush param)
   if (cur.blush > 0.02) {
     const bAlpha = cur.blush * 0.34;
-    for (const pt of [pivots.cheekLeft, pivots.cheekRight]) {
-      const g = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, 28);
-      g.addColorStop(0, `rgba(244, 128, 122, ${bAlpha})`);
-      g.addColorStop(0.6, `rgba(244, 138, 132, ${bAlpha * 0.42})`);
-      g.addColorStop(1, 'rgba(244, 138, 132, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(pt.x, pt.y, 28, 18, 0, 0, Math.PI * 2);
-      ctx.fill();
+    const blushSprite = useSprites ? getRadialSprite('rig-cheek-blush', 64, CHEEK_BLUSH_STOPS) : null;
+    if (blushSprite) {
+      const prevAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = prevAlpha * bAlpha;
+      ctx.drawImage(blushSprite, pivots.cheekLeft.x - 28, pivots.cheekLeft.y - 18, 56, 36);
+      ctx.drawImage(blushSprite, pivots.cheekRight.x - 28, pivots.cheekRight.y - 18, 56, 36);
+      ctx.globalAlpha = prevAlpha;
+    } else {
+      for (let i = 0; i < 2; i += 1) {
+        const pt = i === 0 ? pivots.cheekLeft : pivots.cheekRight;
+        const g = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, 28);
+        g.addColorStop(0, `rgba(244, 128, 122, ${bAlpha})`);
+        g.addColorStop(0.6, `rgba(244, 138, 132, ${bAlpha * 0.42})`);
+        g.addColorStop(1, 'rgba(244, 138, 132, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y, 28, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
-  // Coordinate-locked expression eye & mouth patches (0px registration!)
+  // Coordinate-locked expression eye & mouth patches (0px registration, 100% opaque — zero ghosting!)
   if (vis.faceOverlay) {
-    const avgEyeOpen = (cur.eyeOpenL + cur.eyeOpenR) * 0.5;
-    if (avgEyeOpen < 0.24) {
+    if (eyeClosedActive) {
       drawImg(manifest.head.eyeClosed, 1);
-    } else if (
-      state.expression === 'happy' &&
-      avgEyeOpen > 0.35 &&
-      assets.images.has(manifest.head.eyeHappy)
-    ) {
+    } else if (eyeHappyActive) {
       drawImg(manifest.head.eyeHappy, 1);
-    } else if (avgEyeOpen < 0.72) {
-      const halfWeight = 1 - Math.abs(avgEyeOpen - 0.48) / 0.26;
-      drawImg(manifest.head.eyeHalf, clamp(halfWeight + 0.35, 0, 1));
-      if (avgEyeOpen < 0.4) {
-        drawImg(manifest.head.eyeClosed, clamp((0.4 - avgEyeOpen) / 0.16, 0, 1));
-      }
+    } else if (eyeHalfActive) {
+      drawImg(manifest.head.eyeHalf, 1);
     } else if (state.expression === 'cool') {
-      if (manifest.head.eyeCool && assets.images.has(manifest.head.eyeCool)) {
+      if (manifest.head.eyeCool && hasRigAsset(assets, manifest.head.eyeCool)) {
         drawImg(manifest.head.eyeCool, 1);
       } else {
         drawImg(manifest.head.eyeHalf, 0.32);
       }
     } else if (state.expression === 'think') {
-      if (manifest.head.eyeThink && assets.images.has(manifest.head.eyeThink)) {
+      if (manifest.head.eyeThink && hasRigAsset(assets, manifest.head.eyeThink)) {
         drawImg(manifest.head.eyeThink, 1);
       }
     } else if (state.expression === 'smirk') {
-      if (manifest.head.eyeCool && assets.images.has(manifest.head.eyeCool)) {
+      if (manifest.head.eyeCool && hasRigAsset(assets, manifest.head.eyeCool)) {
         drawImg(manifest.head.eyeCool, 1);
       }
     }
@@ -531,58 +910,91 @@ export function renderRigHierarchy({
       (!manualMode && (state.speaking || hasLiveSpeechAudio)) ||
       Boolean(manualMode && state.debug?.autoTalk);
     if (activelyTalking) {
-      if (talkVowel === 'a' && assets.images.has(manifest.head.mouthTalk)) {
+      if (talkVowel === 'a' && hasRigAsset(assets, manifest.head.mouthTalk)) {
         drawImg(manifest.head.mouthTalk, 1);
-      } else if (talkVowel === 'e' && assets.images.has(manifest.head.mouthHappy)) {
+      } else if (talkVowel === 'e' && hasRigAsset(assets, manifest.head.mouthHappy)) {
         drawImg(manifest.head.mouthHappy, 1);
-      } else if (talkVowel === 'o' && assets.images.has(manifest.head.mouthSurprised)) {
+      } else if (talkVowel === 'o' && hasRigAsset(assets, manifest.head.mouthSurprised)) {
         drawImg(manifest.head.mouthSurprised, 1);
-      } else if (talkVowel === 'mid' && assets.images.has(manifest.head.mouthMid)) {
+      } else if (talkVowel === 'mid' && hasRigAsset(assets, manifest.head.mouthMid)) {
         drawImg(manifest.head.mouthMid, 1);
       }
       // 'closed' shows the clean gentle smile on head-base directly
-    } else if (state.expression === 'surprised' && assets.images.has(manifest.head.mouthSurprised)) {
+    } else if (state.expression === 'surprised' && hasRigAsset(assets, manifest.head.mouthSurprised)) {
       drawImg(manifest.head.mouthSurprised, 1);
-    } else if (cur.mouthOpen > 0.14) {
+    } else if (manualMode && !state.debug?.autoTalk && cur.mouthOpen > 0.14) {
       // Manual debug slider steps cleanly across 4 crisp opaque shapes
-      if (cur.mouthOpen >= 0.72 && assets.images.has(manifest.head.mouthTalk)) {
+      if (cur.mouthOpen >= 0.72 && hasRigAsset(assets, manifest.head.mouthTalk)) {
         drawImg(manifest.head.mouthTalk, 1);
-      } else if (cur.mouthOpen >= 0.42 && assets.images.has(manifest.head.mouthHappy)) {
+      } else if (cur.mouthOpen >= 0.42 && hasRigAsset(assets, manifest.head.mouthHappy)) {
         drawImg(manifest.head.mouthHappy, 1);
-      } else if (assets.images.has(manifest.head.mouthMid)) {
+      } else if (hasRigAsset(assets, manifest.head.mouthMid)) {
         drawImg(manifest.head.mouthMid, 1);
       }
-    } else if (state.expression === 'happy' && assets.images.has(manifest.head.mouthHappy)) {
+    } else if (state.expression === 'happy' && hasRigAsset(assets, manifest.head.mouthHappy)) {
       drawImg(manifest.head.mouthHappy, 1);
     } else if (
       state.expression === 'smirk' &&
       manifest.head.mouthSmirk &&
-      assets.images.has(manifest.head.mouthSmirk)
+      hasRigAsset(assets, manifest.head.mouthSmirk)
     ) {
       drawImg(manifest.head.mouthSmirk, 1);
     } else if (
       state.expression === 'think' &&
       manifest.head.mouthFlat &&
-      assets.images.has(manifest.head.mouthFlat)
+      hasRigAsset(assets, manifest.head.mouthFlat)
     ) {
       drawImg(manifest.head.mouthFlat, 1);
     }
   }
 
-  // Optional glasses (inherits full head + feature parallax!)
+  // Optional glasses (0px-locked to nose bridge & ears — never slides independently across the face!)
   if (vis.glasses && state.glassesOn) {
-    ctx.save();
-    ctx.translate(cur.headX * 3.0, cur.headY * 1.9);
     drawImg(manifest.accessories.glasses);
-    ctx.restore();
+
+    // Subtle crisp anime lens-glint shimmer during adjust_glasses (replaces floating 3rd-arm ghost!)
+    if (adjustGlassesWeight > 0.02) {
+      const glintAlpha = clamp(adjustGlassesWeight, 0, 1) * 0.42;
+      const sweep = (adjustGlassesWeight - 0.5) * 18;
+      const glintSprite = useSprites ? getRadialSprite('rig-lens-glint', 48, LENS_GLINT_STOPS) : null;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 2; i += 1) {
+        const eyePt = i === 0 ? pivots.leftEye : pivots.rightEye;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(eyePt.x, eyePt.y + 2, 23, 15, 0, 0, Math.PI * 2);
+        ctx.clip();
+        if (glintSprite) {
+          ctx.globalAlpha = glintAlpha;
+          ctx.drawImage(glintSprite, eyePt.x - 30 + sweep, eyePt.y - 28, 48, 48);
+        } else {
+          const g = ctx.createRadialGradient(
+            eyePt.x - 6 + sweep,
+            eyePt.y - 4,
+            1,
+            eyePt.x - 6 + sweep,
+            eyePt.y - 4,
+            24,
+          );
+          g.addColorStop(0, `rgba(255, 252, 244, ${glintAlpha})`);
+          g.addColorStop(0.45, `rgba(232, 242, 255, ${glintAlpha * 0.45})`);
+          g.addColorStop(1, 'rgba(232, 242, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(eyePt.x - 28, eyePt.y - 18, 56, 40);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
   }
 
   ctx.restore(); // end feature parallax
 
   // C4) Front Hair & Optional Independent Spring-Physics Side Locks (root-anchored shear!)
   if (vis.hairFront) {
-    const frontShiftX = cur.headX * 2.2 + bangsSwayX * 0.14;
-    const frontShiftY = cur.headY * 1.4;
+    const frontShiftX = cur.headX * 1.4 + bangsSwayX * 0.12;
+    const frontShiftY = cur.headY * 0.65;
     const sideShearX = clamp(bangsSwayX * 0.006, -0.035, 0.035);
     const bangsShearX = clamp(bangsSwayX * 0.0095, -0.052, 0.052);
 
@@ -621,22 +1033,11 @@ export function renderRigHierarchy({
     ctx.restore();
   }
 
-  // C4.5) Foreground glasses-adjusting arm (rendered smoothly AFTER head, glasses & bangs!)
-  const adjustGlassesUrl = manifest.foregroundArms?.adjustGlasses;
-  if (
-    vis.body &&
-    adjustGlassesWeight > 0.005 &&
-    adjustGlassesUrl &&
-    assets.images.has(adjustGlassesUrl)
-  ) {
-    drawImg(adjustGlassesUrl, clamp(adjustGlassesWeight, 0, 1));
-  }
-
   ctx.restore(); // end Head bone
 
   // C5) Foreground doze chin-rest palm (follows head shift softly via motionEnvelope so palm stays snugly coupled to cheek)
   const dozeHandUrl = manifest.foregroundArms?.dozeHand;
-  if (vis.body && state.pose === 'doze' && dozeHandUrl && assets.images.has(dozeHandUrl)) {
+  if (vis.body && state.pose === 'doze' && dozeHandUrl && hasRigAsset(assets, dozeHandUrl)) {
     if (dozeHandFollowX !== 0 || dozeHandFollowY !== 0) {
       ctx.save();
       ctx.translate(headShiftX * dozeHandFollowX, headShiftY * dozeHandFollowY);
@@ -651,7 +1052,7 @@ export function renderRigHierarchy({
 
   // ---- LAYER C6: Front-desk interactive props resting on the wooden tabletop ----
   if (vis.roomDesk) {
-    renderDeskPropsLayer(ctx, manifest, assets, state, time, 'front-desk');
+    renderDeskPropsLayer(ctx, manifest, assets, state, time, 'front-desk', useSprites, nowMs);
   }
 
   return { hasBreakBody, hasLitDesk };

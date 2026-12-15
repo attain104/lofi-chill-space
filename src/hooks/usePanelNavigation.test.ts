@@ -69,11 +69,22 @@ describe('usePanelNavigation', () => {
     act(() => nav.get().handleOpenPlaylist());
     expect(nav.get().ambienceOpen).toBe(false);
 
-    // Opening settings closes other overlays; opening insights closes settings and triggers refresh
+    // Opening settings closes productivity drawer so right-side panels never overlap
+    act(() => nav.get().handleToggleProductivity());
+    expect(nav.get().productivityOpen).toBe(true);
+
     act(() => nav.get().handleToggleSettings());
+    expect(nav.get().productivityOpen).toBe(false);
     expect(nav.get().settingsOpen).toBe(true);
 
+    // Toggling productivity back open closes settings cleanly
+    act(() => nav.get().handleToggleProductivity());
+    expect(nav.get().settingsOpen).toBe(false);
+    expect(nav.get().productivityOpen).toBe(true);
+
+    // Opening insights closes productivity drawer and triggers refresh
     act(() => nav.get().handleOpenInsights());
+    expect(nav.get().productivityOpen).toBe(false);
     expect(nav.get().settingsOpen).toBe(false);
     expect(nav.get().insightsOpen).toBe(true);
     expect(onRefresh).toHaveBeenCalledTimes(1);
@@ -92,10 +103,8 @@ describe('usePanelNavigation', () => {
     const nav = mountNav(false);
 
     act(() => {
-      nav.get().handleToggleProductivity();
       nav.get().handleReadStoryChapter('ch-2');
     });
-    expect(nav.get().productivityOpen).toBe(true);
     expect(nav.get().storyOpen).toBe(true);
     expect(nav.get().storyChapterId).toBe('ch-2');
 
@@ -108,14 +117,12 @@ describe('usePanelNavigation', () => {
     nav.unmount();
   });
 
-  it('handles global Escape stack: blurs active input first, then closes overlays, then closes drawer', () => {
+  it('handles global Escape stack: blurs active input first, then closes active overlay or drawer', () => {
     const nav = mountNav(false);
 
     act(() => {
-      nav.get().handleToggleProductivity();
       nav.get().handleOpenTimerPanel();
     });
-    expect(nav.get().productivityOpen).toBe(true);
     expect(nav.get().timerOpen).toBe(true);
 
     const input = document.createElement('input');
@@ -129,16 +136,18 @@ describe('usePanelNavigation', () => {
     });
     expect(document.activeElement).not.toBe(input);
     expect(nav.get().timerOpen).toBe(true);
-    expect(nav.get().productivityOpen).toBe(true);
 
-    // 2nd Escape: closes overlay panel while preserving productivity drawer
+    // 2nd Escape: closes overlay panel
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(nav.get().timerOpen).toBe(false);
-    expect(nav.get().productivityOpen).toBe(true);
 
-    // 3rd Escape: closes productivity drawer
+    // Re-open productivity drawer and close it with Escape
+    act(() => {
+      nav.get().handleToggleProductivity();
+    });
+    expect(nav.get().productivityOpen).toBe(true);
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });

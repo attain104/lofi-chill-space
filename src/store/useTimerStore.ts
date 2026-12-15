@@ -4,6 +4,7 @@ import { audioEngine } from '../engines/audioEngine';
 import { playGentleChime } from '../engines/chime';
 import { sessionTracker } from '../engines/sessionTracker';
 import type { ReminderStyle, TimerMode, TimerSettings } from '../types';
+import { createDedupedStorage } from './dedupedStorage';
 
 export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   mode: 'pomodoro',
@@ -553,6 +554,7 @@ export const useTimerStore = create<TimerStoreState>()(
     }),
     {
       name: 'chillspace-timer-settings',
+      storage: createDedupedStorage(),
       partialize: (state) => ({
         settings: state.settings,
       }),

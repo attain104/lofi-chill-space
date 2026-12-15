@@ -18,6 +18,7 @@ export interface MusicTrackHost {
   ensureContext: () => AudioContext | null;
   getMusicGain: () => GainNode | null;
   applyTrackGain: (node: GainNode | null, value: number, fadeSec?: number) => void;
+  onTrackIdle?: () => void;
 }
 
 export class MusicTrackController {
@@ -289,6 +290,7 @@ export class MusicTrackController {
       this.fadeTimerId = null;
       if (this.playing) return;
       this.pauseSources();
+      this.host.onTrackIdle?.();
     }, 400);
   }
 

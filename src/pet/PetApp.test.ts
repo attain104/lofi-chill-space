@@ -8,8 +8,10 @@ const bridgeMocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => false),
   emitPetCommand: vi.fn(async () => true),
   notifyPetWindowReady: vi.fn(async () => true),
+  showDesktopPetContextMenu: vi.fn(async () => true),
   startCurrentWindowDragging: vi.fn(async () => true),
   subscribePetStateSync: vi.fn((_cb: (snapshot: PetStateSnapshot) => void) => () => {}),
+  subscribePetWindowVisibility: vi.fn((_cb: (visible: boolean) => void) => () => {}),
   subscribeSchedulerAlarms: vi.fn((_cb: (alarm: SchedulerAlarmPayload) => void) => () => {}),
 }));
 
@@ -20,7 +22,12 @@ const chimeMocks = vi.hoisted(() => ({
 vi.mock('../utils/desktopWindow', () => bridgeMocks);
 vi.mock('../engines/chime', () => chimeMocks);
 
-import { formatPetDuration, PetApp } from './PetApp';
+import {
+  clampPetMenuPosition,
+  formatPetDuration,
+  PetApp,
+  resolveLivePetTiming,
+} from './PetApp';
 
 describe('PetApp', () => {
   beforeEach(() => {
@@ -28,7 +35,9 @@ describe('PetApp', () => {
     vi.clearAllMocks();
     bridgeMocks.isDesktopRuntime.mockReturnValue(false);
     bridgeMocks.emitPetCommand.mockResolvedValue(true);
+    bridgeMocks.showDesktopPetContextMenu.mockResolvedValue(true);
     bridgeMocks.subscribePetStateSync.mockReturnValue(() => {});
+    bridgeMocks.subscribePetWindowVisibility.mockReturnValue(() => {});
     bridgeMocks.subscribeSchedulerAlarms.mockReturnValue(() => {});
     window.history.replaceState({}, '', '/pet.html?demo=1');
   });
@@ -152,6 +161,67 @@ describe('PetApp', () => {
       spriteButton?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     });
     expect(bridgeMocks.emitPetCommand).toHaveBeenCalledWith({ action: 'open-main' });
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('clamps fallback menu inside sm pet stage and opens native OS menu on desktop', async () => {
+    // Pure clamping check for sm (184x212) bottom-right right-click
+    const pos = clampPetMenuPosition(170, 200, 148, 124, 184, 212);
+    expect(pos.x).toBe(32);
+    expect(pos.y).toBe(84);
+    expect(pos.y + 124).toBeLessThanOrEqual(208);
+
+    // Live desktop timing continues counting down even if main WebView2 is throttled
+    const live = resolveLivePetTiming(
+      {
+        packId: 'xiaoyu',
+        characterName: '小屿',
+        timerMode: 'pomodoro',
+        timerStatus: 'running',
+        timerPhase: 'focus',
+        remainingSec: 600,
+        elapsedSec: 900,
+        pomodoroTotalSec: 1500,
+        timerDeadlineEpochMs: 1_000_000 + 600_000,
+        syncedAtEpochMs: 1_000_000,
+        activeTodoTitle: null,
+        bubbleText: null,
+        alertTitle: null,
+        nextMilestoneLabel: null,
+        todayPomodoros: 0,
+      },
+      1_000_000 + 12_000,
+      1_000_000,
+    );
+    expect(live.remainingSec).toBe(588);
+    expect(live.elapsedSec).toBe(912);
+
+    // Desktop right-click delegates to native OS popup menu
+    bridgeMocks.isDesktopRuntime.mockReturnValue(true);
+    window.history.replaceState({}, '', '/pet.html');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(createElement(PetApp));
+    });
+
+    const stage = container.querySelector('.cs-pet-stage');
+    expect(stage).not.toBeNull();
+    act(() => {
+      stage?.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 160, clientY: 190 }),
+      );
+    });
+    expect(bridgeMocks.showDesktopPetContextMenu).toHaveBeenCalledWith({
+      timerRunning: false,
+      packId: 'xiaoyu',
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
 
     act(() => {
       root.unmount();

@@ -14,19 +14,35 @@ export function useIdleState(idleSeconds: number, lockedActive = false): boolean
     }
 
     const delayMs = Math.max(1, idleSeconds) * 1000;
-    let timerId = window.setTimeout(() => setIsIdle(true), delayMs);
+    let currentlyIdle = false;
+    setIsIdle(false);
+    let lastResetAt = performance.now();
+    let timerId = window.setTimeout(() => {
+      currentlyIdle = true;
+      setIsIdle(true);
+    }, delayMs);
 
     const wakeUp = () => {
-      setIsIdle(false);
+      const now = performance.now();
+      // While already awake, throttle idle-timer churn to at most 4Hz during rapid pointer movement
+      if (!currentlyIdle && now - lastResetAt < 250) {
+        return;
+      }
+      lastResetAt = now;
+      if (currentlyIdle) {
+        currentlyIdle = false;
+        setIsIdle(false);
+      }
       window.clearTimeout(timerId);
-      timerId = window.setTimeout(() => setIsIdle(true), delayMs);
+      timerId = window.setTimeout(() => {
+        currentlyIdle = true;
+        setIsIdle(true);
+      }, delayMs);
     };
 
     const events: Array<keyof WindowEventMap> = [
       'pointermove',
-      'mousemove',
       'pointerdown',
-      'mousedown',
       'keydown',
       'wheel',
       'touchstart',

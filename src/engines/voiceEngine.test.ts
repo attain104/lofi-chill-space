@@ -29,6 +29,8 @@ vi.mock('../utils/desktopWindow', () => ({
 import {
   applyVoiceVendorPreset,
   base64ToBlob,
+  buildStaticBubbleClipUrl,
+  buildStaticStoryClipUrl,
   buildVoiceCacheKey,
   formatEdgeRate,
   resolveEffectiveVoiceSettings,
@@ -36,6 +38,12 @@ import {
   VOICE_VENDOR_PRESETS,
   voiceEngine,
 } from './voiceEngine';
+
+const EDGE_VOICE_SETTINGS: VoiceSettings = {
+  ...DEFAULT_VOICE_SETTINGS,
+  provider: 'edge',
+  presetVendor: 'edge',
+};
 
 describe('voiceEngine utilities & orchestration', () => {
   beforeEach(() => {
@@ -74,17 +82,17 @@ describe('voiceEngine utilities & orchestration', () => {
   });
 
   it('differentiates cache keys across emotion styles and pitch offsets', () => {
-    const warmKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+    const warmKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
       emotion: 'warm',
       style: 'gentle',
       pitch: '+0Hz',
     });
-    const coolKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+    const coolKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
       emotion: 'cool',
       style: 'calm',
       pitch: '-4Hz',
     });
-    const whisperKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+    const whisperKey = buildVoiceCacheKey('晚安，早点休息。', EDGE_VOICE_SETTINGS, {
       emotion: 'whisper',
       style: 'whispering',
       pitch: '+0Hz',
@@ -94,12 +102,40 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(coolKey).not.toBe(whisperKey);
   });
 
+  it('plays offline CosyVoice2 clips in default offline-pack mode and never falls back to Edge TTS', async () => {
+    expect(DEFAULT_VOICE_SETTINGS.provider).toBe('offline-pack');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([0x49, 0x44, 0x33, 0x04]), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      }),
+    );
+    playSpeechBlobMock.mockImplementation(async (_blob: Blob, onEnded?: () => void) => {
+      onEnded?.();
+    });
+
+    // Built-in prop / focus clip plays directly via static offline pack
+    const staticRes = await voiceEngine.speak('新的一轮开始啦', DEFAULT_VOICE_SETTINGS, {
+      packId: 'xiaoyu',
+      dialogueClip: { packId: 'xiaoyu', dialogueId: 'focus-start-0' },
+    });
+    expect(staticRes).toEqual({ ok: true, source: 'static' });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Dynamic line without static clip skips silently (zero Edge TTS calls!)
+    const dynamicRes = await voiceEngine.speak('完成了自定义待办任务', DEFAULT_VOICE_SETTINGS, {
+      packId: 'xiaoyu',
+    });
+    expect(dynamicRes).toEqual({ ok: false, source: 'skipped' });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves per-character voice settings cleanly without mutating user settings', () => {
     const snapshot = JSON.stringify(DEFAULT_VOICE_SETTINGS);
 
     const xiaoyu = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'xiaoyu', 'warm');
-    expect(xiaoyu.settings.edgeVoice).toBe('zh-CN-XiaoyiNeural');
-    expect(xiaoyu.pitch).toBe('+0Hz');
+    expect(xiaoyu.settings.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(xiaoyu.pitch).toBe('+2Hz');
     expect(xiaoyu.edgeStyle).toBe('gentle');
 
     const eri = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'eri', 'cool');
@@ -177,13 +213,13 @@ describe('voiceEngine utilities & orchestration', () => {
       onEnded?.();
     });
 
-    const first = await voiceEngine.speak('嗨，今天也在窗边开工吗？', DEFAULT_VOICE_SETTINGS);
+    const first = await voiceEngine.speak('嗨，今天也在窗边开工吗？', EDGE_VOICE_SETTINGS);
     expect(first).toEqual({ ok: true, source: 'edge' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(playSpeechBlobMock).toHaveBeenCalledTimes(1);
 
     // Second call with identical text & settings must hit cache (0 network calls)
-    const second = await voiceEngine.speak('嗨，今天也在窗边开工吗？', DEFAULT_VOICE_SETTINGS);
+    const second = await voiceEngine.speak('嗨，今天也在窗边开工吗？', EDGE_VOICE_SETTINGS);
     expect(second).toEqual({ ok: true, source: 'cache' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(playSpeechBlobMock).toHaveBeenCalledTimes(2);
@@ -213,7 +249,7 @@ describe('voiceEngine utilities & orchestration', () => {
     });
 
     // Hit static pack directly
-    const hit = await voiceEngine.speak('雨声里的第一句台词', DEFAULT_VOICE_SETTINGS, {
+    const hit = await voiceEngine.speak('雨声里的第一句台词', EDGE_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 1 },
     });
@@ -221,7 +257,7 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     // Miss static pack (404) -> falls through cleanly to Edge TTS
-    const missFirst = await voiceEngine.speak('不存在静态音轨的句子', DEFAULT_VOICE_SETTINGS, {
+    const missFirst = await voiceEngine.speak('不存在静态音轨的句子', EDGE_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
     });
@@ -230,7 +266,7 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
 
     // Repeat missing clip -> negative cache skips static probe (0ms) and hits IndexedDB cache (0 fetch)
-    const missSecond = await voiceEngine.speak('不存在静态音轨的句子', DEFAULT_VOICE_SETTINGS, {
+    const missSecond = await voiceEngine.speak('不存在静态音轨的句子', EDGE_VOICE_SETTINGS, {
       packId: 'xiaoyu',
       storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
     });
@@ -264,7 +300,7 @@ describe('voiceEngine utilities & orchestration', () => {
     const longText =
       '高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。雨夜果然最适合戴上耳机写点东西，我们慢慢推进吧！';
 
-    const speakPromise = voiceEngine.speak(longText, DEFAULT_VOICE_SETTINGS, {
+    const speakPromise = voiceEngine.speak(longText, EDGE_VOICE_SETTINGS, {
       packId: 'eri',
       emotion: 'cool',
     });
@@ -297,7 +333,7 @@ describe('voiceEngine utilities & orchestration', () => {
         }),
     );
 
-    const pending = voiceEngine.speak('第一句尚未返回', DEFAULT_VOICE_SETTINGS);
+    const pending = voiceEngine.speak('第一句尚未返回', EDGE_VOICE_SETTINGS);
     await fetchStarted;
     // Cancel while fetch is actively in flight
     voiceEngine.stop();
@@ -311,5 +347,46 @@ describe('voiceEngine utilities & orchestration', () => {
     const res = await pending;
     expect(res).toEqual({ ok: false, source: 'skipped' });
     expect(playSpeechBlobMock).not.toHaveBeenCalled();
+  });
+
+  it('resolves Route D static URLs for story choice replies and built-in desk bubbles', async () => {
+    expect(
+      buildStaticStoryClipUrl({
+        packId: 'xiaoyu',
+        chapterId: 'ch1-rain-window',
+        lineIndex: 2,
+        choiceIndex: 1,
+        replyIndex: 0,
+      }),
+    ).toBe('/audio/story/xiaoyu/ch1-rain-window/2-c1-r0.mp3');
+
+    expect(
+      buildStaticBubbleClipUrl({
+        packId: 'eri',
+        dialogueId: 'eri-break-latte',
+      }),
+    ).toBe('/audio/bubbles/eri/eri-break-latte.mp3');
+
+    expect(
+      buildStaticBubbleClipUrl({
+        packId: 'eri',
+        dialogueId: 'eri-break-latte',
+        replyChoiceIndex: 0,
+      }),
+    ).toBe('/audio/bubbles/eri/eri-break-latte-r0.mp3');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([0x49, 0x44, 0x33, 0x03]), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      }),
+    );
+
+    const res = await voiceEngine.speak('这一轮先停在这儿吧。', DEFAULT_VOICE_SETTINGS, {
+      packId: 'eri',
+      dialogueClip: { packId: 'eri', dialogueId: 'eri-break-latte' },
+    });
+    expect(res).toEqual({ ok: true, source: 'static' });
+    expect(fetchSpy).toHaveBeenCalledWith('/audio/bubbles/eri/eri-break-latte.mp3');
   });
 });

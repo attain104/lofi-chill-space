@@ -523,8 +523,8 @@ def render_rig_frame(
 
     # C1) Back hair clipped at deskBackEdgeY in canvas space
     bp = hair_spec["backPivot"]
-    back_parallax_x = -head_x * 4.0
-    back_parallax_y = -head_y * 2.2
+    back_parallax_x = -head_x * 2.4
+    back_parallax_y = -head_y * 0.9
     m_back = (
         m_head
         @ mat_translate(bp["x"] + back_parallax_x, bp["y"] + back_parallax_y)
@@ -549,7 +549,12 @@ def render_rig_frame(
     has_gaze_split = cache.get(head_assets["sclera"]) is not None and cache.get(head_assets["irises"]) is not None
     draw_warped(head_assets["sclera"] if has_gaze_split else head_assets["base"], m_head, record_key="head")
 
-    if has_gaze_split:
+    avg_eye = (0.0 if pose == "doze" else 0.46 if expression == "sleepy" else 1.0) if eye_open is None else eye_open
+    eye_closed_active = avg_eye < 0.24
+    eye_happy_active = (not eye_closed_active) and expression == "happy" and cache.get(head_assets.get("eyeHappy")) is not None
+    eye_half_active = (not eye_closed_active) and (not eye_happy_active) and avg_eye < 0.72
+
+    if has_gaze_split and not (eye_closed_active or eye_happy_active):
         radii = manifest["eyeSocketRadii"]
         gx = gaze_x * float(radii["maxGazeX"])
         gy = gaze_y * float(radii["maxGazeY"])
@@ -567,17 +572,13 @@ def render_rig_frame(
         draw_warped(head_assets["irises"], m_head @ mat_translate(gx, gy), clip_mask=eye_mask_canvas)
         draw_warped(head_assets["eyeRim"], m_head)
 
-    # Expression overlays (exact 0px registration to m_head)
-    avg_eye = (0.0 if pose == "doze" else 0.46 if expression == "sleepy" else 1.0) if eye_open is None else eye_open
-    if avg_eye < 0.24:
+    # Expression overlays (exact 0px registration to m_head, 100% opaque — zero ghosting!)
+    if eye_closed_active:
         draw_warped(head_assets["eyeClosed"], m_head)
-    elif expression == "happy" and avg_eye > 0.35 and cache.get(head_assets.get("eyeHappy")):
+    elif eye_happy_active:
         draw_warped(head_assets["eyeHappy"], m_head)
-    elif avg_eye < 0.72:
-        half_w = clamp(1.0 - abs(avg_eye - 0.48) / 0.26 + 0.35, 0.0, 1.0)
-        draw_warped(head_assets["eyeHalf"], m_head, alpha=half_w)
-        if avg_eye < 0.4:
-            draw_warped(head_assets["eyeClosed"], m_head, alpha=clamp((0.4 - avg_eye) / 0.16, 0.0, 1.0))
+    elif eye_half_active:
+        draw_warped(head_assets["eyeHalf"], m_head)
     elif expression == "cool":
         if cache.get(head_assets.get("eyeCool")):
             draw_warped(head_assets["eyeCool"], m_head)
@@ -597,13 +598,13 @@ def render_rig_frame(
     elif expression == "think" and cache.get(head_assets.get("mouthFlat")):
         draw_warped(head_assets["mouthFlat"], m_head)
 
-    # Glasses
+    # Glasses (0px locked to head)
     if glasses_on:
-        draw_warped(manifest["accessories"]["glasses"], m_head @ mat_translate(head_x * 3.0, head_y * 1.9))
+        draw_warped(manifest["accessories"]["glasses"], m_head)
 
     # C4) Front hair
-    front_shift_x = head_x * 2.2
-    front_shift_y = head_y * 1.4
+    front_shift_x = head_x * 1.4
+    front_shift_y = head_y * 0.65
     for side_key, pivot_key in (("sideLeft", "sideLeftPivot"), ("sideRight", "sideRightPivot")):
         if hair_spec.get(side_key) and hair_spec.get(pivot_key):
             sp = hair_spec[pivot_key]
@@ -622,14 +623,11 @@ def render_rig_frame(
     )
     draw_warped(hair_spec["bangs"], m_bangs)
 
-    # C4.5) adjustGlasses foreground arm
-    if adjust_glasses_weight > 0.005 and manifest.get("foregroundArms", {}).get("adjustGlasses"):
-        draw_warped(
-            manifest["foregroundArms"]["adjustGlasses"],
-            m_head,
-            alpha=clamp(adjust_glasses_weight, 0.0, 1.0),
-            record_key="adjustGlasses",
-        )
+    # C4.5) Glasses lens glint instead of overlapping 3rd-arm ghost
+    if glasses_on and adjust_glasses_weight > 0.02:
+        for eye_key in ("leftEye", "rightEye"):
+            ep = pivots[eye_key]
+            composite_screen_radial(canvas, ep["x"], ep["y"], 20.0, (240, 246, 255), 0.35 * clamp(adjust_glasses_weight, 0.0, 1.0))
 
     # C5) Foreground doze hand
     doze_url = manifest.get("foregroundArms", {}).get("dozeHand")

@@ -7,6 +7,7 @@ import type {
   FocusLogEntry,
   FocusSession,
   MemoNote,
+  SaveSnapshotRecord,
   ScheduleItem,
   TodoItem,
   VoiceCacheEntry,
@@ -23,6 +24,7 @@ export class ChillSpaceDatabase extends Dexie {
   voiceCache!: EntityTable<VoiceCacheEntry, 'key'>;
   schedules!: EntityTable<ScheduleItem, 'id'>;
   focusLogs!: EntityTable<FocusLogEntry, 'id'>;
+  saveSnapshots!: EntityTable<SaveSnapshotRecord, 'id'>;
 
   constructor() {
     super('ChillSpaceDB');
@@ -68,6 +70,20 @@ export class ChillSpaceDatabase extends Dexie {
       voiceCache: 'key, createdAt',
       schedules: 'id, enabled, timeOfDay, date, createdAt',
       focusLogs: 'id, date, createdAt, linkedTodoId',
+    });
+
+    this.version(5).stores({
+      sessions: 'sessionId, date, startTime, endTime, trackingMode',
+      ambienceAssets: 'id, kind, track, createdAt',
+      achievements: 'id, unlockedAt',
+      todos: 'id, completed, createdAt',
+      memos: 'id, pinned, updatedAt',
+      companion: 'id',
+      diaries: 'date, mood, updatedAt',
+      voiceCache: 'key, createdAt',
+      schedules: 'id, enabled, timeOfDay, date, createdAt',
+      focusLogs: 'id, date, createdAt, linkedTodoId',
+      saveSnapshots: 'id, kind, createdAt',
     });
   }
 }

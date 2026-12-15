@@ -1,4 +1,15 @@
-import { Check, Clock, Coffee, Feather, Loader2, RefreshCw, Volume2, X } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  Check,
+  Clock,
+  Coffee,
+  Feather,
+  Loader2,
+  RefreshCw,
+  SendHorizontal,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   COMPANION_NAME,
   type CompanionDialogue,
@@ -21,6 +32,9 @@ interface CompanionBubbleProps {
   onChooseReply: (choice: DialogueChoice) => void;
   onCompleteSchedule?: (scheduleId: string) => void;
   onSnoozeSchedule?: (scheduleId: string, minutes: number) => void;
+  aiEnabled?: boolean;
+  aiThinking?: boolean;
+  onSendMessage?: (text: string) => void;
   onClose: () => void;
 }
 
@@ -37,10 +51,22 @@ export function CompanionBubble({
   onChooseReply,
   onCompleteSchedule,
   onSnoozeSchedule,
+  aiEnabled = false,
+  aiThinking = false,
+  onSendMessage,
   onClose,
 }: CompanionBubbleProps) {
   void palette;
+  const [draft, setDraft] = useState('');
   const speakActive = voiceRuntime.speaking || voiceRuntime.loading;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = draft.trim();
+    if (!cleaned || aiThinking || !onSendMessage) return;
+    setDraft('');
+    onSendMessage(cleaned);
+  };
 
   return (
     <section
@@ -149,6 +175,28 @@ export function CompanionBubble({
               </Button>
             )}
           </div>
+        )}
+
+        {aiEnabled && onSendMessage && !dialogue.scheduleId && (
+          <form onSubmit={handleSubmit} className="mt-2.5 pt-2 border-t border-edge/80 flex items-center gap-1.5">
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={aiThinking}
+              maxLength={140}
+              placeholder={aiThinking ? `${companionName}正在思考…` : `回一句给${companionName}…`}
+              aria-label={`向${companionName}发送消息`}
+              className="flex-1 min-w-0 rounded-ctl border border-edge-strong bg-bg/70 px-2.5 py-1 text-[11.5px] text-ink outline-none placeholder:text-muted/75 focus:border-accent"
+            />
+            <IconButton
+              type="submit"
+              icon={aiThinking ? Loader2 : SendHorizontal}
+              label="发送消息"
+              size="sm"
+              disabled={aiThinking || !draft.trim()}
+              className={cn(aiThinking && '[&_svg]:animate-spin')}
+            />
+          </form>
         )}
 
         {/* Speech tail pointing left toward Xiaoyu on desktop, downward on compact */}

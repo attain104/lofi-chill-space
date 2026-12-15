@@ -10,8 +10,11 @@ import type {
 } from '../types/ui';
 
 export const WINDOW_PIN_CHANGED_EVENT = 'window-pin-changed';
+export const MAIN_WINDOW_VISIBILITY_EVENT = 'main-window-visibility';
+export const PET_WINDOW_VISIBILITY_EVENT = 'pet-window-visibility';
 export const PET_STATE_SYNC_EVENT = 'pet-state-sync';
 export const PET_COMMAND_EVENT = 'pet-command';
+export const PET_REQUEST_SYNC_EVENT = 'pet-request-sync';
 export const SCHEDULER_ALARM_EVENT = 'scheduler-alarm';
 
 export interface DesktopScheduledItemSync {
@@ -31,6 +34,18 @@ export interface DesktopSchedulerSyncPayload {
   timerPhase: 'focus' | 'break' | null;
   timerTitle: string | null;
   schedules: DesktopScheduledItemSync[];
+}
+
+export interface NativeSaveSnapshotMeta {
+  filename: string;
+  sizeBytes: number;
+  modifiedAtMs: number;
+}
+
+export interface NativeSavesDirInfo {
+  currentDir: string;
+  defaultDir: string;
+  isCustom: boolean;
 }
 
 export function isDesktopRuntime(): boolean {
@@ -192,6 +207,22 @@ export async function setDesktopPetSize(preset: PetSizePreset): Promise<boolean>
   }
 }
 
+export async function showDesktopPetContextMenu(options: {
+  timerRunning: boolean;
+  packId: string;
+}): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('show_pet_context_menu', {
+      timerRunning: options.timerRunning,
+      packId: options.packId,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function broadcastPetSnapshot(snapshot: PetStateSnapshot): Promise<boolean> {
   if (!isDesktopRuntime()) return false;
   try {
@@ -241,6 +272,94 @@ export async function syncDesktopScheduler(
   }
 }
 
+export async function writeNativeSaveSnapshot(
+  filename: string,
+  jsonContent: string,
+  mirrorLatest = true,
+): Promise<NativeSaveSnapshotMeta | null> {
+  if (!isDesktopRuntime()) return null;
+  try {
+    return await invoke<NativeSaveSnapshotMeta>('write_native_save_snapshot', {
+      filename,
+      jsonContent,
+      mirrorLatest,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function listNativeSaveSnapshots(): Promise<NativeSaveSnapshotMeta[]> {
+  if (!isDesktopRuntime()) return [];
+  try {
+    return await invoke<NativeSaveSnapshotMeta[]>('list_native_save_snapshots');
+  } catch {
+    return [];
+  }
+}
+
+export async function readNativeSaveSnapshot(filename: string): Promise<string | null> {
+  if (!isDesktopRuntime()) return null;
+  try {
+    return await invoke<string>('read_native_save_snapshot', { filename });
+  } catch {
+    return null;
+  }
+}
+
+export async function openNativeSavesFolder(): Promise<string | null> {
+  if (!isDesktopRuntime()) return null;
+  try {
+    return await invoke<string>('open_saves_folder');
+  } catch {
+    return null;
+  }
+}
+
+export async function getNativeSavesDirInfo(): Promise<NativeSavesDirInfo | null> {
+  if (!isDesktopRuntime()) return null;
+  try {
+    return await invoke<NativeSavesDirInfo>('get_saves_dir_info');
+  } catch {
+    return null;
+  }
+}
+
+export async function setNativeCustomSavesDir(
+  path: string | null,
+): Promise<{ ok: true; info: NativeSavesDirInfo } | { ok: false; error: string }> {
+  if (!isDesktopRuntime()) {
+    return { ok: false, error: '仅桌面客户端支持固定磁盘存档目录' };
+  }
+  try {
+    const info = await invoke<NativeSavesDirInfo>('set_custom_saves_dir', { path });
+    return { ok: true, info };
+  } catch (err) {
+    return {
+      ok: false,
+      error: typeof err === 'string' ? err : err instanceof Error ? err.message : '设置存档路径失败',
+    };
+  }
+}
+
+export async function pickNativeSavesDir(): Promise<
+  { ok: true; path: string | null } | { ok: false; error: string }
+> {
+  if (!isDesktopRuntime()) {
+    return { ok: false, error: '仅桌面客户端支持系统文件夹选择框' };
+  }
+  try {
+    const picked = await invoke<string | null>('pick_custom_saves_dir');
+    return { ok: true, path: picked };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        typeof err === 'string' ? err : err instanceof Error ? err.message : '无法打开文件夹选择器',
+    };
+  }
+}
+
 export async function startCurrentWindowDragging(): Promise<boolean> {
   if (!isDesktopRuntime()) return false;
   try {
@@ -261,6 +380,37 @@ export function subscribePetCommands(
   handler: (command: PetCommandPayload) => void,
 ): () => void {
   return subscribeDesktopEvent<PetCommandPayload>(PET_COMMAND_EVENT, handler);
+}
+
+export function subscribePetSyncRequests(handler: () => void): () => void {
+  return subscribeDesktopEvent<unknown>(PET_REQUEST_SYNC_EVENT, () => {
+    handler();
+  });
+}
+
+export async function isCurrentWindowVisible(): Promise<boolean> {
+  if (!isDesktopRuntime()) return true;
+  try {
+    return await getCurrentWindow().isVisible();
+  } catch {
+    return true;
+  }
+}
+
+export function subscribeMainWindowVisibility(
+  listener: (visible: boolean) => void,
+): () => void {
+  return subscribeDesktopEvent<boolean>(MAIN_WINDOW_VISIBILITY_EVENT, (payload) => {
+    listener(Boolean(payload));
+  });
+}
+
+export function subscribePetWindowVisibility(
+  listener: (visible: boolean) => void,
+): () => void {
+  return subscribeDesktopEvent<boolean>(PET_WINDOW_VISIBILITY_EVENT, (payload) => {
+    listener(Boolean(payload));
+  });
 }
 
 export function subscribeSchedulerAlarms(

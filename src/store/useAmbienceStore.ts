@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { createDedupedStorage } from './dedupedStorage';
 import {
   BUILTIN_LOFI_TRACKS,
   buildMusicPlaylist,
@@ -313,6 +314,7 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
     }),
     {
       name: 'chillspace-ambience-settings',
+      storage: createDedupedStorage(),
       partialize: (state) => ({
         settings: {
           ...state.settings,

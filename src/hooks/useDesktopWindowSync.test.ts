@@ -6,7 +6,9 @@ const desktopMocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => true),
   getWindowAlwaysOnTop: vi.fn(async () => false),
   setWindowAlwaysOnTop: vi.fn(async () => true),
+  isCurrentWindowVisible: vi.fn(async () => true),
   subscribeWindowAlwaysOnTop: vi.fn(() => () => {}),
+  subscribeMainWindowVisibility: vi.fn(() => () => {}),
   setCompactWindowMode: vi.fn(async () => true),
   setDesktopCloseBehavior: vi.fn(async () => true),
   enterDesktopPetMode: vi.fn(async () => true),
@@ -82,7 +84,9 @@ describe('useDesktopWindowSync', () => {
     desktopMocks.isDesktopRuntime.mockReturnValue(true);
     desktopMocks.getWindowAlwaysOnTop.mockResolvedValue(false);
     desktopMocks.setWindowAlwaysOnTop.mockResolvedValue(true);
+    desktopMocks.isCurrentWindowVisible.mockResolvedValue(true);
     desktopMocks.subscribeWindowAlwaysOnTop.mockReturnValue(() => {});
+    desktopMocks.subscribeMainWindowVisibility.mockReturnValue(() => {});
     desktopMocks.setCompactWindowMode.mockResolvedValue(true);
     desktopMocks.setDesktopCloseBehavior.mockResolvedValue(true);
     desktopMocks.enterDesktopPetMode.mockResolvedValue(true);

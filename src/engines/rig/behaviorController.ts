@@ -18,6 +18,7 @@ export interface BehaviorStepOutput {
   hopOffsetY: number;
   extraBreeze: number;
   adjustGlassesWeight: number;
+  writingSpeakWeight: number;
 }
 
 export class RigBehaviorController {
@@ -26,11 +27,18 @@ export class RigBehaviorController {
   // Smoothed active parameter values
   private cur: RigParams;
 
+  // Continuous accumulated breathing phase (zero phase jump when switching poses)
+  private breathPhase = 0;
+
+  // Smoothed speaking attenuation for the foreground writing/typing hand
+  private writingSpeakWeight = 1;
+
   // Autonomous blink state machine
   private blinkTimer = 2.8;
   private blinkPhase = 0; // >0 while actively blinking
-  private blinkDuration = 0.16;
+  private blinkDuration = 0.17;
   private pendingDoubleBlink = false;
+  private inDoubleBlink = false;
 
   // Occasional autonomous glance-up & calm notebook gaze shifts during focus mode
   private focusGlanceTimer = 18;
@@ -109,9 +117,20 @@ export class RigBehaviorController {
     return { ...this.cur };
   }
 
-  private stepBlink(dt: number, state: CompanionRuntimeState): number {
+  private stepBlink(dt: number, state: CompanionRuntimeState, manualMode: boolean): number {
     if (state.pose === 'doze' || state.expression === 'sleepy') {
+      this.blinkPhase = 0;
+      this.pendingDoubleBlink = false;
+      this.inDoubleBlink = false;
       return state.pose === 'doze' ? 0 : 0.46;
+    }
+
+    // Happy smiling eyes are already crescent-closed; never blink open into eyeHalf mid-smile
+    if (!manualMode && state.expression === 'happy') {
+      this.blinkPhase = 0;
+      this.pendingDoubleBlink = false;
+      this.inDoubleBlink = false;
+      return 1;
     }
 
     if (this.blinkPhase > 0) {
@@ -121,24 +140,30 @@ export class RigBehaviorController {
         this.blinkPhase = 0;
         if (this.pendingDoubleBlink) {
           this.pendingDoubleBlink = false;
+          this.inDoubleBlink = true;
           this.blinkTimer = 0.09;
         } else {
+          this.inDoubleBlink = false;
           this.blinkTimer = 2.6 + Math.random() * 3.8;
         }
         return 1;
       }
-      // Fast close (first 38%), soft open (remaining 62%)
-      if (u < 0.38) {
-        return 1 - u / 0.38;
+      // Crisp anime blink: fast close (0..0.32), genuine closed hold (0.32..0.52), soft open (0.52..1)
+      if (u < 0.32) {
+        return 1 - smoothstep(0, 0.32, u);
       }
-      return (u - 0.38) / 0.62;
+      if (u < 0.52) {
+        return 0;
+      }
+      return smoothstep(0.52, 1, u);
     }
 
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkPhase = 0.001;
-      this.blinkDuration = 0.15 + Math.random() * 0.05;
-      this.pendingDoubleBlink = Math.random() < 0.22;
+      this.blinkDuration = 0.16 + Math.random() * 0.05;
+      // Never recursively chain a 3rd blink from a double blink
+      this.pendingDoubleBlink = !this.inDoubleBlink && Math.random() < 0.22;
     }
     return 1;
   }
@@ -262,19 +287,29 @@ export class RigBehaviorController {
       ? { ...dbg.params }
       : { ...DEFAULT_RIG_PARAMS };
 
-    // Autonomous breathing (calm, clearly visible resting adult cadence)
+    // Autonomous breathing (continuous phase accumulator — zero phase jump when changing poses)
     if (!manualMode || dbg?.autoBreath) {
       const cycleSec = state.pose === 'doze' ? 6.0 : state.pose === 'focus' ? 5.3 : 4.6;
-      const breathVal = naturalBreathWave(time / cycleSec);
-      target.breath = breathVal;
+      this.breathPhase = (this.breathPhase + dt / cycleSec) % 1;
+      target.breath = naturalBreathWave(this.breathPhase);
     }
 
     // Autonomous blinking
+    let activelyBlinking = false;
     if (!manualMode || dbg?.autoBlink) {
-      const openVal = this.stepBlink(dt, state);
+      const openVal = this.stepBlink(dt, state, manualMode);
+      activelyBlinking = this.blinkPhase > 0;
       target.eyeOpenL = manualMode ? Math.min(target.eyeOpenL, openVal) : openVal;
       target.eyeOpenR = manualMode ? Math.min(target.eyeOpenR, openVal) : openVal;
     }
+
+    // Smooth writing-hand pause when speaking so the pen/hand never snaps abruptly
+    const targetWriteSpeak = state.speaking ? 0.22 : 1;
+    this.writingSpeakWeight = lerp(
+      this.writingSpeakWeight,
+      targetWriteSpeak,
+      1 - Math.exp(-8 * dt),
+    );
 
     // Track pointer motion age so active cursor movement gets crisp 2.5D follow,
     // while a parked cursor gracefully hands control back to organic idle glances.
@@ -522,7 +557,7 @@ export class RigBehaviorController {
       }
     }
 
-    // One-shot motion impulses
+    // One-shot motion impulses (pose-safe, desk-grounded, and reducedMotion-aware)
     let hopOffsetY = 0;
     let extraBreeze = 0;
     let adjustGlassesWeight = 0;
@@ -530,32 +565,52 @@ export class RigBehaviorController {
       this.motionAge += dt;
       const u = clamp(this.motionAge / Math.max(0.01, this.motionDuration), 0, 1);
       const env = Math.sin(u * Math.PI);
-      if (this.motionType === 'nod') {
-        target.headY = clamp(target.headY + Math.sin(u * Math.PI * 2.2) * 0.65 * env, -1, 1);
-        target.headZ = clamp(target.headZ + 0.16 * env, -1, 1);
-      } else if (this.motionType === 'subtle_nod') {
-        // Understated downward-only acknowledgment (safe for crisp collars & cool personas)
-        target.headY = clamp(target.headY + env * 0.34, -1, 1);
-        target.headZ = clamp(target.headZ + 0.04 * env, -1, 1);
-        target.gazeY = clamp(target.gazeY + 0.12 * env, -1, 1);
-      } else if (this.motionType === 'tilt') {
-        target.headZ = clamp(target.headZ + 0.78 * env, -1, 1);
-        target.headX = clamp(target.headX + 0.28 * env, -1, 1);
-        target.bodyZ = clamp(target.bodyZ + 0.16 * env, -1, 1);
-      } else if (this.motionType === 'glance_away') {
-        target.gazeX = clamp(target.gazeX + 0.78 * env, -1, 1);
-        target.gazeY = clamp(target.gazeY - 0.12 * env, -1, 1);
-        target.headX = clamp(target.headX + 0.36 * env, -1, 1);
-        target.headZ = clamp(target.headZ + 0.08 * env, -1, 1);
-      } else if (this.motionType === 'adjust_glasses') {
-        adjustGlassesWeight = smoothstep(0, 0.26, u) * (1 - smoothstep(0.68, 1, u));
-        target.headY = clamp(target.headY + 0.16 * adjustGlassesWeight, -1, 1);
-        target.headZ = clamp(target.headZ - 0.07 * adjustGlassesWeight, -1, 1);
-        target.gazeY = clamp(target.gazeY - 0.12 * adjustGlassesWeight, -1, 1);
-      } else if (this.motionType === 'hop' && this.profile.allowHop) {
-        hopOffsetY = -Math.abs(Math.sin(u * Math.PI * 2)) * 12 * (1 - u * 0.35);
-      } else if (this.motionType === 'breeze') {
-        extraBreeze = env * 1.35;
+      const env2 = env * env;
+      const gScale = motionScale;
+      const suppressAllInDoze = !manualMode && state.pose === 'doze';
+      const isFocusPose = !manualMode && state.pose === 'focus';
+
+      if (!suppressAllInDoze) {
+        if (this.motionType === 'nod') {
+          // Smooth downward-only nod (never jerks the chin abruptly upward)
+          const amp = isFocusPose ? 0.2 : 0.36;
+          target.headY = clamp(target.headY + env2 * amp * gScale, -1, 1);
+          target.headZ = clamp(target.headZ + 0.06 * env * gScale, -1, 1);
+        } else if (this.motionType === 'subtle_nod') {
+          // Understated downward-only acknowledgment (safe for crisp collars & cool personas)
+          const amp = isFocusPose ? 0.18 : 0.32;
+          target.headY = clamp(target.headY + env2 * amp * gScale, -1, 1);
+          target.headZ = clamp(target.headZ + 0.035 * env * gScale, -1, 1);
+          target.gazeY = clamp(target.gazeY + 0.1 * env * gScale, -1, 1);
+        } else if (this.motionType === 'tilt' && !isFocusPose) {
+          // Restrained warm head tilt without rocking elbows off the desk
+          target.headZ = clamp(target.headZ + 0.38 * env2 * gScale, -1, 1);
+          target.headX = clamp(target.headX + 0.14 * env2 * gScale, -1, 1);
+        } else if (this.motionType === 'glance_away') {
+          target.gazeX = clamp(target.gazeX + 0.72 * env * gScale, -1, 1);
+          target.gazeY = clamp(target.gazeY - 0.1 * env * gScale, -1, 1);
+          if (!isFocusPose) {
+            target.headX = clamp(target.headX + 0.3 * env * gScale, -1, 1);
+            target.headZ = clamp(target.headZ + 0.06 * env * gScale, -1, 1);
+          }
+        } else if (this.motionType === 'adjust_glasses') {
+          if (state.glassesOn && !isFocusPose) {
+            adjustGlassesWeight = smoothstep(0, 0.26, u) * (1 - smoothstep(0.68, 1, u));
+            target.headY = clamp(target.headY + 0.14 * adjustGlassesWeight * gScale, -1, 1);
+            target.headZ = clamp(target.headZ - 0.06 * adjustGlassesWeight * gScale, -1, 1);
+            target.gazeY = clamp(target.gazeY - 0.12 * adjustGlassesWeight * gScale, -1, 1);
+          } else {
+            // Gracefully fall back to a calm subtle nod when glasses are off or during focus
+            target.headY = clamp(target.headY + env2 * 0.26 * gScale, -1, 1);
+            target.gazeY = clamp(target.gazeY + 0.08 * env * gScale, -1, 1);
+          }
+        } else if (this.motionType === 'hop' && this.profile.allowHop && !isFocusPose) {
+          // Desk-grounded cheerful seated bounce (gentle head lift, elbows stay 100% pinned!)
+          hopOffsetY = -Math.sin(u * Math.PI) * 3.2 * gScale;
+          target.headY = clamp(target.headY - 0.12 * env2 * gScale, -1, 1);
+        } else if (this.motionType === 'breeze') {
+          extraBreeze = env * 1.35 * gScale;
+        }
       }
       if (u >= 1) this.motionType = 'none';
     }
@@ -571,8 +626,14 @@ export class RigBehaviorController {
     this.cur.headX = lerp(this.cur.headX, target.headX, smoothHead);
     this.cur.headY = lerp(this.cur.headY, target.headY, smoothHead);
     this.cur.headZ = lerp(this.cur.headZ, target.headZ, smoothHead);
-    this.cur.eyeOpenL = lerp(this.cur.eyeOpenL, target.eyeOpenL, smoothFast);
-    this.cur.eyeOpenR = lerp(this.cur.eyeOpenR, target.eyeOpenR, smoothFast);
+    // Assign eyeOpen directly during an active autonomous blink so 60Hz frames truly hit 0 (closed)
+    if (activelyBlinking) {
+      this.cur.eyeOpenL = target.eyeOpenL;
+      this.cur.eyeOpenR = target.eyeOpenR;
+    } else {
+      this.cur.eyeOpenL = lerp(this.cur.eyeOpenL, target.eyeOpenL, smoothFast);
+      this.cur.eyeOpenR = lerp(this.cur.eyeOpenR, target.eyeOpenR, smoothFast);
+    }
     this.cur.gazeX = lerp(this.cur.gazeX, target.gazeX, smoothGaze);
     this.cur.gazeY = lerp(this.cur.gazeY, target.gazeY, smoothGaze);
     this.cur.mouthOpen = lerp(this.cur.mouthOpen, target.mouthOpen, smoothFast);
@@ -590,6 +651,7 @@ export class RigBehaviorController {
       hopOffsetY,
       extraBreeze,
       adjustGlassesWeight,
+      writingSpeakWeight: this.writingSpeakWeight,
     };
   }
 }

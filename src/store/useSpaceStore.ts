@@ -2,43 +2,58 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
 import type { AiDialogueSettings, RigHairstyleId, SpaceSettings, VoiceSettings } from '../types';
+import { createDedupedStorage } from './dedupedStorage';
 
 export const LEGACY_HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
 export const LEGACY_GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   enabled: true,
-  provider: 'edge',
-  edgeVoice: 'zh-CN-XiaoyiNeural',
-  rate: 0.98,
+  provider: 'offline-pack',
+  edgeVoice: 'zh-CN-XiaoxiaoNeural',
+  rate: 0.96,
   autoSpeakBubbles: true,
   customEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
   customApiKey: '',
   customModel: 'FunAudioLLM/CosyVoice2-0.5B',
   customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
   customBodyTemplate: '',
-  presetVendor: 'edge',
+  presetVendor: 'offline-pack',
   pitch: '+0Hz',
   perPackVoice: {
-    xiaoyu: { edgeVoice: 'zh-CN-XiaoyiNeural', rate: 0.98, pitch: '+0Hz', style: 'gentle' },
-    eri: { edgeVoice: 'zh-CN-XiaoxiaoNeural', rate: 0.96, pitch: '-4Hz', style: 'calm' },
+    xiaoyu: {
+      edgeVoice: 'zh-CN-XiaoxiaoNeural',
+      customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+      rate: 0.96,
+      pitch: '+2Hz',
+      style: 'gentle',
+    },
+    eri: {
+      edgeVoice: 'zh-CN-XiaoxiaoNeural',
+      customVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire',
+      rate: 0.94,
+      pitch: '-4Hz',
+      style: 'calm',
+    },
   },
   useIndependentPackVoice: true,
   enableEmotionStyle: true,
   enableSentenceStreaming: true,
   enableStaticStoryPack: true,
+  voiceDefaultVersion: 4,
 };
 
 export const DEFAULT_AI_SETTINGS: AiDialogueSettings = {
   enabled: false,
-  endpoint: 'https://api.siliconflow.cn/v1/chat/completions',
+  endpoint: 'https://api.deepseek.com/v1/chat/completions',
   apiKey: '',
-  model: 'Qwen/Qwen2.5-7B-Instruct',
+  model: 'deepseek-chat',
   temperature: 0.78,
   maxTokens: 220,
-  timeoutMs: 8000,
+  timeoutMs: 10000,
   autoTriggerOnBreak: true,
   autoTriggerOnFocusComplete: true,
+  speakReplies: false,
 };
 
 export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
@@ -63,6 +78,8 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   storyUnlockNoticeMode: 'instant',
   gentleNoNumberMode: false,
   hiddenStoryKeepsakes: [],
+  quickTranslateEnabled: true,
+  developerMode: false,
 };
 
 function readLegacyHairstyle(): RigHairstyleId {
@@ -172,6 +189,7 @@ export const useSpaceStore = create<SpaceStoreState>()(
     }),
     {
       name: 'chillspace-space-settings',
+      storage: createDedupedStorage(),
       merge: (persisted, current) => {
         const p = persisted as Partial<SpaceStoreState> | undefined;
         const persistedSettings: Partial<SpaceSettings> = p?.settings ?? {};
@@ -190,6 +208,59 @@ export const useSpaceStore = create<SpaceStoreState>()(
           persistedSettings.companionGlasses !== undefined
             ? Boolean(persistedSettings.companionGlasses)
             : readLegacyGlasses();
+        const persistedVoice: Partial<VoiceSettings> = persistedSettings.voice ?? {};
+        const voiceVersion = persistedVoice.voiceDefaultVersion ?? 1;
+        const shouldMigrateEdgeToOfflinePack =
+          voiceVersion < 4 &&
+          (persistedVoice.provider === undefined || persistedVoice.provider === 'edge');
+        const legacyXiaoyu = persistedVoice.perPackVoice?.xiaoyu;
+        const legacyEri = persistedVoice.perPackVoice?.eri;
+        const isUntouchedLegacyGlobal =
+          voiceVersion < 4 &&
+          persistedVoice.edgeVoice === 'zh-CN-XiaoyiNeural' &&
+          (persistedVoice.rate === undefined || persistedVoice.rate === 0.98) &&
+          (!persistedVoice.pitch || persistedVoice.pitch === '+0Hz');
+        const isUntouchedLegacyXiaoyu =
+          voiceVersion < 4 &&
+          (!legacyXiaoyu ||
+            (legacyXiaoyu.edgeVoice === 'zh-CN-XiaoyiNeural' &&
+              (legacyXiaoyu.rate === undefined || legacyXiaoyu.rate === 0.98) &&
+              (!legacyXiaoyu.pitch || legacyXiaoyu.pitch === '+0Hz') &&
+              (!legacyXiaoyu.style || legacyXiaoyu.style === 'gentle')));
+        const isUntouchedLegacyEri =
+          voiceVersion < 4 &&
+          (!legacyEri ||
+            (legacyEri.edgeVoice === 'zh-CN-XiaoxiaoNeural' &&
+              (legacyEri.rate === undefined || legacyEri.rate === 0.96) &&
+              (!legacyEri.pitch || legacyEri.pitch === '-4Hz') &&
+              (!legacyEri.style || legacyEri.style === 'calm')));
+
+        const mergedPerPackVoice = {
+          ...(DEFAULT_VOICE_SETTINGS.perPackVoice ?? {}),
+          ...(persistedVoice.perPackVoice ?? {}),
+        };
+        if (isUntouchedLegacyXiaoyu) {
+          mergedPerPackVoice.xiaoyu = {
+            ...mergedPerPackVoice.xiaoyu,
+            ...DEFAULT_VOICE_SETTINGS.perPackVoice?.xiaoyu,
+          };
+        } else if (!mergedPerPackVoice.xiaoyu?.customVoice) {
+          mergedPerPackVoice.xiaoyu = {
+            ...mergedPerPackVoice.xiaoyu,
+            customVoice: DEFAULT_VOICE_SETTINGS.perPackVoice?.xiaoyu?.customVoice,
+          };
+        }
+        if (isUntouchedLegacyEri) {
+          mergedPerPackVoice.eri = {
+            ...mergedPerPackVoice.eri,
+            ...DEFAULT_VOICE_SETTINGS.perPackVoice?.eri,
+          };
+        } else if (!mergedPerPackVoice.eri?.customVoice) {
+          mergedPerPackVoice.eri = {
+            ...mergedPerPackVoice.eri,
+            customVoice: DEFAULT_VOICE_SETTINGS.perPackVoice?.eri?.customVoice,
+          };
+        }
         return {
           ...current,
           settings: {
@@ -201,16 +272,28 @@ export const useSpaceStore = create<SpaceStoreState>()(
             companionGlasses: mergedGlasses,
             closeBehavior: persistedSettings.closeBehavior ?? DEFAULT_SPACE_SETTINGS.closeBehavior,
             petSize: persistedSettings.petSize ?? DEFAULT_SPACE_SETTINGS.petSize,
+            developerMode: Boolean(persistedSettings.developerMode ?? false),
             deskPropStates: {
               ...(persistedSettings.deskPropStates ?? {}),
             },
             voice: {
               ...DEFAULT_VOICE_SETTINGS,
-              ...(persistedSettings.voice ?? {}),
-              perPackVoice: {
-                ...(DEFAULT_VOICE_SETTINGS.perPackVoice ?? {}),
-                ...(persistedSettings.voice?.perPackVoice ?? {}),
-              },
+              ...persistedVoice,
+              ...(shouldMigrateEdgeToOfflinePack
+                ? {
+                    provider: 'offline-pack' as const,
+                    presetVendor: 'offline-pack' as const,
+                    enableStaticStoryPack: true,
+                  }
+                : {}),
+              ...(isUntouchedLegacyGlobal
+                ? {
+                    edgeVoice: DEFAULT_VOICE_SETTINGS.edgeVoice,
+                    rate: DEFAULT_VOICE_SETTINGS.rate,
+                  }
+                : {}),
+              perPackVoice: mergedPerPackVoice,
+              voiceDefaultVersion: 4,
             },
             ai: {
               ...DEFAULT_AI_SETTINGS,

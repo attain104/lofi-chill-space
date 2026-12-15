@@ -23,7 +23,9 @@ import {
   broadcastPetSnapshot,
   exitDesktopPetMode,
   isDesktopRuntime,
+  subscribeMainWindowVisibility,
   subscribePetCommands,
+  subscribePetSyncRequests,
   subscribeSchedulerAlarms,
   syncDesktopScheduler,
 } from '../utils/desktopWindow';
@@ -67,6 +69,8 @@ export function useTimerOrchestrator(
 
   const [companionWhisper, setCompanionWhisper] = useState<CompanionDialogue | null>(null);
   const petAlertTitleRef = useRef<string | null>(null);
+  const petVisibleRef = useRef<boolean>(false);
+  const lastPetDriftSyncAtRef = useRef<number>(0);
   const todayPomodorosRef = useRef<number>(options.todayPomodoros ?? 0);
   todayPomodorosRef.current = options.todayPomodoros ?? 0;
 
@@ -98,15 +102,24 @@ export function useTimerOrchestrator(
           : (t.phase === 'focus' ? t.settings.pomodoroMinutes : t.settings.breakMinutes) * 60
         : t.settings.stopwatchGoalMinutes * 60;
 
+    const nowMs = Date.now();
+    const timerDeadlineEpochMs =
+      t.status === 'running' && t.settings.mode === 'pomodoro'
+        ? (t.roundDeadlineEpochMs ?? nowMs + Math.max(0, t.remainingSec) * 1000)
+        : null;
+
     return {
       packId,
       characterName: manifest.characterName,
+      theme: s.theme,
       timerMode: t.settings.mode,
       timerStatus: t.status,
       timerPhase: t.phase,
       remainingSec: t.remainingSec,
       elapsedSec: t.elapsedSec,
       pomodoroTotalSec: totalSec,
+      timerDeadlineEpochMs,
+      syncedAtEpochMs: nowMs,
       activeTodoTitle,
       bubbleText: t.activeReminder?.title ?? null,
       alertTitle: petAlertTitleRef.current ?? t.activeReminder?.title ?? null,
@@ -125,8 +138,14 @@ export function useTimerOrchestrator(
         void useProductivityStore.getState().flushFocus();
       }
     }
-    if (isDesktopRuntime()) {
-      void broadcastPetSnapshot(buildCurrentPetSnapshot());
+    // PetApp runs its own 1Hz wall-clock countdown from timerDeadlineEpochMs;
+    // only push periodic drift-reconciliation IPC every 10s while Q-Pet is actually active.
+    if (isDesktopRuntime() && petVisibleRef.current) {
+      const now = Date.now();
+      if (now - lastPetDriftSyncAtRef.current >= 10_000) {
+        lastPetDriftSyncAtRef.current = now;
+        void broadcastPetSnapshot(buildCurrentPetSnapshot());
+      }
     }
   }, [tickTimer, creditFocus, buildCurrentPetSnapshot]);
 
@@ -225,16 +244,34 @@ export function useTimerOrchestrator(
       }
     });
     const unsubSpace = useSpaceStore.subscribe((state, prev) => {
-      if (state.settings.companionPack !== prev.settings.companionPack) {
+      if (
+        state.settings.companionPack !== prev.settings.companionPack ||
+        state.settings.theme !== prev.settings.theme
+      ) {
         syncSchedulerAndPet();
       }
     });
+    const unsubSyncReq = subscribePetSyncRequests(() => {
+      petVisibleRef.current = true;
+      lastPetDriftSyncAtRef.current = Date.now();
+      void broadcastPetSnapshot(buildCurrentPetSnapshot());
+    });
+    const unsubMainVis =
+      typeof subscribeMainWindowVisibility === 'function'
+        ? subscribeMainWindowVisibility((visible) => {
+            if (visible) {
+              petVisibleRef.current = false;
+            }
+          })
+        : () => {};
     return () => {
       unsubTimer();
       unsubProd();
       unsubSpace();
+      unsubSyncReq();
+      unsubMainVis();
     };
-  }, [syncSchedulerAndPet]);
+  }, [syncSchedulerAndPet, buildCurrentPetSnapshot]);
 
   // Listen to Q-Pet commands (start/pause/break/next-focus/switch-pack/dismiss-alert)
   useEffect(() => {

@@ -1,11 +1,13 @@
 import { db } from './database';
 import type {
   AchievementRecord,
+  AmbienceSettings,
   CompanionProgress,
   DiaryEntry,
   FocusLogEntry,
   FocusSession,
   MemoNote,
+  SaveSnapshotSummary,
   ScheduleItem,
   SpaceSettings,
   TimerSettings,
@@ -13,12 +15,22 @@ import type {
 } from '../types';
 
 export const BACKUP_APP_ID = 'lofi-chill-space';
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_APP_VERSION = '0.7.0';
+export const BACKUP_SCHEMA_VERSION = 2;
+
+export interface ChillSpaceBackupPreferences {
+  spaceSettings?: Partial<SpaceSettings>;
+  timerSettings?: Partial<TimerSettings>;
+  ambienceSettings?: Partial<AmbienceSettings>;
+  activeTodoId?: string | null;
+}
 
 export interface ChillSpaceBackupPayload {
   app: typeof BACKUP_APP_ID;
-  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  appVersion?: string;
+  schemaVersion: number;
   exportedAt: number;
+  checksum?: string;
   data: {
     sessions: FocusSession[];
     todos: TodoItem[];
@@ -29,21 +41,10 @@ export interface ChillSpaceBackupPayload {
     schedules?: ScheduleItem[];
     focusLogs?: FocusLogEntry[];
   };
-  preferences?: {
-    spaceSettings?: Partial<SpaceSettings>;
-    timerSettings?: Partial<TimerSettings>;
-  };
+  preferences?: ChillSpaceBackupPreferences;
 }
 
-export interface BackupImportSummary {
-  sessionsCount: number;
-  todosCount: number;
-  memosCount: number;
-  diariesCount: number;
-  schedulesCount?: number;
-  focusLogsCount?: number;
-  bondLevel: number | null;
-}
+export interface BackupImportSummary extends SaveSnapshotSummary {}
 
 export interface LocalDataCounts {
   sessionsCount: number;
@@ -52,6 +53,104 @@ export interface LocalDataCounts {
   diariesCount: number;
   schedulesCount: number;
   focusLogsCount: number;
+}
+
+/**
+ * Strips local-only IndexedDB Blob asset IDs from AmbienceSettings so restoring on
+ * another machine (or after clearing assets) never leaves dangling wallpaper/audio pointers.
+ */
+export function sanitizeAmbienceSettingsForPortableSave(
+  settings?: Partial<AmbienceSettings>,
+): Partial<AmbienceSettings> | undefined {
+  if (!settings || typeof settings !== 'object') return undefined;
+  const isBuiltinTrack =
+    typeof settings.musicTrackId === 'string' && settings.musicTrackId.startsWith('builtin:');
+
+  const sanitizedMemories: AmbienceSettings['sceneSoundMemories'] = settings.sceneSoundMemories
+    ? Object.fromEntries(
+        Object.entries(settings.sceneSoundMemories)
+          .filter(([, mem]) => Boolean(mem && typeof mem === 'object'))
+          .map(([sceneKey, mem]) => [
+            sceneKey,
+            {
+              ...mem!,
+              musicTrackId:
+                typeof mem!.musicTrackId === 'string' && mem!.musicTrackId.startsWith('builtin:')
+                  ? mem!.musicTrackId
+                  : null,
+            },
+          ]),
+      )
+    : undefined;
+
+  return {
+    ...settings,
+    customImageAssetId: null,
+    customAmbientAssetId: null,
+    customMusicAssetId: null,
+    musicTrackId: isBuiltinTrack ? settings.musicTrackId : null,
+    ...(sanitizedMemories ? { sceneSoundMemories: sanitizedMemories } : {}),
+  };
+}
+
+/**
+ * Strips sensitive API keys from SpaceSettings before writing to any save slot or JSON export.
+ */
+export function sanitizeSpaceSettingsForPortableSave(
+  settings?: Partial<SpaceSettings>,
+): Partial<SpaceSettings> | undefined {
+  if (!settings || typeof settings !== 'object') return undefined;
+  return {
+    ...settings,
+    voice: settings.voice ? { ...settings.voice, customApiKey: '' } : undefined,
+    ai: settings.ai ? { ...settings.ai, apiKey: '' } : undefined,
+  };
+}
+
+/**
+ * Deterministic 64-bit dual-lane FNV-1a checksum over structured payload data + preferences.
+ * Detects file truncation, bit-rot, or accidental corruption without external crypto deps.
+ */
+export function computeBackupChecksum(payload: {
+  data: ChillSpaceBackupPayload['data'];
+  preferences?: ChillSpaceBackupPreferences;
+}): string {
+  const canonical = JSON.stringify({
+    data: {
+      sessions: payload.data.sessions,
+      todos: payload.data.todos,
+      memos: payload.data.memos,
+      diaries: payload.data.diaries,
+      achievements: payload.data.achievements,
+      companion: payload.data.companion,
+      schedules: payload.data.schedules ?? [],
+      focusLogs: payload.data.focusLogs ?? [],
+    },
+    preferences: payload.preferences ?? null,
+  });
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x84222325;
+  for (let i = 0; i < canonical.length; i += 1) {
+    const code = canonical.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= code ^ ((i & 0xff) << 8);
+    h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+  return `fnv64:${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+export function summarizeBackupPayload(payload: ChillSpaceBackupPayload): SaveSnapshotSummary {
+  return {
+    sessionsCount: payload.data.sessions.length,
+    todosCount: payload.data.todos.length,
+    memosCount: payload.data.memos.length,
+    diariesCount: payload.data.diaries.length,
+    schedulesCount: (payload.data.schedules ?? []).length,
+    focusLogsCount: (payload.data.focusLogs ?? []).length,
+    bondLevel: payload.data.companion?.bondLevel ?? null,
+  };
 }
 
 export async function getLocalDataCounts(): Promise<LocalDataCounts> {
@@ -77,6 +176,8 @@ export async function getLocalDataCounts(): Promise<LocalDataCounts> {
 export async function exportLocalBackup(preferences?: {
   spaceSettings?: SpaceSettings;
   timerSettings?: TimerSettings;
+  ambienceSettings?: AmbienceSettings;
+  activeTodoId?: string | null;
 }): Promise<ChillSpaceBackupPayload> {
   const [sessions, todos, memos, diaries, achievements, companion, schedules, focusLogs] =
     await Promise.all([
@@ -90,37 +191,38 @@ export async function exportLocalBackup(preferences?: {
       db.focusLogs ? db.focusLogs.toArray() : Promise.resolve([]),
     ]);
 
+  const data: ChillSpaceBackupPayload['data'] = {
+    sessions,
+    todos,
+    memos,
+    diaries,
+    achievements,
+    companion: companion ?? null,
+    schedules,
+    focusLogs,
+  };
+
+  const sanitizedPreferences: ChillSpaceBackupPreferences | undefined = preferences
+    ? {
+        spaceSettings: sanitizeSpaceSettingsForPortableSave(preferences.spaceSettings),
+        timerSettings: preferences.timerSettings,
+        ambienceSettings: sanitizeAmbienceSettingsForPortableSave(preferences.ambienceSettings),
+        ...(preferences.activeTodoId !== undefined
+          ? { activeTodoId: preferences.activeTodoId }
+          : {}),
+      }
+    : undefined;
+
+  const checksum = computeBackupChecksum({ data, preferences: sanitizedPreferences });
+
   return {
     app: BACKUP_APP_ID,
+    appVersion: BACKUP_APP_VERSION,
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: Date.now(),
-    data: {
-      sessions,
-      todos,
-      memos,
-      diaries,
-      achievements,
-      companion: companion ?? null,
-      schedules,
-      focusLogs,
-    },
-    preferences: preferences
-      ? {
-          spaceSettings: preferences.spaceSettings
-            ? {
-                ...preferences.spaceSettings,
-                // Never export private TTS or AI API keys into plain-text backup JSON
-                voice: preferences.spaceSettings.voice
-                  ? { ...preferences.spaceSettings.voice, customApiKey: '' }
-                  : undefined,
-                ai: preferences.spaceSettings.ai
-                  ? { ...preferences.spaceSettings.ai, apiKey: '' }
-                  : undefined,
-              }
-            : undefined,
-          timerSettings: preferences.timerSettings,
-        }
-      : undefined,
+    checksum,
+    data,
+    preferences: sanitizedPreferences,
   };
 }
 
@@ -211,27 +313,63 @@ export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload
       ? data.companion
       : null;
 
+  const normalizedData: ChillSpaceBackupPayload['data'] = {
+    sessions,
+    todos,
+    memos,
+    diaries,
+    achievements,
+    companion,
+    schedules,
+    focusLogs,
+  };
+
+  const resolvedSchemaVersion = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
+  const hasChecksumString = typeof obj.checksum === 'string' && obj.checksum.trim().length > 0;
+
+  // Schema v2 strictly requires a valid integrity checksum; legacy v1 backups without checksum remain accepted
+  if (resolvedSchemaVersion >= 2 && !hasChecksumString) {
+    throw new Error('Schema v2 存档缺少完整性校验和，文件可能已损坏，已中止导入');
+  }
+  if (obj.checksum !== undefined && !hasChecksumString) {
+    throw new Error('存档校验和格式无效，已中止导入以保护本地数据');
+  }
+  if (hasChecksumString) {
+    const expected = computeBackupChecksum({
+      data: normalizedData,
+      preferences: obj.preferences,
+    });
+    if (obj.checksum!.trim() !== expected) {
+      throw new Error('存档校验和不一致，文件可能已损坏或被截断，已中止导入以保护本地数据');
+    }
+  }
+
+  const sanitizedPreferences: ChillSpaceBackupPreferences | undefined = obj.preferences
+    ? {
+        ...obj.preferences,
+        spaceSettings: sanitizeSpaceSettingsForPortableSave(obj.preferences.spaceSettings),
+        ambienceSettings: sanitizeAmbienceSettingsForPortableSave(
+          obj.preferences.ambienceSettings,
+        ),
+      }
+    : undefined;
+
   return {
     app: BACKUP_APP_ID,
-    schemaVersion: BACKUP_SCHEMA_VERSION,
+    appVersion: typeof obj.appVersion === 'string' ? obj.appVersion : undefined,
+    schemaVersion: resolvedSchemaVersion,
     exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
-    data: {
-      sessions,
-      todos,
-      memos,
-      diaries,
-      achievements,
-      companion,
-      schedules,
-      focusLogs,
-    },
-    preferences: obj.preferences,
+    checksum: hasChecksumString
+      ? obj.checksum!.trim()
+      : computeBackupChecksum({ data: normalizedData, preferences: sanitizedPreferences }),
+    data: normalizedData,
+    preferences: sanitizedPreferences,
   };
 }
 
 /**
  * Restores all structured user data atomically inside a Dexie transaction.
- * Preserves local custom audio/wallpaper Blobs (`ambienceAssets`).
+ * Preserves local custom audio/wallpaper Blobs (`ambienceAssets`) and rolling `saveSnapshots`.
  */
 export async function importLocalBackup(
   payload: ChillSpaceBackupPayload,

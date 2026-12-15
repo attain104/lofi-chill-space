@@ -5,15 +5,15 @@ import { BondLevelToast } from './components/BondLevelToast';
 import { CompanionStage } from './components/companion/CompanionStage';
 import { CornerClock } from './components/CornerClock';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
-import { TimerPopover } from './components/TimerPopover';
 import { ToastHost } from './components/ui';
 import { buildReturnGreetingDialogue } from './config/companionDialogues';
 import { listAllSessions } from './db';
 import { attachGlobalPluginBridge, pluginHost } from './engines/pluginHost';
+import { registerQuickTranslatePlugin } from './engines/plugins/quickTranslatePlugin';
 import { voiceEngine } from './engines/voiceEngine';
 import { useAppBootstrap } from './hooks/useAppBootstrap';
+import { useAutoSaveSnapshots } from './hooks/saveService';
 import { useAudioSync } from './hooks/useAudioSync';
 import { useDesktopWindowSync } from './hooks/useDesktopWindowSync';
 import { useIdleState } from './hooks/useIdleState';
@@ -38,6 +38,9 @@ const LazySpaceSettingsPopover = lazy(
 );
 const LazyInsightsModal = lazy(() => import('./components/InsightsModal'));
 const LazyStoryModal = lazy(() => import('./components/StoryModal'));
+const LazyQuickTranslateModal = lazy(() => import('./components/QuickTranslateModal'));
+const LazyTimerPopover = lazy(() => import('./components/TimerPopover'));
+const LazyReminderOverlay = lazy(() => import('./components/ReminderOverlay'));
 
 function readInitialRigDebugFlag(): boolean {
   if (typeof window === 'undefined') return false;
@@ -56,6 +59,7 @@ export default function App() {
   const timerStatus = useTimerStore((s) => s.status);
   const timerPhase = useTimerStore((s) => s.phase);
   const awayCheck = useTimerStore((s) => s.awayCheck);
+  const hasReminderOverlay = useTimerStore((s) => Boolean(s.activeReminder || s.awayCheck));
 
   const ambienceSettings = useAmbienceStore((s) => s.settings);
   const toggleAllAudio = useAmbienceStore((s) => s.toggleAllAudio);
@@ -76,8 +80,10 @@ export default function App() {
   const dismissLevelUp = useBondStore((s) => s.dismissLevelUp);
 
   const [rigDebugOpen, setRigDebugOpen] = useState<boolean>(readInitialRigDebugFlag);
+  const [pendingFocusNote, setPendingFocusNote] = useState(false);
 
-  const { loading, error } = useAppBootstrap();
+  const { loading, error, consumeInitialSessions } = useAppBootstrap();
+  useAutoSaveSnapshots(!loading && !error);
   const {
     palette,
     weather,
@@ -94,7 +100,7 @@ export default function App() {
     toastQueue,
     dismissAchievementToast,
     refreshInsights,
-  } = useInsightsSync(loading);
+  } = useInsightsSync(loading, consumeInitialSessions);
   const { companionWhisper, pushExternalWhisper, handleQuickToggleTimer, handleResolveAwayCheck } =
     useTimerOrchestrator({ todayPomodoros });
   const {
@@ -116,12 +122,11 @@ export default function App() {
     onOpenInsightsRefresh: handleInsightsRefresh,
   });
 
-  const handleToggleRigDebug = useCallback(() => {
-    setRigDebugOpen((prev) => {
-      if (!prev) nav.closeAllPanels();
-      return !prev;
-    });
+  const handleRigDebugChange = useCallback((open: boolean) => {
+    if (open) nav.closeAllPanels();
+    setRigDebugOpen(open);
   }, [nav]);
+
 
   const unreadStoryCount = useMemo(() => {
     const read = new Set(bondProgress.readChapters ?? []);
@@ -226,6 +231,12 @@ export default function App() {
     pluginHost.emit('scene:change', { sceneId: ambienceSettings.builtinImageId });
   }, [ambienceSettings.builtinImageId]);
 
+  const quickTranslateEnabled = spaceSettings.quickTranslateEnabled !== false;
+  useEffect(() => {
+    if (!quickTranslateEnabled) return;
+    return registerQuickTranslatePlugin(nav.handleToggleTranslate);
+  }, [quickTranslateEnabled, nav.handleToggleTranslate]);
+
   // Leave & return time-continuity greeting (records lastActiveAt softly, never guilts)
   const returnGreetingCheckedRef = useRef(false);
   useEffect(() => {
@@ -279,10 +290,22 @@ export default function App() {
     };
   }, [loading, error, activeTodoTitle, pushExternalWhisper, updateSpaceSettings]);
 
-  // Safe global keyboard shortcuts (Space: timer, M: mute audio, T: productivity drawer)
+  // Safe global keyboard shortcuts (Space: timer, M: mute audio, T: productivity drawer, Alt+D: translate plugin)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.repeat) return;
+      if (
+        quickTranslateEnabled &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === 'd' || e.key === 'D')
+      ) {
+        e.preventDefault();
+        nav.handleToggleTranslate();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const activeEl = document.activeElement;
       if (
         activeEl instanceof HTMLInputElement ||
@@ -309,8 +332,10 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    quickTranslateEnabled,
     nav.hasOverlayOpen,
     nav.handleToggleProductivity,
+    nav.handleToggleTranslate,
     rigDebugOpen,
     awayCheck,
     handleQuickToggleTimer,
@@ -341,12 +366,23 @@ export default function App() {
     await refreshInsights();
   }, [loadProductivity, loadBond, refreshInsights]);
 
+  useEffect(() => {
+    const onFocusNote = () => setPendingFocusNote(true);
+    window.addEventListener('chillspace:focus-note', onFocusNote);
+    return () => window.removeEventListener('chillspace:focus-note', onFocusNote);
+  }, []);
+
+  const handleAutoFocusNoteHandled = useCallback(() => {
+    setPendingFocusNote(false);
+  }, []);
+
   // Silently warm up frequently used panels during idle time after first paint (never RigDebugPanel)
   useEffect(() => {
     if (loading || error) return;
     const prefetch = () => {
       void import('./components/productivity/ProductivityDrawer');
       void import('./components/ambience/AmbiencePopover');
+      void import('./components/TimerPopover');
     };
     let idleId: number | null = null;
     const timerId = window.setTimeout(() => {
@@ -396,7 +432,7 @@ export default function App() {
       <AmbienceLayer settings={ambienceSettings} palette={palette} />
 
       <CompanionStage
-        visible={spaceSettings.companionVisible}
+        visible={spaceSettings.companionVisible || rigDebugOpen}
         palette={palette}
         theme={spaceSettings.theme}
         presetId={ambienceSettings.presetId}
@@ -411,7 +447,7 @@ export default function App() {
         todayPomodoros={todayPomodoros}
         weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
         debugOpen={rigDebugOpen}
-        onDebugOpenChange={setRigDebugOpen}
+        onDebugOpenChange={handleRigDebugChange}
         onToggleLamp={handleToggleLamp}
         onBreakReply={handleBreakReply}
         onOpenStoryChapter={nav.handleReadStoryChapter}
@@ -427,6 +463,7 @@ export default function App() {
         insightsOpen={nav.insightsOpen}
         storyOpen={nav.storyOpen}
         timerOpen={nav.timerOpen}
+        translateOpen={nav.translateOpen}
         rigDebugOpen={rigDebugOpen}
         weather={weather}
         weatherLoading={weatherLoading}
@@ -437,7 +474,8 @@ export default function App() {
         onToggleSettings={nav.handleToggleSettings}
         onOpenInsights={nav.handleOpenInsights}
         onOpenTimerPanel={nav.handleOpenTimerPanel}
-        onToggleRigDebug={handleToggleRigDebug}
+        onToggleTranslate={quickTranslateEnabled ? nav.handleToggleTranslate : undefined}
+        onToggleRigDebug={() => handleRigDebugChange(!rigDebugOpen)}
         productivityOpen={nav.productivityOpen}
         openTodoCount={openTodoCount}
         onToggleProductivity={nav.handleToggleProductivity}
@@ -504,6 +542,7 @@ export default function App() {
             weatherLoading={weatherLoading}
             weatherError={weatherError}
             isDesktop={isDesktop}
+            onOpenRigDebug={() => handleRigDebugChange(true)}
             onEnterPetMode={() => {
               nav.handleCloseSettings();
               void handleEnterPetMode();
@@ -516,11 +555,13 @@ export default function App() {
       )}
 
       {nav.timerOpen && (
-        <TimerPopover
-          palette={palette}
-          todayPomodoros={todayPomodoros}
-          onClose={nav.handleCloseTimerPanel}
-        />
+        <Suspense fallback={null}>
+          <LazyTimerPopover
+            palette={palette}
+            todayPomodoros={todayPomodoros}
+            onClose={nav.handleCloseTimerPanel}
+          />
+        </Suspense>
       )}
 
       {nav.insightsOpen && analytics && (
@@ -546,6 +587,16 @@ export default function App() {
         </Suspense>
       )}
 
+      {nav.translateOpen && (
+        <Suspense fallback={null}>
+          <LazyQuickTranslateModal
+            palette={palette}
+            onOpenSettings={nav.handleToggleSettings}
+            onClose={nav.handleCloseTranslate}
+          />
+        </Suspense>
+      )}
+
       {/* Top-Center Notice Lane (max 2 stacked toasts: Bond Level + Achievement) */}
       {hasNoticeToast && (
         <ToastHost lane="notice">
@@ -563,7 +614,16 @@ export default function App() {
         </ToastHost>
       )}
 
-      <ReminderOverlay palette={palette} onResolveAwayCheck={handleResolveAwayCheck} />
+      {hasReminderOverlay && (
+        <Suspense fallback={null}>
+          <LazyReminderOverlay
+            palette={palette}
+            autoFocusNote={pendingFocusNote}
+            onAutoFocusNoteHandled={handleAutoFocusNoteHandled}
+            onResolveAwayCheck={handleResolveAwayCheck}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ export interface AmbientTrackHost {
   ensureContext: () => AudioContext | null;
   getAmbientGain: () => GainNode | null;
   applyTrackGain: (node: GainNode | null, value: number, fadeSec?: number) => void;
+  onTrackIdle?: () => void;
 }
 
 export class AmbientTrackController {
@@ -144,6 +145,7 @@ export class AmbientTrackController {
       if (this.playing) return;
       this.stopProcedural();
       this.customAmbientEl?.pause();
+      this.host.onTrackIdle?.();
     }, FADE_TIME_SEC * 1000 + 80);
   }
 

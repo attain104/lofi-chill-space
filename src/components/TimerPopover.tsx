@@ -441,3 +441,5 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
     </>
   );
 }
+
+export default TimerPopover;

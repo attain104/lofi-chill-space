@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
+  hasRigAsset,
   resolveDeskPropState,
   XIAOYU_RIG_MANIFEST,
   type LoadedRigAssets,
@@ -16,6 +17,8 @@ import type {
   RigMotionType,
   RigPoseId,
 } from '../engines/companionRigTypes';
+import { useTimerStore } from '../store';
+import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
 
 export type RigHitTarget = 'lamp' | 'companion' | 'notebook' | 'mug' | 'none';
 
@@ -29,11 +32,13 @@ interface CompanionRigCanvasProps {
   lampLit: boolean;
   musicPlaying: boolean;
   speaking: boolean;
+  isIdle?: boolean;
   filterCss: string;
   debugOverrides: RigDebugOverrides | null;
   pendingMotion: { id: number; type: RigMotionType } | null;
   deskPropStates?: Record<string, string>;
   unlockedPropIds?: ReadonlySet<string>;
+  timerProgress?: number | null;
   onHitTarget: (target: RigHitTarget) => void;
   onHitProp?: (prop: DeskPropSpec) => void;
   onHoverTargetChange?: (target: RigHitTarget) => void;
@@ -64,7 +69,7 @@ function hitTestDeskPropLayer(
     if (!isUnlocked) continue;
     const stateKey = resolveDeskPropState(prop, manifest.id, deskPropStates);
     const assetUrl = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
-    if (!assetUrl || !assets.images.has(assetUrl)) continue;
+    if (!assetUrl || !hasRigAsset(assets, assetUrl)) continue;
     if (inHitRect(rx, ry, prop.hitRect)) {
       return prop;
     }
@@ -159,7 +164,23 @@ function buildPropTitle(
     : `${prop.label} · ${prop.description}`;
 }
 
-export function CompanionRigCanvas({
+function readLivePomodoroProgress(): number | null {
+  const t = useTimerStore.getState();
+  if (
+    t.settings.mode !== 'pomodoro' ||
+    t.phase !== 'focus' ||
+    (t.status !== 'running' && t.status !== 'paused')
+  ) {
+    return null;
+  }
+  const total =
+    t.plannedDurationSec > 0
+      ? t.plannedDurationSec
+      : Math.max(60, t.settings.pomodoroMinutes * 60);
+  return Math.min(1, Math.max(0, (total - t.remainingSec) / total));
+}
+
+export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   manifest = XIAOYU_RIG_MANIFEST,
   assets,
   pose,
@@ -169,17 +190,20 @@ export function CompanionRigCanvas({
   lampLit,
   musicPlaying,
   speaking,
+  isIdle = false,
   filterCss,
   debugOverrides,
   pendingMotion,
   deskPropStates,
   unlockedPropIds,
+  timerProgress,
   onHitTarget,
   onHitProp,
   onHoverTargetChange,
   onFpsUpdate,
 }: CompanionRigCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cachedRectRef = useRef<DOMRect | null>(null);
   const engineRef = useRef<{ packId: string; engine: CompanionRigEngine } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
   const [hoveredProp, setHoveredProp] = useState<{
@@ -197,6 +221,15 @@ export function CompanionRigCanvas({
     setHoveredProp(null);
   }, [manifest.id]);
 
+  // Invalidate cached canvas bounding rect only on viewport resize instead of reading layout every pointermove
+  useEffect(() => {
+    const invalidate = () => {
+      cachedRectRef.current = null;
+    };
+    window.addEventListener('resize', invalidate, { passive: true });
+    return () => window.removeEventListener('resize', invalidate);
+  }, []);
+
   const stateRef = useRef({
     pose,
     expression,
@@ -205,9 +238,11 @@ export function CompanionRigCanvas({
     lampLit,
     musicPlaying,
     speaking,
+    isIdle,
     debugOverrides,
     deskPropStates,
     unlockedPropIds,
+    timerProgress,
     hoveredPropId: hoveredProp?.prop.id ?? null,
   });
   stateRef.current = {
@@ -218,15 +253,19 @@ export function CompanionRigCanvas({
     lampLit,
     musicPlaying,
     speaking,
+    isIdle,
     debugOverrides,
     deskPropStates,
     unlockedPropIds,
+    timerProgress,
     hoveredPropId: hoveredProp?.prop.id ?? null,
   };
 
-  const pointerRef = useRef({ x: 0, y: 0, active: false });
+  const pointerRef = useRef({ x: 0, y: 0, active: false, lastMoveMs: 0 });
+  const propFlipAtRef = useRef<Record<string, number>>({});
   const reactionRef = useRef(0);
   const lastMotionIdRef = useRef<number>(0);
+  const motionBoostUntilRef = useRef<number>(0);
   const fpsCallbackRef = useRef(onFpsUpdate);
   fpsCallbackRef.current = onFpsUpdate;
 
@@ -234,6 +273,7 @@ export function CompanionRigCanvas({
   useEffect(() => {
     if (!pendingMotion || pendingMotion.id === lastMotionIdRef.current) return;
     lastMotionIdRef.current = pendingMotion.id;
+    motionBoostUntilRef.current = performance.now() + 2600;
     engineRef.current?.engine.triggerMotion(pendingMotion.type);
     if (
       pendingMotion.type === 'nod' ||
@@ -252,6 +292,7 @@ export function CompanionRigCanvas({
       pointerRef.current.x = (e.clientX / w - 0.5) * 2;
       pointerRef.current.y = (e.clientY / h - 0.5) * 2;
       pointerRef.current.active = true;
+      pointerRef.current.lastMoveMs = performance.now();
     };
     const onPointerLeave = () => {
       pointerRef.current.active = false;
@@ -265,7 +306,7 @@ export function CompanionRigCanvas({
     };
   }, []);
 
-  // Main 60-144 FPS simulation & render loop
+  // Main adaptive simulation & render loop (0fps when hidden/pet-mode, 30fps calm/unfocused, 60fps active)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !assets.ready) return;
@@ -276,6 +317,9 @@ export function CompanionRigCanvas({
       engineRef.current = { packId: manifest.id, engine: new CompanionRigEngine(manifest) };
     }
     const { engine } = engineRef.current;
+    const hasHourglassProp = Boolean(
+      manifest.deskProps?.some((prop) => prop.ambientEffect === 'hourglass-sand'),
+    );
 
     const mediaQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -288,21 +332,78 @@ export function CompanionRigCanvas({
     mediaQuery?.addEventListener?.('change', onMotionPrefChange);
 
     let rafId = 0;
-    let lastTs = performance.now();
+    let disposed = false;
+    let visState = getVisibilityState();
+    let lastRenderTs = performance.now();
+    let lastLampLit = stateRef.current.lampLit;
+    let lampTransitionUntil = 0;
     let fpsFrames = 0;
     let fpsAccum = 0;
 
+    const scheduleNext = () => {
+      if (disposed || visState.hidden || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(loop);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const loop = (now: number) => {
-      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
+      rafId = 0;
+      if (disposed || visState.hidden) return;
+
+      const s = stateRef.current;
+      if (s.lampLit !== lastLampLit) {
+        lastLampLit = s.lampLit;
+        lampTransitionUntil = now + 1200;
+      }
+
+      const speechLevel = audioEngine.getSpeechLevel();
+      const pointerRecentlyMoved =
+        pointerRef.current.active && now - pointerRef.current.lastMoveMs < 1800;
+      const isHighActivity =
+        Boolean(s.debugOverrides?.enabled) ||
+        s.speaking ||
+        speechLevel !== null ||
+        pointerRecentlyMoved ||
+        reactionRef.current > 0.01 ||
+        now < motionBoostUntilRef.current ||
+        now < lampTransitionUntil ||
+        s.hoveredPropId !== null;
+
+      // 60fps cap when actively interacting/animating; 30fps when calm/unfocused/idle/reduced-motion
+      const targetIntervalMs =
+        prefersReducedMotion || !visState.focused || (s.isIdle && !isHighActivity)
+          ? 32
+          : isHighActivity
+            ? 15.2
+            : 23.5;
+
+      const elapsedMs = now - lastRenderTs;
+      if (elapsedMs < targetIntervalMs) {
+        scheduleNext();
+        return;
+      }
+
+      const rawDt = Math.min(0.05, Math.max(0.001, elapsedMs / 1000));
+      lastRenderTs = now;
 
       // Decay temporary interaction blush impulse
       if (reactionRef.current > 0.001) {
         reactionRef.current = Math.max(0, reactionRef.current - rawDt * 0.45);
       }
 
-      const s = stateRef.current;
-      const speechLevel = audioEngine.getSpeechLevel();
+      const resolvedTimerProgress =
+        s.timerProgress !== undefined
+          ? s.timerProgress
+          : hasHourglassProp
+            ? readLivePomodoroProgress()
+            : null;
+
       engine.stepAndRender(
         ctx,
         assets,
@@ -323,25 +424,47 @@ export function CompanionRigCanvas({
           deskPropStates: s.deskPropStates,
           unlockedDeskPropIds: s.unlockedPropIds,
           hoveredPropId: s.hoveredPropId,
+          propFlipAtMs: propFlipAtRef.current,
+          timerProgress: resolvedTimerProgress,
           debug: s.debugOverrides,
         },
         rawDt,
       );
 
-      fpsFrames += 1;
-      fpsAccum += rawDt;
-      if (fpsAccum >= 0.45) {
-        fpsCallbackRef.current?.(Math.round(fpsFrames / fpsAccum));
-        fpsFrames = 0;
-        fpsAccum = 0;
+      if (fpsCallbackRef.current) {
+        fpsFrames += 1;
+        fpsAccum += rawDt;
+        if (fpsAccum >= 0.45) {
+          fpsCallbackRef.current(Math.round(fpsFrames / fpsAccum));
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
       }
 
-      rafId = window.requestAnimationFrame(loop);
+      scheduleNext();
     };
 
-    rafId = window.requestAnimationFrame(loop);
+    const unsubVisibility = subscribeVisibility((nextVis) => {
+      const wasHidden = visState.hidden;
+      visState = nextVis;
+      if (nextVis.hidden) {
+        stopLoop();
+      } else if (wasHidden) {
+        lastRenderTs = performance.now();
+        fpsFrames = 0;
+        fpsAccum = 0;
+        scheduleNext();
+      }
+    });
+
+    if (!visState.hidden) {
+      scheduleNext();
+    }
+
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      unsubVisibility();
       mediaQuery?.removeEventListener?.('change', onMotionPrefChange);
     };
   }, [assets, manifest]);
@@ -352,8 +475,9 @@ export function CompanionRigCanvas({
   ): { x: number; y: number; rect: DOMRect } | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
+    const rect = cachedRectRef.current ?? canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
+    cachedRectRef.current = rect;
     const x = ((clientX - rect.left) / rect.width) * manifest.width;
     const y = ((clientY - rect.top) / rect.height) * manifest.height;
     return { x, y, rect };
@@ -362,8 +486,8 @@ export function CompanionRigCanvas({
   const handleCanvasMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = toRigPoint(e.clientX, e.clientY);
     if (!pt) {
-      setHoverTarget('none');
-      setHoveredProp(null);
+      setHoverTarget((prev) => (prev === 'none' ? prev : 'none'));
+      setHoveredProp((prev) => (prev === null ? prev : null));
       return;
     }
     const { target, prop } = resolveHitAtCoords(
@@ -375,13 +499,22 @@ export function CompanionRigCanvas({
       unlockedPropIds,
       deskPropStates,
     );
-    setHoverTarget(target);
+    setHoverTarget((prev) => (prev === target ? prev : target));
     if (prop) {
-      const cx = ((prop.hitRect.minX + prop.hitRect.maxX) * 0.5 / manifest.width) * pt.rect.width + pt.rect.left;
-      const topY = (prop.hitRect.minY / manifest.height) * pt.rect.height + pt.rect.top;
-      setHoveredProp({ prop, screenX: cx, screenY: Math.max(44, topY - 8) });
+      const cx = Math.round(
+        (((prop.hitRect.minX + prop.hitRect.maxX) * 0.5) / manifest.width) * pt.rect.width +
+          pt.rect.left,
+      );
+      const topY = Math.round(
+        Math.max(44, (prop.hitRect.minY / manifest.height) * pt.rect.height + pt.rect.top - 8),
+      );
+      setHoveredProp((prev) =>
+        prev && prev.prop.id === prop.id && prev.screenX === cx && prev.screenY === topY
+          ? prev
+          : { prop, screenX: cx, screenY: topY },
+      );
     } else {
-      setHoveredProp(null);
+      setHoveredProp((prev) => (prev === null ? prev : null));
     }
   };
 
@@ -398,16 +531,22 @@ export function CompanionRigCanvas({
       deskPropStates,
     );
     if (prop) {
+      if (prop.ambientEffect === 'hourglass-sand') {
+        propFlipAtRef.current[prop.id] = Date.now();
+        motionBoostUntilRef.current = performance.now() + 1000;
+      }
       onHitProp?.(prop);
       return;
     }
     if (target === 'none') return;
     if (target === 'companion') {
       reactionRef.current = 1;
+      motionBoostUntilRef.current = performance.now() + 2600;
       engineRef.current?.engine.triggerMotion(
         manifest.behaviorProfile?.defaultOpenChatMotion ?? 'nod',
       );
     } else if (target === 'mug') {
+      motionBoostUntilRef.current = performance.now() + 2400;
       engineRef.current?.engine.triggerMotion('breeze');
     }
     onHitTarget(target);
@@ -426,7 +565,10 @@ export function CompanionRigCanvas({
   return (
     <div
       className="fixed inset-0 z-[10] pointer-events-none overflow-hidden flex items-end justify-center"
-      style={{ filter: filterCss, transition: 'filter 500ms ease' }}
+      style={{
+        filter: filterCss !== 'none' ? filterCss : undefined,
+        transition: 'filter 500ms ease',
+      }}
     >
       {/* 16:9 bottom-anchored cover stage: wooden desk stays flush & grounded at every aspect ratio */}
       <canvas
@@ -436,8 +578,8 @@ export function CompanionRigCanvas({
         title={canvasTitle}
         onPointerMove={handleCanvasMove}
         onPointerLeave={() => {
-          setHoverTarget('none');
-          setHoveredProp(null);
+          setHoverTarget((prev) => (prev === 'none' ? prev : 'none'));
+          setHoveredProp((prev) => (prev === null ? prev : null));
         }}
         onClick={handleCanvasClick}
         className={`pointer-events-auto select-none shrink-0 ${
@@ -464,4 +606,4 @@ export function CompanionRigCanvas({
       )}
     </div>
   );
-}
+});

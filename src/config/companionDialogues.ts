@@ -15,6 +15,8 @@ export interface CompanionDialogue {
   tag: string;
   text: string;
   choices?: DialogueChoice[];
+  /** Optional deterministic Route D offline MP3 clip ID (public/audio/bubbles/<packId>/<audioClipId>.mp3) */
+  audioClipId?: string;
   /** Override speech behavior for specific whispers (e.g., schedule remindWithVoice). */
   voiceMode?: 'default' | 'force' | 'silent';
   /** Present on schedule reminder whispers to enable inline Complete / Snooze actions. */
@@ -406,6 +408,139 @@ export function pickContextualChat(ctx: {
   return pool[Math.floor(Math.random() * pool.length)] ?? CHAT_TOPICS[0]!;
 }
 
+export interface StaticDialogueClipSpec {
+  packId: 'xiaoyu' | 'eri';
+  clipId: string;
+  text: string;
+}
+
+const ERI_FOCUS_START_LINES = [
+  '这一轮开机，我在书桌这边安静陪你码完这一段。',
+  '把杂念静音，先专注把眼前的这一小步落地吧。',
+  '键盘就位，蘑菇灯也稳着——专心忙你的就好。',
+] as const;
+
+const XIAOYU_FOCUS_START_LINES = [
+  '新的一轮开始啦，我会安安静静陪你写完这一段。',
+  '调好呼吸，先把眼前的这一小步做好吧。',
+  '我在书桌对面陪着你，专心忙你的就好。',
+] as const;
+
+export const EXTRA_STATIC_BUBBLE_CLIPS: StaticDialogueClipSpec[] = [
+  ...XIAOYU_FOCUS_START_LINES.map((text, idx) => ({
+    packId: 'xiaoyu' as const,
+    clipId: `focus-start-${idx}`,
+    text,
+  })),
+  ...ERI_FOCUS_START_LINES.map((text, idx) => ({
+    packId: 'eri' as const,
+    clipId: `eri-focus-start-${idx}`,
+    text,
+  })),
+  {
+    packId: 'xiaoyu',
+    clipId: 'focus-complete-25',
+    text: '稳稳完成了 25 分钟的专注，你今天的状态真的很棒呀。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'eri-focus-complete-25',
+    text: '25 分钟稳稳落袋。画面先停一帧，去倒杯水歇会儿吧。',
+  },
+  // Memory Echoes
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch1-0',
+    text: '还记得我们第一次雨夜连线时，你说有人一起安安静静待着会安心很多——现在这盏灯还一直为你亮着呢。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch1-1',
+    text: '刚开始我们说好，不知道从哪动笔时就先翻过最小的一页。回头看，你早就翻过好多页啦。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch2-1',
+    text: '窗台上的橘猫刚刚又凑过去闻那只雪松香薰蜡烛了，打完哈欠还是老样子趴着替你监工。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch5-0',
+    text: '十小时那次我们隔着屏幕拿热茶碰了杯。今天手边要是也有热饮，要不要再悄悄碰一下？',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch7-0',
+    text: '台历旁边那只黄铜书夹我一直空着呢，等着将来夹你从远方寄回来的第一张明信片。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-ch7-1',
+    text: '之前你说能安稳待在当下本身就像一场旅行，这句话我后来偷偷抄进了笔记本扉页。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'echo-xy-night-lamps',
+    text: '上次深夜两盏灯一起亮着的感觉真好呀……不过今晚要是困了，别撑太晚哦。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'echo-eri-ch1-0',
+    text: '第一次连线就说好不要太吵的督促。安静的房间果然最省内存，咱们这节奏一直挺顺。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'echo-eri-ch1-1',
+    text: '那时候你问我算第几镜——现在时间轴已经拉这么长了，回头看废片率低得惊人。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'echo-eri-ch2-1',
+    text: '二十四帧的匀速比半夜硬冲靠谱多了。你现在这节奏，看着就像一套稳态系统。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'echo-eri-ch3-0',
+    text: '答应给你补拍十秒杀青空镜的旧摄像机我还充着电呢，等哪天大项目收尾记得叫我开机。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'echo-eri-rain-streak',
+    text: '连着三轮雨景胶片之后，我总觉得只要窗外下起雨，你的心流频道就会自动对齐。',
+  },
+  // Return Greetings (generic when no active To-Do title)
+  {
+    packId: 'xiaoyu',
+    clipId: 'return-xy-day',
+    text: '欢迎回来呀，刚把茶重新温了一下。不管今天忙不忙，这扇窗一直都为你留着。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'return-xy-mid',
+    text: '外面辛苦啦，回到桌前先喝口温水喘口气吧。',
+  },
+  {
+    packId: 'xiaoyu',
+    clipId: 'return-xy-short',
+    text: '刚去活动了一下吧？台灯还暖着呢，随时可以接着往下写。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'return-eri-day',
+    text: '回来啦。桌面灯光和音频通道都还稳着，今天想先推进哪一小块？',
+  },
+  {
+    packId: 'eri',
+    clipId: 'return-eri-mid',
+    text: '欢迎回到工位。先缓两口气，想继续的时候点一下计时就好。',
+  },
+  {
+    packId: 'eri',
+    clipId: 'return-eri-short',
+    text: '刚离开一会儿吧？窗景和BGM都没走调，接着刚才的思路往下走就行。',
+  },
+];
+
 export function buildFocusStartDialogue(
   taskTitle: string | null,
   packId: CompanionPackId = 'xiaoyu',
@@ -418,15 +553,12 @@ export function buildFocusStartDialogue(
         text: `「${taskTitle}」——好，这一镜开机了，我也在旁边同步推进。`,
       };
     }
-    const lines = [
-      '这一轮开机，我在书桌这边安静陪你码完这一段。',
-      '把杂念静音，先专注把眼前的这一小步落地吧。',
-      '键盘就位，蘑菇灯也稳着——专心忙你的就好。',
-    ];
+    const idx = Math.floor(Math.random() * ERI_FOCUS_START_LINES.length);
     return {
       id: `eri-focus-${Date.now()}`,
+      audioClipId: `eri-focus-start-${idx}`,
       tag: '连线开机',
-      text: lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!,
+      text: ERI_FOCUS_START_LINES[idx] ?? ERI_FOCUS_START_LINES[0],
     };
   }
 
@@ -437,15 +569,12 @@ export function buildFocusStartDialogue(
       text: `「${taskTitle}」这一轮，我也在桌前陪你一起推进。`,
     };
   }
-  const lines = [
-    '新的一轮开始啦，我会安安静静陪你写完这一段。',
-    '调好呼吸，先把眼前的这一小步做好吧。',
-    '我在书桌对面陪着你，专心忙你的就好。',
-  ];
+  const idx = Math.floor(Math.random() * XIAOYU_FOCUS_START_LINES.length);
   return {
     id: `focus-${Date.now()}`,
+    audioClipId: `focus-start-${idx}`,
     tag: '连线专注',
-    text: lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!,
+    text: XIAOYU_FOCUS_START_LINES[idx] ?? XIAOYU_FOCUS_START_LINES[0],
   };
 }
 
@@ -476,6 +605,7 @@ export function buildFocusCompleteDialogue(
   if (packId === 'eri') {
     return {
       id: `eri-focus-complete-${Date.now()}`,
+      ...(!taskTitle && safeMin === 25 ? { audioClipId: 'eri-focus-complete-25' } : {}),
       tag: '一镜杀青',
       text: taskTitle
         ? `「${taskTitle}」这 ${safeMin} 分钟跑得很稳。先把肩膀放下来，喘口气再切下一镜。`
@@ -485,6 +615,7 @@ export function buildFocusCompleteDialogue(
   }
   return {
     id: `focus-complete-${Date.now()}`,
+    ...(!taskTitle && safeMin === 25 ? { audioClipId: 'focus-complete-25' } : {}),
     tag: '收获番茄',
     text: taskTitle
       ? `「${taskTitle}」这 ${safeMin} 分钟辛苦啦！先放轻肩膀喝口温水吧。`
@@ -642,6 +773,7 @@ export function buildReturnGreetingDialogue(
     if (isNextDayOrLong) {
       return {
         id: `eri-return-day-${Date.now()}`,
+        ...(!activeTodoTitle ? { audioClipId: 'return-eri-day' } : {}),
         tag: '再次同框',
         text: activeTodoTitle
           ? `回来啦。上一条待办「${activeTodoTitle}」还替你留着位，今天随时可以接上这一镜。`
@@ -652,6 +784,7 @@ export function buildReturnGreetingDialogue(
     if (isMidAway) {
       return {
         id: `eri-return-mid-${Date.now()}`,
+        ...(!activeTodoTitle ? { audioClipId: 'return-eri-mid' } : {}),
         tag: '回到书桌',
         text: activeTodoTitle
           ? `外面的事忙完一段了？「${activeTodoTitle}」的进度还停在桌边，不急，坐稳了再开机。`
@@ -661,6 +794,7 @@ export function buildReturnGreetingDialogue(
     }
     return {
       id: `eri-return-short-${Date.now()}`,
+      audioClipId: 'return-eri-short',
       tag: '继续同框',
       text: '刚离开一会儿吧？窗景和BGM都没走调，接着刚才的思路往下走就行。',
       triggerKind: 'return-greeting',
@@ -670,6 +804,7 @@ export function buildReturnGreetingDialogue(
   if (isNextDayOrLong) {
     return {
       id: `xy-return-day-${Date.now()}`,
+      ...(!activeTodoTitle ? { audioClipId: 'return-xy-day' } : {}),
       tag: '窗前重逢',
       text: activeTodoTitle
         ? `欢迎回来呀。书桌上的「${activeTodoTitle}」还帮你好好留着书签，今天也按舒服的步调慢慢来吧。`
@@ -680,6 +815,7 @@ export function buildReturnGreetingDialogue(
   if (isMidAway) {
     return {
       id: `xy-return-mid-${Date.now()}`,
+      ...(!activeTodoTitle ? { audioClipId: 'return-xy-mid' } : {}),
       tag: '欢迎回来',
       text: activeTodoTitle
         ? `回来坐会儿啦？「${activeTodoTitle}」还乖乖躺在待办栏里，准备好就一起继续吧。`
@@ -689,6 +825,7 @@ export function buildReturnGreetingDialogue(
   }
   return {
     id: `xy-return-short-${Date.now()}`,
+    audioClipId: 'return-xy-short',
     tag: '回到窗边',
     text: '刚去活动了一下吧？台灯还暖着呢，随时可以接着往下写。',
     triggerKind: 'return-greeting',

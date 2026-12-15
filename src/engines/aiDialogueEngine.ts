@@ -12,7 +12,10 @@ import type {
   VoiceEmotion,
 } from '../types';
 import { isDesktopRuntime } from '../utils/desktopWindow';
+import { extractJsonObject } from '../utils/jsonExtract';
 import type { RigExpressionId, RigMotionType } from './companionRigTypes';
+
+export { extractJsonObject };
 
 export type AiDialogueTrigger =
   | 'chat'
@@ -251,51 +254,6 @@ export function buildContextUserPrompt(
   return lines.join('\n');
 }
 
-export function extractJsonObject(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  // Strip ```json ... ``` or ``` ... ``` fences gracefully
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenceMatch?.[1] ?? trimmed).trim();
-
-  const firstBrace = candidate.indexOf('{');
-  if (firstBrace === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = firstBrace; i < candidate.length; i += 1) {
-    const ch = candidate[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === '{') {
-      depth += 1;
-    } else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        return candidate.slice(firstBrace, i + 1);
-      }
-    }
-  }
-
-  const lastBrace = candidate.lastIndexOf('}');
-  if (lastBrace > firstBrace) {
-    return candidate.slice(firstBrace, lastBrace + 1);
-  }
-  return null;
-}
-
 function sanitizeDialogueText(raw: string): string | null {
   let text = raw
     .replace(/\r?\n+/g, ' ')
@@ -411,6 +369,31 @@ export function parseAiDialogueResponse(
       ...(tag ? { tag } : {}),
     },
   };
+}
+
+export interface RawChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface RawChatRequest {
+  endpoint: string;
+  apiKey?: string;
+  model: string;
+  messages: RawChatMessage[];
+  temperature: number;
+  maxTokens: number;
+  timeoutMs: number;
+  jsonMode: boolean;
+}
+
+export interface RawChatResponse {
+  content: string;
+  model?: string;
+}
+
+export async function requestRawChatCompletion(req: RawChatRequest): Promise<RawChatResponse> {
+  return requestChatCompletion(req);
 }
 
 async function requestChatCompletion(req: ProxyChatRequest): Promise<ProxyChatResponse> {

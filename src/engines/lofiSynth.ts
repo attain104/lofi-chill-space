@@ -30,6 +30,16 @@ function createSoftNoiseBuffer(ctx: AudioContext, seconds = 2): AudioBuffer {
   return buffer;
 }
 
+const vinylNoiseCache = new WeakMap<AudioContext, AudioBuffer>();
+
+function getOrCreateSoftNoiseBuffer(ctx: AudioContext, seconds = 2.5): AudioBuffer {
+  const existing = vinylNoiseCache.get(ctx);
+  if (existing) return existing;
+  const created = createSoftNoiseBuffer(ctx, seconds);
+  vinylNoiseCache.set(ctx, created);
+  return created;
+}
+
 /**
  * Pure Web Audio Lo-Fi procedural music generator (React-free).
  * Uses lookahead scheduling on AudioContext.currentTime for jitter-free warm chords,
@@ -76,7 +86,7 @@ export function startLofiTrackSynth(
 
   // Subtle vinyl warmth bed
   const vinylNoise = ctx.createBufferSource();
-  const vinylBuffer = createSoftNoiseBuffer(ctx, 2.5);
+  const vinylBuffer = getOrCreateSoftNoiseBuffer(ctx, 2.5);
   vinylNoise.buffer = vinylBuffer;
   vinylNoise.loop = true;
   const vinylFilter = ctx.createBiquadFilter();
@@ -139,6 +149,16 @@ export function startLofiTrackSynth(
     osc2.start(startTime);
     osc1.stop(stopTime);
     osc2.stop(stopTime);
+    osc1.onended = () => {
+      try {
+        osc1.disconnect();
+        osc2.disconnect();
+        osc2Gain.disconnect();
+        env.disconnect();
+      } catch {
+        // ignore
+      }
+    };
   };
 
   const triggerSoftKick = (startTime: number) => {
@@ -156,6 +176,14 @@ export function startLofiTrackSynth(
     env.connect(trackGain);
     osc.start(startTime);
     osc.stop(startTime + 0.22);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        env.disconnect();
+      } catch {
+        // ignore
+      }
+    };
   };
 
   const triggerSoftBrush = (startTime: number, accent = false) => {
@@ -174,6 +202,15 @@ export function startLofiTrackSynth(
     filter.connect(env);
     env.connect(trackGain);
     src.start(startTime, Math.random() * 1.2, 0.07);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        filter.disconnect();
+        env.disconnect();
+      } catch {
+        // ignore
+      }
+    };
   };
 
   const scheduleStep = (step: number, time: number) => {

@@ -447,18 +447,10 @@ describe('2.5D Rig Exhaustive Stress Suite (Xiaoyu + Eri)', () => {
                         }
                       }
 
-                      // Glasses render iff glassesOn and follow exact expected head parallax
+                      // Glasses render iff glassesOn and stay 0px-locked to head-sclera (zero nose-bridge slide)
                       if (glassesOn) {
                         expect(glassesDraw).toBeDefined();
-                        const expectedGlassesMat = multiplyMatrix(scleraMat, [
-                          1,
-                          0,
-                          0,
-                          1,
-                          headX * 3.0,
-                          headY * 1.9,
-                        ]);
-                        expect(maxMatrixDiff(glassesDraw!.matrix, expectedGlassesMat)).toBeLessThan(1e-9);
+                        expect(maxMatrixDiff(glassesDraw!.matrix, scleraMat)).toBeLessThan(1e-9);
                       } else {
                         expect(glassesDraw).toBeUndefined();
                       }

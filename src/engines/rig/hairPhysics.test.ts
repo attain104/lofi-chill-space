@@ -128,4 +128,18 @@ describe('HairPhysicsSimulator & Spring1D', () => {
     expect(maxNormalBackX).toBeGreaterThan(0.5);
     expect(maxReducedBackX).toBeLessThan(1e-6);
   });
+
+  it('guards against dt <= 0 or NaN without poisoning spring states', () => {
+    const sim = new HairPhysicsSimulator();
+    const zeroOut = sim.step(0, 0, makeParams({ headX: 0.4 }), XIAOYU_RIG_MANIFEST.hairstyles.bun, 0, false, false);
+    const nanOut = sim.step(Number.NaN, 0.1, makeParams({ headX: 0.4 }), XIAOYU_RIG_MANIFEST.hairstyles.bun, 0, false, false);
+    for (const out of [zeroOut, nanOut]) {
+      expect(Number.isFinite(out.bangsSwayX)).toBe(true);
+      expect(Number.isFinite(out.bangsSwayRot)).toBe(true);
+      expect(Number.isFinite(out.sideLRot)).toBe(true);
+      expect(Number.isFinite(out.sideRRot)).toBe(true);
+      expect(Number.isFinite(out.backHairX)).toBe(true);
+      expect(Number.isFinite(out.backHairRot)).toBe(true);
+    }
+  });
 });

@@ -5,6 +5,7 @@ import type { ThemePalette } from '../config/themes';
 import { audioEngine, type MusicProgressSnapshot } from '../engines/audioEngine';
 import { useAmbienceStore } from '../store';
 import type { CornerPosition } from '../types';
+import { isAppHidden, subscribeVisibility } from '../utils/visibility';
 import { MarqueeText } from './MarqueeText';
 import { DeskObjectPlate } from './ui';
 
@@ -111,7 +112,31 @@ export const MiniMusicPlayer = memo(function MiniMusicPlayer({
     audioEngine.getMusicProgress(),
   );
 
-  useEffect(() => audioEngine.subscribeMusicProgress(setProgress), []);
+  useEffect(() => {
+    const applySnapshot = (next: MusicProgressSnapshot) => {
+      if (isAppHidden()) return;
+      setProgress((prev) => {
+        if (
+          Math.floor(prev.currentSec) === Math.floor(next.currentSec) &&
+          prev.durationSec === next.durationSec
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    const unsubProgress = audioEngine.subscribeMusicProgress(applySnapshot);
+    const unsubVis = subscribeVisibility((vis) => {
+      if (!vis.hidden) {
+        setProgress(audioEngine.getMusicProgress());
+      }
+    });
+    return () => {
+      unsubProgress();
+      unsubVis();
+    };
+  }, []);
 
   const playlist = useMemo(
     () => buildMusicPlaylist(customMusicTracks),

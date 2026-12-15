@@ -1,5 +1,6 @@
 mod ai;
 mod pet;
+mod save;
 mod scheduler;
 mod tts;
 
@@ -26,14 +27,6 @@ impl Default for PinState {
             pinned: AtomicBool::new(false),
             tray_item: Mutex::new(None),
         }
-    }
-}
-
-fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
     }
 }
 
@@ -74,6 +67,9 @@ pub fn run() {
         .manage(pet::PetManagerState::default())
         .manage(scheduler::SchedulerState::default())
         .on_window_event(pet::handle_window_event)
+        .on_menu_event(|app, event| {
+            pet::handle_menu_event(app, event.id().as_ref());
+        })
         .invoke_handler(tauri::generate_handler![
             get_always_on_top,
             set_always_on_top,
@@ -85,9 +81,17 @@ pub fn run() {
             pet::enter_pet_mode,
             pet::exit_pet_mode,
             pet::set_pet_size,
+            pet::show_pet_context_menu,
             pet::broadcast_pet_snapshot,
             pet::emit_pet_command,
             pet::pet_window_ready,
+            save::get_saves_dir_info,
+            save::set_custom_saves_dir,
+            save::pick_custom_saves_dir,
+            save::write_native_save_snapshot,
+            save::list_native_save_snapshots,
+            save::read_native_save_snapshot,
+            save::open_saves_folder,
             scheduler::sync_scheduler_state
         ])
         .setup(|app| {
@@ -121,17 +125,22 @@ pub fn run() {
             tray_builder
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => {
-                        let _ = pet::exit_pet_mode(app.clone());
-                        show_main_window(app);
+                        let app_clone = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = pet::exit_pet_mode_internal(&app_clone);
+                        });
                     }
                     "pet" => {
-                        let _ = pet::toggle_pet_mode(app);
+                        let app_clone = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = pet::toggle_pet_mode(&app_clone);
+                        });
                     }
                     "pin" => {
                         let current = app.state::<PinState>().pinned.load(Ordering::SeqCst);
                         let _ = apply_pin_state(app, !current);
                     }
-                    "quit" => app.exit(0),
+                    "quit" => pet::request_app_exit(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -141,8 +150,10 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        let _ = pet::exit_pet_mode(tray.app_handle().clone());
-                        show_main_window(tray.app_handle());
+                        let app_clone = tray.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = pet::exit_pet_mode_internal(&app_clone);
+                        });
                     }
                 })
                 .build(app)?;

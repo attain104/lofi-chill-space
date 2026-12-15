@@ -37,12 +37,14 @@ vi.mock('./database', () => ({
   },
 }));
 
-import type { SpaceSettings } from '../types';
+import type { AmbienceSettings, SpaceSettings } from '../types';
 import {
   BACKUP_APP_ID,
+  BACKUP_SCHEMA_VERSION,
   exportLocalBackup,
   importLocalBackup,
   parseAndValidateBackup,
+  sanitizeAmbienceSettingsForPortableSave,
 } from './backup';
 
 describe('local JSON backup & restore', () => {
@@ -136,5 +138,81 @@ describe('local JSON backup & restore', () => {
     expect(exported.preferences?.spaceSettings?.companionHairstyle).toBe('long');
     expect(exported.preferences?.spaceSettings?.companionGlasses).toBe(true);
     expect(exported.preferences?.spaceSettings?.voice?.customApiKey).toBe('');
+  });
+
+  it('generates verifiable Schema v2 checksum, rejects tampered files, and stays backward-compatible with v1', async () => {
+    await dbTables.todos.bulkPut([
+      { id: 't1', title: '校验测试任务', completed: false, focusSec: 120, createdAt: 1000 },
+    ]);
+
+    const ambienceSettings: AmbienceSettings = {
+      presetId: 'rain',
+      builtinImageId: 'window-rain',
+      customImageAssetId: 'blob-local-img',
+      customAmbientAssetId: 'blob-local-amb',
+      customMusicAssetId: 'blob-local-music',
+      musicTrackId: 'custom-track-123',
+      musicRepeatMode: 'list',
+      ambientPlaying: true,
+      musicPlaying: false,
+      ambientVolume: 0.7,
+      musicVolume: 0.5,
+      speechVolume: 0.9,
+      duckingRatio: 0.4,
+      backgroundOpacity: 1,
+      backgroundBlur: 0,
+      interactiveBackground: true,
+    };
+
+    const exported = await exportLocalBackup({
+      ambienceSettings,
+      activeTodoId: 't1',
+    });
+
+    expect(exported.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
+    expect(exported.checksum).toMatch(/^fnv64:[0-9a-f]{16}$/);
+    expect(exported.preferences?.ambienceSettings?.customImageAssetId).toBeNull();
+    expect(exported.preferences?.ambienceSettings?.musicTrackId).toBeNull();
+    expect(exported.preferences?.ambienceSettings?.builtinImageId).toBe('window-rain');
+    expect(exported.preferences?.activeTodoId).toBe('t1');
+
+    // Tampered payload with mismatched checksum must be rejected
+    const tampered = {
+      ...exported,
+      data: {
+        ...exported.data,
+        todos: [{ id: 't1', title: '被篡改的任务', completed: true, focusSec: 999, createdAt: 1000 }],
+      },
+    };
+    expect(() => parseAndValidateBackup(JSON.stringify(tampered))).toThrow('校验和');
+
+    // Schema v2 payload missing checksum must be strictly rejected
+    const missingChecksumV2 = { ...exported, checksum: '' };
+    expect(() => parseAndValidateBackup(JSON.stringify(missingChecksumV2))).toThrow('校验和');
+
+    // Built-in music tracks remain preserved during sanitization
+    const builtinSanitized = sanitizeAmbienceSettingsForPortableSave({
+      ...ambienceSettings,
+      musicTrackId: 'builtin:warm-rhodes',
+    });
+    expect(builtinSanitized?.musicTrackId).toBe('builtin:warm-rhodes');
+
+    // Legacy v1 JSON without checksum still imports cleanly
+    const legacyV1 = {
+      app: BACKUP_APP_ID,
+      schemaVersion: 1,
+      exportedAt: 1700000000000,
+      data: {
+        sessions: [],
+        todos: [{ id: 'legacy-1', title: '旧版待办', completed: false, focusSec: 0, createdAt: 500 }],
+        memos: [],
+        diaries: [],
+        achievements: [],
+        companion: null,
+      },
+    };
+    const parsedLegacy = parseAndValidateBackup(JSON.stringify(legacyV1));
+    expect(parsedLegacy.data.todos).toHaveLength(1);
+    expect(parsedLegacy.checksum).toMatch(/^fnv64:[0-9a-f]{16}$/);
   });
 });

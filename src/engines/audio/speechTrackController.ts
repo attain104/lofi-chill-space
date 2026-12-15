@@ -5,6 +5,7 @@ export interface SpeechTrackHost {
   getSpeechTimeData: () => Uint8Array<ArrayBuffer> | null;
   applyTrackGain: (node: GainNode | null, value: number, fadeSec?: number) => void;
   setDucking: (active: boolean) => void;
+  onTrackIdle?: () => void;
 }
 
 export class SpeechTrackController {
@@ -12,6 +13,7 @@ export class SpeechTrackController {
 
   private speechVolume = 0.9;
   private speechActive = false;
+  private speechPending = false;
   private speechPlaySeq = 0;
   private speechBufferSource: AudioBufferSourceNode | null = null;
   private speechPlaybackEl: HTMLAudioElement | null = null;
@@ -20,6 +22,10 @@ export class SpeechTrackController {
 
   constructor(host: SpeechTrackHost) {
     this.host = host;
+  }
+
+  isActive(): boolean {
+    return this.speechActive || this.speechPending;
   }
 
   getVolume(): number {
@@ -91,20 +97,30 @@ export class SpeechTrackController {
       return;
     }
 
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
-    }
-    if (mySeq !== this.speechPlaySeq) return;
-
+    this.speechPending = true;
     try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      if (mySeq !== this.speechPlaySeq) return;
+
       const arrayBuf = await blob.arrayBuffer();
       if (mySeq !== this.speechPlaySeq) return;
       const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
       if (mySeq !== this.speechPlaySeq) return;
+
+      // Re-verify context wasn't suspended while decodeAudioData was awaiting
+      this.host.ensureContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      if (mySeq !== this.speechPlaySeq) return;
+
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
       src.connect(speechGain);
       this.speechBufferSource = src;
+      this.speechPending = false;
       this.speechActive = true;
       this.host.setDucking(true);
 
@@ -112,7 +128,13 @@ export class SpeechTrackController {
         if (this.speechBufferSource === src && mySeq === this.speechPlaySeq) {
           this.speechBufferSource = null;
           this.speechActive = false;
+          try {
+            src.disconnect();
+          } catch {
+            // ignore
+          }
           this.host.setDucking(false);
+          this.host.onTrackIdle?.();
           onEnded?.();
         }
       };
@@ -127,6 +149,7 @@ export class SpeechTrackController {
       this.speechPlaybackEl = el;
       this.speechPlaybackUrl = url;
       this.attachElement(el);
+      this.speechPending = false;
       this.speechActive = true;
       this.host.setDucking(true);
       el.onended = () => {
@@ -149,12 +172,21 @@ export class SpeechTrackController {
         }
         throw err;
       }
+    } finally {
+      if (mySeq === this.speechPlaySeq) {
+        this.speechPending = false;
+        if (!this.speechActive) {
+          this.host.onTrackIdle?.();
+        }
+      }
     }
   }
 
   /** Stops any currently playing AI speech track and restores ambient/music ducking. */
   stop(): void {
     this.speechPlaySeq += 1;
+    const wasBusy = this.speechActive || this.speechPending;
+    this.speechPending = false;
     if (this.speechBufferSource) {
       const src = this.speechBufferSource;
       this.speechBufferSource = null;
@@ -193,6 +225,9 @@ export class SpeechTrackController {
     if (this.speechActive) {
       this.speechActive = false;
       this.host.setDucking(false);
+    }
+    if (wasBusy) {
+      this.host.onTrackIdle?.();
     }
   }
 

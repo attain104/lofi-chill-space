@@ -13,6 +13,8 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
   void palette;
   const companionVisible = useSpaceStore((s) => s.settings.companionVisible);
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+  const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
+  const glasses = useSpaceStore((s) => s.settings.companionGlasses);
   const deskLampMode = useSpaceStore((s) => s.settings.deskLampMode);
   const voice = useSpaceStore((s) => s.settings.voice);
   const updateSettings = useSpaceStore((s) => s.updateSettings);
@@ -77,6 +79,32 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
             aria-label="切换书桌陪伴主题"
           />
         </div>
+      )}
+
+      {companionVisible && activePack.hairstyles.bun && activePack.hairstyles.long && (
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted">发型</span>
+          <SegmentedControl
+            value={hairstyle}
+            options={[
+              { value: 'bun', label: '丸子头' },
+              { value: 'long', label: '长发' },
+            ]}
+            onChange={(value) => updateSettings({ companionHairstyle: value })}
+            variant="groove"
+            size="xs"
+            aria-label="发型"
+          />
+        </div>
+      )}
+
+      {companionVisible && activePack.accessories.glasses && (
+        <TactileSwitch
+          label="佩戴眼镜"
+          size="sm"
+          checked={glasses}
+          onChange={(value) => updateSettings({ companionGlasses: value })}
+        />
       )}
 
       <div className="flex items-center justify-between text-xs">

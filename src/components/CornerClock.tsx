@@ -3,6 +3,7 @@ import { Pause, Play } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
 import { useCornerTimerReadout } from '../hooks/useCornerTimerReadout';
 import type { CornerPosition } from '../types';
+import { isAppHidden, subscribeVisibility } from '../utils/visibility';
 import { DeskObjectPlate } from './ui';
 
 interface CornerClockProps {
@@ -204,10 +205,37 @@ export const CornerClock = memo(function CornerClock({
 
   useEffect(() => {
     if (!visible && !showActiveTimerBadge) return;
+    let timerId: number | null = null;
+
     const update = () => setClock(readClockSnapshot(new Date()));
-    update();
-    const id = window.setInterval(update, 1000);
-    return () => window.clearInterval(id);
+    const startTicker = () => {
+      if (timerId !== null) return;
+      update();
+      timerId = window.setInterval(update, 1000);
+    };
+    const stopTicker = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    if (!isAppHidden()) {
+      startTicker();
+    }
+
+    const unsubVis = subscribeVisibility((vis) => {
+      if (vis.hidden) {
+        stopTicker();
+      } else {
+        startTicker();
+      }
+    });
+
+    return () => {
+      stopTicker();
+      unsubVis();
+    };
   }, [visible, showActiveTimerBadge]);
 
   if (!visible && !showActiveTimerBadge) return null;

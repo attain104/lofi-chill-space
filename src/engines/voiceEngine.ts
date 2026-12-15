@@ -20,22 +20,22 @@ export interface EdgeVoicePreset {
 
 export const EDGE_VOICE_PRESETS: EdgeVoicePreset[] = [
   {
-    id: 'zh-CN-XiaoyiNeural',
-    label: '晓伊 · 温柔少女',
-    tag: '推荐',
-    description: '清甜自然、轻声陪伴感，最贴合小屿的书桌氛围',
-  },
-  {
     id: 'zh-CN-XiaoxiaoNeural',
-    label: '晓晓 · 温暖知性',
-    tag: '自然',
-    description: '吐字圆润细腻，调低音高后也非常贴合绘里的冷静声线',
+    label: '晓晓 · 温暖自然',
+    tag: '推荐',
+    description: '微软旗舰多情绪中文神经音，自然细腻，支持温柔/平静/轻语等全套语气',
   },
   {
     id: 'zh-TW-HsiaoChenNeural',
     label: '晓臻 · 软糯轻语',
     tag: '治愈',
     description: '语调柔和舒缓，深夜和雨天特别解压',
+  },
+  {
+    id: 'zh-CN-XiaoyiNeural',
+    label: '晓伊 · 明亮少女',
+    tag: '轻快',
+    description: '清甜明快的少女音色，适合活泼轻快的节奏',
   },
   {
     id: 'zh-CN-YunxiNeural',
@@ -49,8 +49,8 @@ export const EDGE_PITCH_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '-6Hz', label: '-6Hz 沉静低音' },
   { value: '-4Hz', label: '-4Hz 冷静微低（绘里推荐）' },
   { value: '-2Hz', label: '-2Hz 柔和微沉' },
-  { value: '+0Hz', label: '+0Hz 自然原声（小屿推荐）' },
-  { value: '+2Hz', label: '+2Hz 轻盈微亮' },
+  { value: '+0Hz', label: '+0Hz 自然原声' },
+  { value: '+2Hz', label: '+2Hz 轻盈微亮（小屿推荐）' },
   { value: '+4Hz', label: '+4Hz 明亮清甜' },
 ];
 
@@ -65,14 +65,14 @@ export const EDGE_STYLE_OPTIONS: Array<{ value: string; label: string }> = [
 
 export const DEFAULT_PER_PACK_VOICE: Record<'xiaoyu' | 'eri', PerPackVoiceOverride> = {
   xiaoyu: {
-    edgeVoice: 'zh-CN-XiaoyiNeural',
-    rate: 0.98,
-    pitch: '+0Hz',
+    edgeVoice: 'zh-CN-XiaoxiaoNeural',
+    rate: 0.96,
+    pitch: '+2Hz',
     style: 'gentle',
   },
   eri: {
     edgeVoice: 'zh-CN-XiaoxiaoNeural',
-    rate: 0.96,
+    rate: 0.94,
     pitch: '-4Hz',
     style: 'calm',
   },
@@ -96,18 +96,35 @@ export interface VoiceVendorPreset {
 }
 
 export const VOICE_VENDOR_PRESETS: VoiceVendorPreset[] = [
-  // Route A: Zero-config Enhanced Edge Neural SSML
+  // Default Route: Built-in SiliconFlow CosyVoice2 Offline Pack (0ms, zero Edge/system speech)
+  {
+    id: 'offline-pack',
+    route: 'A',
+    routeLabel: '路线 A · 内置免 Key',
+    label: '内置 CosyVoice2 离线包',
+    tag: '推荐 · 免 Key',
+    description:
+      '内置 223 条硅基流动 CosyVoice2 预录语音（剧情 / 闲聊 / 道具 / 专注开场），0ms 秒播，不再播放机械 Edge/系统音',
+    provider: 'offline-pack',
+    defaultEndpoint: '',
+    defaultModel: 'FunAudioLLM/CosyVoice2-0.5B',
+    defaultVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+    defaultBodyTemplate: '',
+    requiresApiKey: false,
+    supportsEmotion: false,
+  },
+  // Optional Route A: Enhanced Edge Neural SSML (opt-in under Advanced)
   {
     id: 'edge',
     route: 'A',
     routeLabel: '路线 A · 零配免费',
-    label: 'Edge 神经音 (增强 SSML)',
+    label: 'Edge 神经音 (可选兜底)',
     tag: '免费免 Key',
-    description: '微软高清中文神经音，支持情绪 SSML、音高微调与小屿/绘里分角色声线',
+    description: '微软中文在线神经音，仅在手动选择时用于补全动态台词',
     provider: 'edge',
     defaultEndpoint: '',
     defaultModel: '',
-    defaultVoice: 'zh-CN-XiaoyiNeural',
+    defaultVoice: 'zh-CN-XiaoxiaoNeural',
     defaultBodyTemplate: '',
     requiresApiKey: false,
     supportsEmotion: true,
@@ -287,7 +304,9 @@ export function applyVoiceVendorPreset(
     provider: preset.provider,
   };
 
-  if (preset.provider === 'edge') {
+  if (preset.provider === 'offline-pack') {
+    patch.enableStaticStoryPack = true;
+  } else if (preset.provider === 'edge') {
     patch.edgeVoice = current.edgeVoice || preset.defaultVoice;
   } else if (preset.provider === 'openai' || preset.provider === 'custom-post') {
     patch.customEndpoint = preset.defaultEndpoint;
@@ -334,6 +353,14 @@ export interface StoryClipRef {
   packId: string;
   chapterId: string;
   lineIndex: number;
+  choiceIndex?: number;
+  replyIndex?: number;
+}
+
+export interface BubbleClipRef {
+  packId: string;
+  dialogueId: string;
+  replyChoiceIndex?: number;
 }
 
 export interface SpeakOptions {
@@ -345,6 +372,8 @@ export interface SpeakOptions {
   emotion?: VoiceEmotion;
   /** Optional static pre-rendered story clip reference (Route D) */
   storyClip?: StoryClipRef;
+  /** Optional static pre-rendered daily bubble/reply clip reference (Route D) */
+  dialogueClip?: BubbleClipRef;
   /** Fall back to browser window.speechSynthesis if online neural synthesis fails */
   allowBrowserFallback?: boolean;
   onStart?: () => void;
@@ -440,7 +469,7 @@ export function resolveEffectiveVoiceSettings(
   const resolvedEdgeVoice =
     (packOverride?.edgeVoice && packOverride.edgeVoice.trim()) ||
     settings.edgeVoice ||
-    'zh-CN-XiaoyiNeural';
+    'zh-CN-XiaoxiaoNeural';
   const resolvedCustomVoice =
     (packOverride?.customVoice && packOverride.customVoice.trim()) || settings.customVoice;
 
@@ -498,6 +527,9 @@ export function describeEffectiveVoiceSource(
 ): string {
   const resolved = resolveEffectiveVoiceSettings(settings, packId, emotion);
   const charLabel = packId === 'eri' ? '绘里' : '小屿';
+  if (resolved.settings.provider === 'offline-pack') {
+    return `${charLabel} · 内置 CosyVoice2 离线语音包（0ms 秒播）`;
+  }
   const modeLabel = resolved.usedPackOverride ? '独立声线' : '继承全局';
   const providerLabel =
     resolved.settings.provider === 'edge'
@@ -630,7 +662,19 @@ export function splitIntoSentences(raw: string, minLengthForSplit = 38): string[
 }
 
 export function buildStaticStoryClipUrl(clip: StoryClipRef): string {
-  return `/audio/story/${encodeURIComponent(clip.packId)}/${encodeURIComponent(clip.chapterId)}/${clip.lineIndex}.mp3`;
+  const base = `/audio/story/${encodeURIComponent(clip.packId)}/${encodeURIComponent(clip.chapterId)}/${clip.lineIndex}`;
+  if (typeof clip.choiceIndex === 'number' && typeof clip.replyIndex === 'number') {
+    return `${base}-c${clip.choiceIndex}-r${clip.replyIndex}.mp3`;
+  }
+  return `${base}.mp3`;
+}
+
+export function buildStaticBubbleClipUrl(clip: BubbleClipRef): string {
+  const base = `/audio/bubbles/${encodeURIComponent(clip.packId)}/${encodeURIComponent(clip.dialogueId)}`;
+  if (typeof clip.replyChoiceIndex === 'number') {
+    return `${base}-r${clip.replyChoiceIndex}.mp3`;
+  }
+  return `${base}.mp3`;
 }
 
 const TTS_FETCH_TIMEOUT_MS = 30_000;
@@ -659,7 +703,7 @@ async function synthesizeViaEdge(
 ): Promise<TtsAudioPayload> {
   const payload = {
     text,
-    voice: resolved.settings.edgeVoice || 'zh-CN-XiaoyiNeural',
+    voice: resolved.settings.edgeVoice || 'zh-CN-XiaoxiaoNeural',
     rate: formatEdgeRate(resolved.settings.rate),
     pitch: resolved.pitch || '+0Hz',
     ...(resolved.edgeStyle
@@ -737,8 +781,16 @@ class VoiceEngine {
     lastError: null,
   };
   private listeners = new Set<(state: VoiceRuntimeState) => void>();
-  /** Route D fast in-memory 404 negative cache so missing static voice packs cost 0ms on repeat */
-  private missingStaticClips = new Set<string>();
+  /**
+   * Route D in-memory negative cache:
+   * - `Infinity` for deterministic missing clips (404/410/HTML fallback)
+   * - epoch ms deadline (30s TTL) for transient network/5xx errors so bursts don't storm fetch
+   *   while temporary outages still recover automatically.
+   */
+  private missingStaticClips = new Map<string, number>();
+  /** Bounded LRU cache for frequently played Route D offline clips (max 12 clips / 4 MiB) */
+  private staticClipCache = new Map<string, Blob>();
+  private staticClipCacheBytes = 0;
   private cancelPlaybackWait: (() => void) | null = null;
 
   getState(): VoiceRuntimeState {
@@ -755,6 +807,51 @@ class VoiceEngine {
 
   clearStaticMissCache(): void {
     this.missingStaticClips.clear();
+    this.staticClipCache.clear();
+    this.staticClipCacheBytes = 0;
+  }
+
+  private isMissingStaticUrl(url: string): boolean {
+    const expiresAt = this.missingStaticClips.get(url);
+    if (expiresAt === undefined) return false;
+    if (expiresAt === Number.POSITIVE_INFINITY) return true;
+    if (Date.now() < expiresAt) return true;
+    this.missingStaticClips.delete(url);
+    return false;
+  }
+
+  private rememberMissingStaticUrl(url: string, ttlMs?: number): void {
+    if (this.missingStaticClips.size >= 256) {
+      this.missingStaticClips.clear();
+    }
+    const expiresAt =
+      typeof ttlMs === 'number' && Number.isFinite(ttlMs) && ttlMs > 0
+        ? Date.now() + ttlMs
+        : Number.POSITIVE_INFINITY;
+    this.missingStaticClips.set(url, expiresAt);
+  }
+
+  private cacheStaticClip(url: string, blob: Blob): void {
+    const MAX_CLIPS = 12;
+    const MAX_BYTES = 4 * 1024 * 1024;
+    if (blob.size <= 0 || blob.size > MAX_BYTES) return;
+    const prev = this.staticClipCache.get(url);
+    if (prev) {
+      this.staticClipCacheBytes -= prev.size;
+      this.staticClipCache.delete(url);
+    }
+    this.staticClipCache.set(url, blob);
+    this.staticClipCacheBytes += blob.size;
+    while (
+      this.staticClipCache.size > MAX_CLIPS ||
+      this.staticClipCacheBytes > MAX_BYTES
+    ) {
+      const oldestKey = this.staticClipCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = this.staticClipCache.get(oldestKey);
+      this.staticClipCache.delete(oldestKey);
+      if (oldest) this.staticClipCacheBytes -= oldest.size;
+    }
   }
 
   private setState(patch: Partial<VoiceRuntimeState>): void {
@@ -786,31 +883,44 @@ class VoiceEngine {
     }
   }
 
-  private async tryFetchStaticStoryClip(clip: StoryClipRef): Promise<Blob | null> {
-    const url = buildStaticStoryClipUrl(clip);
-    if (this.missingStaticClips.has(url)) {
+  private async tryFetchStaticUrl(url: string): Promise<Blob | null> {
+    if (this.isMissingStaticUrl(url)) {
       return null;
+    }
+    const cached = this.staticClipCache.get(url);
+    if (cached) {
+      // Refresh LRU recency
+      this.staticClipCache.delete(url);
+      this.staticClipCache.set(url, cached);
+      return cached;
     }
 
     try {
       const res = await fetch(url);
       if (!res.ok) {
-        this.missingStaticClips.add(url);
+        if (res.status === 404 || res.status === 410) {
+          this.rememberMissingStaticUrl(url);
+        } else {
+          // Short 30s negative cache for transient 5xx/server errors
+          this.rememberMissingStaticUrl(url, 30_000);
+        }
         return null;
       }
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('text/html') || contentType.includes('application/json')) {
-        this.missingStaticClips.add(url);
+        this.rememberMissingStaticUrl(url);
         return null;
       }
       const blob = await res.blob();
       if (blob.size === 0) {
-        this.missingStaticClips.add(url);
+        this.rememberMissingStaticUrl(url);
         return null;
       }
+      this.cacheStaticClip(url, blob);
       return blob;
     } catch {
-      this.missingStaticClips.add(url);
+      // Short 30s negative cache for transient network outages (prevents probe storms while recovering cleanly)
+      this.rememberMissingStaticUrl(url, 30_000);
       return null;
     }
   }
@@ -872,9 +982,17 @@ class VoiceEngine {
     const mySeq = ++this.seq;
     this.setState({ activeText: text, lastError: null });
 
-    // Route D: Prefer static pre-rendered story voice pack audio when available
-    if (options.storyClip && settings.enableStaticStoryPack !== false) {
-      const staticBlob = await this.tryFetchStaticStoryClip(options.storyClip);
+    // Route D: Prefer static pre-rendered offline voice pack (story & built-in desk bubbles/props)
+    const staticUrl =
+      settings.provider === 'offline-pack' || settings.enableStaticStoryPack !== false
+        ? options.storyClip
+          ? buildStaticStoryClipUrl(options.storyClip)
+          : options.dialogueClip
+            ? buildStaticBubbleClipUrl(options.dialogueClip)
+            : null
+        : null;
+    if (staticUrl) {
+      const staticBlob = await this.tryFetchStaticUrl(staticUrl);
       if (mySeq !== this.seq) {
         return { ok: false, source: 'skipped' };
       }
@@ -883,13 +1001,25 @@ class VoiceEngine {
         if (mySeq !== this.seq) {
           return { ok: false, source: 'skipped' };
         }
-        return played
-          ? { ok: true, source: 'static' }
-          : { ok: false, source: 'static', error: this.state.lastError ?? undefined };
+        if (played) {
+          return { ok: true, source: 'static' };
+        }
+        // Playback failure (e.g., browser autoplay policy block) must NOT poison the missing-clip cache
+        if (settings.provider === 'offline-pack') {
+          return { ok: false, source: 'static', error: this.state.lastError ?? undefined };
+        }
       }
     }
 
     const resolved = resolveEffectiveVoiceSettings(settings, options.packId, options.emotion);
+
+    // Offline CosyVoice2-only mode: never fall back to mechanical Edge TTS or OS speech synthesis
+    if (resolved.settings.provider === 'offline-pack') {
+      if (mySeq === this.seq) {
+        this.setState({ speaking: false, loading: false, activeText: null });
+      }
+      return { ok: false, source: 'skipped' };
+    }
 
     if (resolved.settings.provider === 'browser') {
       return this.speakWithBrowser(text, resolved.settings, mySeq, options);

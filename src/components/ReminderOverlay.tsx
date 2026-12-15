@@ -19,6 +19,8 @@ import { Button, IconButton, Surface, ToastHost } from './ui';
 
 interface ReminderOverlayProps {
   palette: ThemePalette;
+  autoFocusNote?: boolean;
+  onAutoFocusNoteHandled?: () => void;
   onResolveAwayCheck?: (action: AwayCheckAction) => void;
 }
 
@@ -37,7 +39,12 @@ function formatCompactMinutes(sec: number): string {
   return `${mins.toFixed(1)}m`;
 }
 
-export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlayProps) {
+export function ReminderOverlay({
+  palette,
+  autoFocusNote = false,
+  onAutoFocusNoteHandled,
+  onResolveAwayCheck,
+}: ReminderOverlayProps) {
   void palette;
   const reminder = useTimerStore((s) => s.activeReminder);
   const awayCheck = useTimerStore((s) => s.awayCheck);
@@ -97,14 +104,18 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
 
   // Allow Q-Pet "记一句" button to jump focus directly into the quick-note field
   useEffect(() => {
-    const onFocusNote = () => {
+    const focusInput = () => {
       window.setTimeout(() => {
         quickNoteInputRef.current?.focus();
       }, 60);
     };
-    window.addEventListener('chillspace:focus-note', onFocusNote);
-    return () => window.removeEventListener('chillspace:focus-note', onFocusNote);
-  }, []);
+    if (autoFocusNote) {
+      focusInput();
+      onAutoFocusNoteHandled?.();
+    }
+    window.addEventListener('chillspace:focus-note', focusInput);
+    return () => window.removeEventListener('chillspace:focus-note', focusInput);
+  }, [autoFocusNote, onAutoFocusNoteHandled]);
 
   const persistQuickNoteIfNeeded = () => {
     const trimmed = quickNote.trim();
@@ -492,3 +503,5 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
     </div>
   );
 }
+
+export default ReminderOverlay;

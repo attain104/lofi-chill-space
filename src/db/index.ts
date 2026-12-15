@@ -10,3 +10,4 @@ export * from './voiceCacheRepo';
 export * from './schedulesRepo';
 export * from './focusLogsRepo';
 export * from './backup';
+export * from './saveSnapshotsRepo';

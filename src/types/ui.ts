@@ -1,4 +1,4 @@
-import type { CompanionPackId, TimerMode } from './index';
+import type { CompanionPackId, SpaceTheme, TimerMode } from './index';
 
 export type AmbienceTab = 'ambient' | 'music' | 'scene';
 export type ProductivityTab = 'schedule' | 'todos' | 'memos' | 'diary';
@@ -20,12 +20,15 @@ export interface PetCommandPayload {
 export interface PetStateSnapshot {
   packId: CompanionPackId;
   characterName: string;
+  theme?: SpaceTheme;
   timerMode: TimerMode;
   timerStatus: 'idle' | 'running' | 'paused' | 'completed';
   timerPhase: 'focus' | 'break';
   remainingSec: number;
   elapsedSec: number;
   pomodoroTotalSec: number;
+  timerDeadlineEpochMs?: number | null;
+  syncedAtEpochMs?: number;
   activeTodoTitle: string | null;
   bubbleText: string | null;
   alertTitle: string | null;

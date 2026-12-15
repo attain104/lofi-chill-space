@@ -770,10 +770,9 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     expect(halfFallback).toBeDefined();
     expect(halfFallback!.alpha).toBeCloseTo(0.32, 2);
 
-    // adjust_glasses motion renders foregroundArms.adjustGlasses AFTER glasses with alpha > 0.8
+    // adjust_glasses triggers glasses lens-glint shimmer without drawing a 3rd-arm overlay over body-idle
     engine.triggerMotion('adjust_glasses');
-    let maxArmAlpha = 0;
-    let armAfterGlasses = false;
+    let sawGlasses = false;
     for (let i = 0; i < 40; i++) {
       resetDraws();
       engine.stepAndRender(
@@ -782,17 +781,26 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
         baseState({ pose: 'idle', expression: 'cool', glassesOn: true }),
         0.025,
       );
-      const glassesIdx = draws.findIndex((d) => d.url === ERI_RIG_MANIFEST.accessories.glasses);
-      const armIdx = draws.findIndex(
+      const glassesDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.accessories.glasses);
+      const thirdArmDraw = draws.find(
         (d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.adjustGlasses,
       );
-      if (armIdx > -1) {
-        maxArmAlpha = Math.max(maxArmAlpha, draws[armIdx]!.alpha);
-        if (armIdx > glassesIdx && glassesIdx > -1) armAfterGlasses = true;
-      }
+      if (glassesDraw) sawGlasses = true;
+      expect(thirdArmDraw).toBeUndefined();
     }
-    expect(maxArmAlpha).toBeGreaterThan(0.8);
-    expect(armAfterGlasses).toBe(true);
+    expect(sawGlasses).toBe(true);
+
+    // Happy expression suppresses open irises/eyeRim underneath and renders opaque eyeHappy
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      eriAssets,
+      baseState({ pose: 'idle', expression: 'happy', speaking: false }),
+      0.025,
+    );
+    expect(draws.find((d) => d.url === ERI_RIG_MANIFEST.head.eyeHappy)?.alpha).toBe(1);
+    expect(draws.find((d) => d.url === ERI_RIG_MANIFEST.head.irises)).toBeUndefined();
+    expect(draws.find((d) => d.url === ERI_RIG_MANIFEST.head.eyeRim)).toBeUndefined();
   });
 
   it('registers 16 non-overlapping desk props, filters by milestone unlocks, and cycles prop states on render', () => {

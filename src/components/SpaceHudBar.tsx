@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BookMarked,
   CalendarDays,
+  Languages,
   ListTodo,
   Maximize2,
   Minimize2,
@@ -32,6 +33,7 @@ interface SpaceHudBarProps {
   insightsOpen?: boolean;
   storyOpen?: boolean;
   timerOpen?: boolean;
+  translateOpen?: boolean;
   rigDebugOpen?: boolean;
   weather?: WeatherSnapshot | null;
   weatherLoading?: boolean;
@@ -42,6 +44,7 @@ interface SpaceHudBarProps {
   onToggleSettings: () => void;
   onOpenInsights: () => void;
   onOpenTimerPanel?: () => void;
+  onToggleTranslate?: () => void;
   onToggleRigDebug?: () => void;
   productivityOpen: boolean;
   openTodoCount: number;
@@ -69,6 +72,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
   insightsOpen = false,
   storyOpen = false,
   timerOpen = false,
+  translateOpen = false,
   rigDebugOpen = false,
   weather = null,
   weatherLoading = false,
@@ -79,6 +83,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
   onToggleSettings,
   onOpenInsights,
   onOpenTimerPanel,
+  onToggleTranslate,
   onToggleRigDebug,
   productivityOpen,
   openTodoCount,
@@ -128,6 +133,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
       ? 'bg-ok'
       : 'bg-ok/70';
 
+  const developerMode = useSpaceStore((s) => Boolean(s.settings.developerMode));
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const companionName = getRigManifest(companionPack).characterName;
 
@@ -257,15 +263,28 @@ export const SpaceHudBar = memo(function SpaceHudBar({
                   onToggleSettings();
                 }}
               />
-              <OverflowMenuItem
-                icon={Palette}
-                label="2.5D 调参 · 装扮"
-                active={rigDebugOpen}
-                onClick={() => {
-                  setOverflowOpen(false);
-                  onToggleRigDebug?.();
-                }}
-              />
+              {onToggleTranslate && (
+                <OverflowMenuItem
+                  icon={Languages}
+                  label="窗边译词 (Alt+D)"
+                  active={translateOpen}
+                  onClick={() => {
+                    setOverflowOpen(false);
+                    onToggleTranslate();
+                  }}
+                />
+              )}
+              {(developerMode || rigDebugOpen) && (
+                <OverflowMenuItem
+                  icon={Palette}
+                  label="2.5D 调参 · 装扮"
+                  active={rigDebugOpen}
+                  onClick={() => {
+                    setOverflowOpen(false);
+                    onToggleRigDebug?.();
+                  }}
+                />
+              )}
               {isDesktop && (
                 <>
                   <div className="my-1 h-px bg-ink/[0.08]" aria-hidden />
@@ -393,6 +412,14 @@ export const SpaceHudBar = memo(function SpaceHudBar({
           active={insightsOpen}
           onClick={onOpenInsights}
         />
+        {onToggleTranslate && (
+          <IconButton
+            icon={Languages}
+            label="窗边译词卡片 (Alt+D)"
+            active={translateOpen}
+            onClick={onToggleTranslate}
+          />
+        )}
         <Divider />
         <IconButton
           icon={Settings2}
@@ -400,12 +427,14 @@ export const SpaceHudBar = memo(function SpaceHudBar({
           active={settingsOpen}
           onClick={onToggleSettings}
         />
-        <IconButton
-          icon={Palette}
-          label="2.5D 调参 · 装扮"
-          active={rigDebugOpen}
-          onClick={() => onToggleRigDebug?.()}
-        />
+        {(developerMode || rigDebugOpen) && (
+          <IconButton
+            icon={Palette}
+            label="2.5D 调参 · 装扮"
+            active={rigDebugOpen}
+            onClick={() => onToggleRigDebug?.()}
+          />
+        )}
 
         {isDesktop && (
           <>

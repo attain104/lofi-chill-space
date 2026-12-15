@@ -66,13 +66,33 @@ export function createNoiseBuffer(
   return buffer;
 }
 
+const noiseBufferCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+
+function getCachedNoiseBuffer(
+  ctx: AudioContext,
+  seconds: number,
+  texture: Exclude<AmbiencePresetId, 'none'>,
+): AudioBuffer {
+  let ctxCache = noiseBufferCache.get(ctx);
+  if (!ctxCache) {
+    ctxCache = new Map();
+    noiseBufferCache.set(ctx, ctxCache);
+  }
+  const key = `${texture}:${seconds}`;
+  const existing = ctxCache.get(key);
+  if (existing) return existing;
+  const created = createNoiseBuffer(ctx, seconds, texture);
+  ctxCache.set(key, created);
+  return created;
+}
+
 export function startProceduralPreset(
   ctx: AudioContext,
   destination: AudioNode,
   preset: Exclude<AmbiencePresetId, 'none'>,
 ): ProceduralHandle {
   const source = ctx.createBufferSource();
-  source.buffer = createNoiseBuffer(ctx, 6, preset);
+  source.buffer = getCachedNoiseBuffer(ctx, 6, preset);
   source.loop = true;
 
   const filter = ctx.createBiquadFilter();

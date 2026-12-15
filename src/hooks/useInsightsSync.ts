@@ -7,6 +7,7 @@ import {
 import { computeFocusAnalytics, type FocusAnalytics } from '../engines/analyticsEngine';
 import { sessionTracker } from '../engines/sessionTracker';
 import { useBondStore, useSpaceStore } from '../store';
+import type { FocusSession } from '../types';
 
 export interface InsightsSyncResult {
   analytics: FocusAnalytics | null;
@@ -17,7 +18,10 @@ export interface InsightsSyncResult {
   refreshInsights: () => Promise<void>;
 }
 
-export function useInsightsSync(loading: boolean): InsightsSyncResult {
+export function useInsightsSync(
+  loading: boolean,
+  consumeInitialSessions?: () => FocusSession[] | null,
+): InsightsSyncResult {
   const syncFocusMinutes = useBondStore((s) => s.syncFocusMinutes);
   const evaluateProgressFromSessions = useBondStore((s) => s.evaluateProgressFromSessions);
 
@@ -25,11 +29,15 @@ export function useInsightsSync(loading: boolean): InsightsSyncResult {
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
   const [toastQueue, setToastQueue] = useState<EvaluatedAchievement[]>([]);
   const lastEvaluatedFlushRef = useRef<number | null>(null);
+  const consumeInitialSessionsRef = useRef(consumeInitialSessions);
+  consumeInitialSessionsRef.current = consumeInitialSessions;
+  const initialHydratedRef = useRef(false);
 
-  const refreshInsights = useCallback(async () => {
-    const persistedSessions = await listAllSessions();
-    const active = sessionTracker.getSnapshot().activeSession;
-    const mergedSessions = [...persistedSessions];
+  const refreshInsights = useCallback(
+    async (preloadedSessions?: FocusSession[]) => {
+      const persistedSessions = preloadedSessions ?? (await listAllSessions());
+      const active = sessionTracker.getSnapshot().activeSession;
+      const mergedSessions = [...persistedSessions];
 
     if (active && active.durationSec >= 1) {
       const idx = mergedSessions.findIndex((s) => s.sessionId === active.sessionId);
@@ -71,8 +79,10 @@ export function useInsightsSync(loading: boolean): InsightsSyncResult {
   }, [refreshInsights]);
 
   useEffect(() => {
-    if (!loading) {
-      void refreshInsights();
+    if (!loading && !initialHydratedRef.current) {
+      initialHydratedRef.current = true;
+      const preloaded = consumeInitialSessionsRef.current?.() ?? undefined;
+      void refreshInsights(preloaded);
     }
   }, [loading, refreshInsights]);
 

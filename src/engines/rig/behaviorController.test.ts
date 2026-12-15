@@ -47,14 +47,23 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
     }
     expect(ctrl.getSnapshotParams().eyeOpenL).toBeCloseTo(0.46, 1);
 
-    // Calm idle triggers autonomous blink past initial 2.8s timer
+    // Calm idle triggers autonomous blink past initial 2.8s timer and genuinely hits full eye closure (< 0.1) at 60Hz!
     const fresh = new RigBehaviorController();
     let minEyeOpen = 1;
-    for (let i = 1; i <= 140; i++) {
-      const out = fresh.step(0.025, i * 0.025, makeState({ pose: 'idle', expression: 'calm' }));
+    for (let i = 1; i <= 240; i++) {
+      const out = fresh.step(1 / 60, i / 60, makeState({ pose: 'idle', expression: 'calm' }));
       minEyeOpen = Math.min(minEyeOpen, out.params.eyeOpenL);
     }
-    expect(minEyeOpen).toBeLessThan(0.5);
+    expect(minEyeOpen).toBeLessThan(0.1);
+
+    // Happy smiling expression keeps eyes serenely closed-crescent without blinking into eyeHalf
+    const happyCtrl = new RigBehaviorController();
+    let minHappyEye = 1;
+    for (let i = 1; i <= 260; i++) {
+      const out = happyCtrl.step(1 / 60, i / 60, makeState({ pose: 'idle', expression: 'happy' }));
+      minHappyEye = Math.min(minHappyEye, out.params.eyeOpenL);
+    }
+    expect(minHappyEye).toBe(1);
   });
 
   it('maps Web Audio speech RMS levels to debounced vowels and closes cleanly on silence', () => {
@@ -92,7 +101,7 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
     expect(stopped.talkVowel).toBe('closed');
   });
 
-  it('produces transient hopOffsetY and extraBreeze from one-shot triggerMotion impulses', () => {
+  it('produces desk-grounded hopOffsetY and extraBreeze from one-shot triggerMotion impulses', () => {
     const ctrl = new RigBehaviorController();
 
     ctrl.triggerMotion('hop');
@@ -101,11 +110,19 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
       const out = ctrl.step(0.025, i * 0.025, makeState());
       minHopY = Math.min(minHopY, out.hopOffsetY);
     }
-    expect(minHopY).toBeLessThan(-5);
+    expect(minHopY).toBeLessThan(-2);
+    expect(minHopY).toBeGreaterThan(-4);
+
+    // Doze pose suppresses disruptive one-shot gestures so head stays nestled in hand
+    ctrl.triggerMotion('hop');
+    for (let i = 31; i <= 50; i++) {
+      const out = ctrl.step(0.025, i * 0.025, makeState({ pose: 'doze' }));
+      expect(out.hopOffsetY).toBe(0);
+    }
 
     ctrl.triggerMotion('breeze');
     let maxExtraBreeze = 0;
-    for (let i = 31; i <= 125; i++) {
+    for (let i = 51; i <= 145; i++) {
       const out = ctrl.step(0.025, i * 0.025, makeState());
       maxExtraBreeze = Math.max(maxExtraBreeze, out.extraBreeze);
     }
@@ -190,12 +207,19 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
     }
     expect(maxGazeX).toBeGreaterThan(0.5);
 
-    // adjust_glasses produces smooth 0..1 adjustGlassesWeight curve returning to 0
+    // adjust_glasses falls back gracefully to subtle_nod when glassesOn is false
+    ctrl.triggerMotion('adjust_glasses');
+    for (let i = 71; i <= 130; i++) {
+      const out = ctrl.step(0.025, i * 0.025, makeState({ glassesOn: false }));
+      expect(out.adjustGlassesWeight).toBe(0);
+    }
+
+    // adjust_glasses produces smooth 0..1 adjustGlassesWeight curve returning to 0 when glassesOn is true
     ctrl.triggerMotion('adjust_glasses');
     let maxWeight = 0;
     let finalWeight = 1;
-    for (let i = 71; i <= 140; i++) {
-      const out = ctrl.step(0.025, i * 0.025, makeState());
+    for (let i = 131; i <= 200; i++) {
+      const out = ctrl.step(0.025, i * 0.025, makeState({ glassesOn: true }));
       maxWeight = Math.max(maxWeight, out.adjustGlassesWeight);
       finalWeight = out.adjustGlassesWeight;
     }

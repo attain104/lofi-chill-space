@@ -5,9 +5,11 @@ import { STORY_KEEPSAKES } from '../../config/milestones';
 import type { ThemePalette } from '../../config/themes';
 import {
   getRigManifest,
+  hasRigAsset,
   isDeskPropUnlocked,
   listRigPacks,
   preloadRigAssets,
+  releaseRigAssets,
   resolveCompanionPackScene,
   resolveDeskPropState,
   type LoadedRigAssets,
@@ -22,7 +24,12 @@ import {
   type RigMotionType,
   type RigPoseId,
 } from '../../engines/companionRigTypes';
-import { useAmbienceStore, useBondStore, useProductivityStore, useSpaceStore } from '../../store';
+import {
+  useAmbienceStore,
+  useBondStore,
+  useProductivityStore,
+  useSpaceStore,
+} from '../../store';
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
@@ -106,10 +113,12 @@ export const CompanionStage = memo(function CompanionStage({
   onOpenStoryChapter,
 }: CompanionStageProps) {
   const [assets, setAssets] = useState<LoadedRigAssets>({ images: new Map(), ready: false });
+  const developerMode = useSpaceStore((s) => Boolean(s.settings.developerMode));
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
   const deskPropStates = useSpaceStore((s) => s.settings.deskPropStates);
+  const aiEnabled = useSpaceStore((s) => Boolean(s.settings.ai?.enabled));
   const hiddenStoryKeepsakes = useSpaceStore((s) => s.settings.hiddenStoryKeepsakes ?? []);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
   const setDeskPropState = useSpaceStore((s) => s.setDeskPropState);
@@ -202,15 +211,35 @@ export const CompanionStage = memo(function CompanionStage({
   );
 
   // Preload all 0px-aligned RGBA WebP rig layers for the active companion theme pack
+  // and cleanly dispose trimmed GPU ImageBitmaps when switching packs or unmounting.
+  const loadedAssetsRef = useRef<LoadedRigAssets | null>(null);
   useEffect(() => {
     let active = true;
     void preloadRigAssets(activeManifest).then((loaded) => {
-      if (active) setAssets(loaded);
+      if (!active) {
+        releaseRigAssets(loaded);
+        return;
+      }
+      const prev = loadedAssetsRef.current;
+      loadedAssetsRef.current = loaded;
+      setAssets(loaded);
+      if (prev && prev !== loaded) {
+        releaseRigAssets(prev);
+      }
     });
     return () => {
       active = false;
     };
   }, [activeManifest]);
+
+  useEffect(() => {
+    return () => {
+      if (loadedAssetsRef.current) {
+        releaseRigAssets(loadedAssetsRef.current);
+        loadedAssetsRef.current = null;
+      }
+    };
+  }, []);
 
   // Keyboard shortcut Ctrl+Shift+L toggles the Live2D-Style Rig Viewer
   useEffect(() => {
@@ -227,7 +256,8 @@ export const CompanionStage = memo(function CompanionStage({
 
   // Show contextual "✎ 装扮" tag after hovering companion for 600ms
   useEffect(() => {
-    if (debugOpen || !visible) {
+    if (!developerMode || debugOpen || !visible) {
+      setDressTagHovered(false);
       setDressTagVisible(false);
       return;
     }
@@ -239,7 +269,7 @@ export const CompanionStage = memo(function CompanionStage({
       const id = window.setTimeout(() => setDressTagVisible(false), 180);
       return () => window.clearTimeout(id);
     }
-  }, [hoverTarget, dressTagHovered, debugOpen, visible]);
+  }, [hoverTarget, dressTagHovered, debugOpen, visible, developerMode]);
 
   const isBreakActive =
     timerMode === 'pomodoro' &&
@@ -264,9 +294,11 @@ export const CompanionStage = memo(function CompanionStage({
     replyText,
     bubbleSticky,
     speaking,
+    aiThinking,
     voiceRuntime,
     handleOpenChat,
     handleChooseReply,
+    handleSendUserMessage,
     handleToggleSpeak,
     handleCloseBubble,
   } = useCompanionDialogue({
@@ -371,7 +403,7 @@ export const CompanionStage = memo(function CompanionStage({
     for (const prop of activeManifest.deskProps ?? []) {
       const stateKey = resolveDeskPropState(prop, activeManifest.id, deskPropStates);
       const url = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
-      if (url && assets.images.has(url)) {
+      if (url && hasRigAsset(assets, url)) {
         set.add(prop.id);
       }
     }
@@ -382,7 +414,7 @@ export const CompanionStage = memo(function CompanionStage({
     const set = new Set<RigPoseId>();
     const poseKeys: RigPoseId[] = ['idle', 'focus', 'break', 'doze'];
     for (const poseKey of poseKeys) {
-      if (assets.images.has(activeManifest.bodies[poseKey])) set.add(poseKey);
+      if (hasRigAsset(assets, activeManifest.bodies[poseKey])) set.add(poseKey);
     }
     return set;
   }, [assets, activeManifest]);
@@ -392,7 +424,7 @@ export const CompanionStage = memo(function CompanionStage({
     for (const [hairKey, spec] of Object.entries(activeManifest.hairstyles) as Array<
       [RigHairstyleId, (typeof activeManifest.hairstyles)[RigHairstyleId]]
     >) {
-      if (spec && assets.images.has(spec.back)) set.add(hairKey);
+      if (spec && hasRigAsset(assets, spec.back)) set.add(hairKey);
     }
     return set;
   }, [assets, activeManifest]);
@@ -465,16 +497,17 @@ export const CompanionStage = memo(function CompanionStage({
         }, 3600);
       }
 
-      const lines =
-        prop.interactionLines?.[nextKey] ?? prop.interactionLines?.[prop.defaultState];
+      const resolvedStateKey = prop.interactionLines?.[nextKey] ? nextKey : prop.defaultState;
+      const lines = prop.interactionLines?.[resolvedStateKey];
       if (lines && lines.length > 0) {
-        const lineKey = `${activeManifest.id}:${prop.id}:${nextKey}`;
+        const lineKey = `${activeManifest.id}:${prop.id}:${resolvedStateKey}`;
         const nextLineIdx = propLineIdxRef.current[lineKey] ?? 0;
         propLineIdxRef.current[lineKey] = (nextLineIdx + 1) % lines.length;
         const text = lines[nextLineIdx]!;
         suppressNextWhisperMotionRef.current = true;
         setMergedWhisperEvent({
-          id: `prop-${activeManifest.id}-${prop.id}-${nextKey}-${Date.now()}`,
+          id: `prop-${activeManifest.id}-${prop.id}-${resolvedStateKey}-${Date.now()}`,
+          audioClipId: `prop-${prop.id}-${resolvedStateKey}-${nextLineIdx}`,
           tag: prop.label,
           text,
         });
@@ -509,6 +542,7 @@ export const CompanionStage = memo(function CompanionStage({
         lampLit={lampLit}
         musicPlaying={musicPlaying}
         speaking={speaking}
+        isIdle={isIdle}
         filterCss={companionFilter}
         debugOverrides={debugOpen ? debugOverrides : null}
         pendingMotion={pendingMotion}
@@ -556,6 +590,9 @@ export const CompanionStage = memo(function CompanionStage({
           onChooseReply={handleChooseReply}
           onCompleteSchedule={handleCompleteSchedule}
           onSnoozeSchedule={handleSnoozeSchedule}
+          aiEnabled={aiEnabled}
+          aiThinking={aiThinking}
+          onSendMessage={handleSendUserMessage}
           onClose={handleCloseBubble}
         />
       )}
@@ -595,7 +632,7 @@ export const CompanionStage = memo(function CompanionStage({
       )}
 
       {/* Contextual Hover Tag ("✎ 装扮") beside companion after 600ms hover (SPEC §3.1) */}
-      {!debugOpen && dressTagVisible && (
+      {developerMode && !debugOpen && dressTagVisible && (
         <div
           className="fixed left-[60%] top-[62%] z-[18] cs-panel-enter"
           onMouseEnter={() => setDressTagHovered(true)}

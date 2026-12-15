@@ -15,6 +15,7 @@ export interface PanelNavigationResult {
   ambienceOpen: boolean;
   ambienceTab: AmbienceTab;
   settingsOpen: boolean;
+  translateOpen: boolean;
   productivityOpen: boolean;
   productivityTab: ProductivityTab;
   diaryDate: string;
@@ -28,6 +29,8 @@ export interface PanelNavigationResult {
   handleCloseAmbience: () => void;
   handleToggleSettings: () => void;
   handleCloseSettings: () => void;
+  handleToggleTranslate: () => void;
+  handleCloseTranslate: () => void;
   handleOpenInsights: () => void;
   handleCloseInsights: () => void;
   handleToggleProductivity: () => void;
@@ -52,12 +55,13 @@ export function usePanelNavigation({
   const [ambienceOpen, setAmbienceOpen] = useState(false);
   const [ambienceTab, setAmbienceTab] = useState<AmbienceTab>('ambient');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [translateOpen, setTranslateOpen] = useState(false);
   const [productivityOpen, setProductivityOpen] = useState(false);
   const [productivityTab, setProductivityTab] = useState<ProductivityTab>('todos');
   const [diaryDate, setDiaryDate] = useState<string>(() => toLocalDateKey());
 
   const hasOverlayOpen =
-    insightsOpen || storyOpen || timerOpen || ambienceOpen || settingsOpen;
+    insightsOpen || storyOpen || timerOpen || ambienceOpen || settingsOpen || translateOpen;
 
   const closeAllPanels = useCallback(() => {
     setInsightsOpen(false);
@@ -65,6 +69,8 @@ export function usePanelNavigation({
     setTimerOpen(false);
     setAmbienceOpen(false);
     setSettingsOpen(false);
+    setTranslateOpen(false);
+    setProductivityOpen(false);
   }, []);
 
   // When switching into compact mini-window, clear drawers/modals so the corner companion stays uncluttered
@@ -74,6 +80,7 @@ export function usePanelNavigation({
       setInsightsOpen(false);
       setStoryOpen(false);
       setSettingsOpen(false);
+      setTranslateOpen(false);
     }
   }, [isCompactLayout]);
 
@@ -130,6 +137,16 @@ export function usePanelNavigation({
     setSettingsOpen(false);
   }, []);
 
+  const handleToggleTranslate = useCallback(() => {
+    const next = !translateOpen;
+    closeAllPanels();
+    setTranslateOpen(next);
+  }, [translateOpen, closeAllPanels]);
+
+  const handleCloseTranslate = useCallback(() => {
+    setTranslateOpen(false);
+  }, []);
+
   const handleOpenInsights = useCallback(() => {
     closeAllPanels();
     onOpenInsightsRefresh();
@@ -141,9 +158,10 @@ export function usePanelNavigation({
   }, []);
 
   const handleToggleProductivity = useCallback(() => {
+    const next = !productivityOpen;
     closeAllPanels();
-    setProductivityOpen((v) => !v);
-  }, [closeAllPanels]);
+    setProductivityOpen(next);
+  }, [productivityOpen, closeAllPanels]);
 
   const handleCloseProductivity = useCallback(() => {
     setProductivityOpen(false);
@@ -199,6 +217,7 @@ export function usePanelNavigation({
     ambienceOpen,
     ambienceTab,
     settingsOpen,
+    translateOpen,
     productivityOpen,
     productivityTab,
     diaryDate,
@@ -212,6 +231,8 @@ export function usePanelNavigation({
     handleCloseAmbience,
     handleToggleSettings,
     handleCloseSettings,
+    handleToggleTranslate,
+    handleCloseTranslate,
     handleOpenInsights,
     handleCloseInsights,
     handleToggleProductivity,

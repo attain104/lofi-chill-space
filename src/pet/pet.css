@@ -150,6 +150,12 @@ html[data-pet-window='true'] #pet-root {
     stroke 240ms var(--cs-ease);
 }
 
+[data-page-hidden='true'] *,
+[data-page-hidden='true'] *::before,
+[data-page-hidden='true'] *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   @keyframes csPetBreatheReduced {
     0%,

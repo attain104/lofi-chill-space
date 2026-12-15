@@ -4,13 +4,16 @@ import type { CloseBehavior, PetSizePreset } from '../types';
 import {
   enterDesktopPetMode,
   getWindowAlwaysOnTop,
+  isCurrentWindowVisible,
   isDesktopRuntime,
   setCompactWindowMode,
   setDesktopCloseBehavior,
   setDesktopPetSize,
   setWindowAlwaysOnTop,
+  subscribeMainWindowVisibility,
   subscribeWindowAlwaysOnTop,
 } from '../utils/desktopWindow';
+import { setDesktopWindowHidden } from '../utils/visibility';
 import { useCompactViewport } from './useCompactViewport';
 
 export interface DesktopWindowSyncResult {
@@ -51,6 +54,25 @@ export function useDesktopWindowSync(): DesktopWindowSyncResult {
     return () => {
       active = false;
       unsubscribe();
+    };
+  }, [isDesktop]);
+
+  // Suspend main WebView2 canvas/CSS/timer rendering when hidden to Q-Pet or Tray
+  useEffect(() => {
+    if (!isDesktop || typeof subscribeMainWindowVisibility !== 'function') return;
+    let active = true;
+    const unsubscribe = subscribeMainWindowVisibility((visible) => {
+      if (active) setDesktopWindowHidden(!visible);
+    });
+    if (typeof isCurrentWindowVisible === 'function') {
+      void isCurrentWindowVisible().then((visible) => {
+        if (active) setDesktopWindowHidden(!visible);
+      });
+    }
+    return () => {
+      active = false;
+      unsubscribe();
+      setDesktopWindowHidden(false);
     };
   }, [isDesktop]);
 

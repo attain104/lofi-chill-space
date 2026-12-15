@@ -5,8 +5,8 @@ import {
   getUnlockedChaptersForLevel,
   getUnlockedScenesForLevel,
   getUnlockedTracksForLevel,
-  STORY_CHAPTERS,
-} from '../config/companionStory';
+  LEVEL_UNLOCKED_CHAPTERS,
+} from '../config/bondLevels';
 import {
   describeMilestoneRewards,
   evaluateMilestones,
@@ -100,7 +100,7 @@ function buildLevelUpNotices(prevLevel: number, nextLevel: number): BondLevelUpN
   for (let lv = prevLevel + 1; lv <= nextLevel; lv++) {
     const spec = BOND_LEVELS.find((item) => item.level === lv);
     if (!spec) continue;
-    const unlockedChapter = STORY_CHAPTERS.find((c) => c.unlockLevel === lv);
+    const unlockedChapter = LEVEL_UNLOCKED_CHAPTERS.find((c) => c.unlockLevel === lv);
     notices.push({
       level: spec.level,
       title: spec.title,

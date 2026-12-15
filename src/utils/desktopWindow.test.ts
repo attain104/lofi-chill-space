@@ -38,23 +38,33 @@ import {
   enterDesktopPetMode,
   exitDesktopPetMode,
   getDesktopCloseBehavior,
+  getNativeSavesDirInfo,
   getWindowAlwaysOnTop,
   isDesktopRuntime,
+  listNativeSaveSnapshots,
+  openNativeSavesFolder,
   PET_COMMAND_EVENT,
+  PET_REQUEST_SYNC_EVENT,
   PET_STATE_SYNC_EVENT,
+  pickNativeSavesDir,
+  readNativeSaveSnapshot,
   SCHEDULER_ALARM_EVENT,
   setCompactWindowMode,
   setDesktopCloseBehavior,
   setDesktopPetSize,
+  setNativeCustomSavesDir,
   setWindowAlwaysOnTop,
+  showDesktopPetContextMenu,
   STANDARD_WINDOW_SIZE,
   startCurrentWindowDragging,
   subscribePetCommands,
   subscribePetStateSync,
+  subscribePetSyncRequests,
   subscribeSchedulerAlarms,
   subscribeWindowAlwaysOnTop,
   syncDesktopScheduler,
   WINDOW_PIN_CHANGED_EVENT,
+  writeNativeSaveSnapshot,
   type DesktopSchedulerSyncPayload,
 } from './desktopWindow';
 
@@ -115,6 +125,13 @@ describe('desktopWindow', () => {
     expect(await emitPetCommand({ action: 'toggle-timer' })).toBe(false);
     expect(await syncDesktopScheduler(SAMPLE_SCHEDULER_PAYLOAD)).toBe(false);
     expect(await startCurrentWindowDragging()).toBe(false);
+    expect(await writeNativeSaveSnapshot('latest.json', '{}')).toBeNull();
+    expect(await listNativeSaveSnapshots()).toEqual([]);
+    expect(await readNativeSaveSnapshot('latest.json')).toBeNull();
+    expect(await openNativeSavesFolder()).toBeNull();
+    expect(await getNativeSavesDirInfo()).toBeNull();
+    expect((await setNativeCustomSavesDir('D:\\Saves')).ok).toBe(false);
+    expect((await pickNativeSavesDir()).ok).toBe(false);
 
     const listener = vi.fn();
     subscribeWindowAlwaysOnTop(listener)();
@@ -206,6 +223,12 @@ describe('desktopWindow', () => {
     expect(await setDesktopPetSize('sm')).toBe(true);
     expect(tauriMocks.invoke).toHaveBeenCalledWith('set_pet_size', { preset: 'sm' });
 
+    expect(await showDesktopPetContextMenu({ timerRunning: true, packId: 'eri' })).toBe(true);
+    expect(tauriMocks.invoke).toHaveBeenCalledWith('show_pet_context_menu', {
+      timerRunning: true,
+      packId: 'eri',
+    });
+
     expect(await broadcastPetSnapshot(SAMPLE_SNAPSHOT)).toBe(true);
     expect(tauriMocks.invoke).toHaveBeenCalledWith('broadcast_pet_snapshot', {
       snapshot: SAMPLE_SNAPSHOT,
@@ -222,6 +245,49 @@ describe('desktopWindow', () => {
 
     expect(await startCurrentWindowDragging()).toBe(true);
     expect(tauriMocks.startDragging).toHaveBeenCalledTimes(1);
+
+    tauriMocks.invoke
+      .mockResolvedValueOnce({ filename: 'manual-1.json', sizeBytes: 120, modifiedAtMs: 12345 })
+      .mockResolvedValueOnce([{ filename: 'latest.json', sizeBytes: 120, modifiedAtMs: 12345 }])
+      .mockResolvedValueOnce('{"app":"lofi-chill-space"}')
+      .mockResolvedValueOnce('C:\\Users\\test\\AppData\\Roaming\\com.lofichillspace.app\\saves');
+
+    expect(await writeNativeSaveSnapshot('manual-1.json', '{}', true)).toEqual({
+      filename: 'manual-1.json',
+      sizeBytes: 120,
+      modifiedAtMs: 12345,
+    });
+    expect(await listNativeSaveSnapshots()).toHaveLength(1);
+    expect(await readNativeSaveSnapshot('latest.json')).toBe('{"app":"lofi-chill-space"}');
+    expect(await openNativeSavesFolder()).toContain('saves');
+
+    tauriMocks.invoke
+      .mockResolvedValueOnce({
+        currentDir: 'D:\\Sync\\ChillSpace',
+        defaultDir: 'C:\\AppData\\saves',
+        isCustom: true,
+      })
+      .mockResolvedValueOnce('D:\\Sync\\ChillSpace')
+      .mockResolvedValueOnce({
+        currentDir: 'D:\\Sync\\ChillSpace',
+        defaultDir: 'C:\\AppData\\saves',
+        isCustom: true,
+      });
+
+    expect(await getNativeSavesDirInfo()).toEqual({
+      currentDir: 'D:\\Sync\\ChillSpace',
+      defaultDir: 'C:\\AppData\\saves',
+      isCustom: true,
+    });
+    expect(await pickNativeSavesDir()).toEqual({ ok: true, path: 'D:\\Sync\\ChillSpace' });
+    expect(await setNativeCustomSavesDir('D:\\Sync\\ChillSpace')).toEqual({
+      ok: true,
+      info: {
+        currentDir: 'D:\\Sync\\ChillSpace',
+        defaultDir: 'C:\\AppData\\saves',
+        isCustom: true,
+      },
+    });
   });
 
   it('subscribes to pet snapshot, pet command, and scheduler alarm events cleanly', async () => {
@@ -241,14 +307,19 @@ describe('desktopWindow', () => {
     const onSnapshot = vi.fn();
     const onCommand = vi.fn();
     const onAlarm = vi.fn();
+    const onSyncRequest = vi.fn();
 
     const unsubSnapshot = subscribePetStateSync(onSnapshot);
     const unsubCommand = subscribePetCommands(onCommand);
     const unsubAlarm = subscribeSchedulerAlarms(onAlarm);
+    const unsubSyncRequest = subscribePetSyncRequests(onSyncRequest);
     await Promise.resolve();
 
     handlers.get(PET_STATE_SYNC_EVENT)?.({ payload: SAMPLE_SNAPSHOT });
     expect(onSnapshot).toHaveBeenCalledWith(SAMPLE_SNAPSHOT);
+
+    handlers.get(PET_REQUEST_SYNC_EVENT)?.({ payload: null });
+    expect(onSyncRequest).toHaveBeenCalledTimes(1);
 
     const cmd: PetCommandPayload = { action: 'toggle-timer' };
     handlers.get(PET_COMMAND_EVENT)?.({ payload: cmd });
@@ -268,7 +339,8 @@ describe('desktopWindow', () => {
     unsubSnapshot();
     unsubCommand();
     unsubAlarm();
-    expect(unlistenMocks).toHaveLength(3);
+    unsubSyncRequest();
+    expect(unlistenMocks).toHaveLength(4);
     for (const fn of unlistenMocks) {
       expect(fn).toHaveBeenCalledTimes(1);
     }

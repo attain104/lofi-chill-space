@@ -513,6 +513,8 @@ interface TimelineNode {
   line: StoryLine;
   baseLineIdx: number;
   isReply: boolean;
+  choiceIdx?: number;
+  replyIdx?: number;
 }
 
 const MOOD_LABELS: Record<StoryMood, string> = {
@@ -582,9 +584,9 @@ function StoryChapterReader({
       out.push({ line, baseLineIdx, isReply: false });
       const chosenIdx = pickedChoices[baseLineIdx];
       if (chosenIdx !== undefined && line.choices?.[chosenIdx]) {
-        for (const reply of line.choices[chosenIdx]!.replyLines) {
-          out.push({ line: reply, baseLineIdx, isReply: true });
-        }
+        line.choices[chosenIdx]!.replyLines.forEach((reply, replyIdx) => {
+          out.push({ line: reply, baseLineIdx, isReply: true, choiceIdx: chosenIdx, replyIdx });
+        });
       }
     });
     return out;
@@ -635,26 +637,29 @@ function StoryChapterReader({
     const effectiveVoice = {
       ...voiceSettings,
       enabled: true,
-      provider: voiceSettings.provider === 'off' ? ('edge' as const) : voiceSettings.provider,
+      provider:
+        voiceSettings.provider === 'off' ? ('offline-pack' as const) : voiceSettings.provider,
       rate:
         currentLine.speaker === '旁白'
           ? Math.max(0.75, Number((voiceSettings.rate - 0.03).toFixed(2)))
           : voiceSettings.rate,
     };
 
-    const storyClip =
-      !currentNode.isReply && currentLine.speaker !== '旁白'
-        ? {
-            packId: chapter.packId === 'eri' ? ('eri' as const) : ('xiaoyu' as const),
-            chapterId: chapter.id,
-            lineIndex: currentNode.baseLineIdx,
-          }
-        : undefined;
+    const storyClip = {
+      packId: chapter.packId === 'eri' ? ('eri' as const) : ('xiaoyu' as const),
+      chapterId: chapter.id,
+      lineIndex: currentNode.baseLineIdx,
+      ...(currentNode.isReply &&
+      typeof currentNode.choiceIdx === 'number' &&
+      typeof currentNode.replyIdx === 'number'
+        ? { choiceIndex: currentNode.choiceIdx, replyIndex: currentNode.replyIdx }
+        : {}),
+    };
 
     void voiceEngine
       .speak(currentLine.text, effectiveVoice, {
         force: true,
-        allowBrowserFallback: true,
+        allowBrowserFallback: effectiveVoice.provider === 'browser',
         packId: speakerPackId,
         emotion: mapStoryMoodToEmotion(currentLine.mood),
         storyClip,
@@ -676,6 +681,8 @@ function StoryChapterReader({
     currentLine.mood,
     currentNode.baseLineIdx,
     currentNode.isReply,
+    currentNode.choiceIdx,
+    currentNode.replyIdx,
     chapter.id,
     chapter.packId,
     voiceSettings,

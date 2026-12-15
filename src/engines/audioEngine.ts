@@ -36,6 +36,7 @@ export class AudioEngine {
   private duckingRatio = 0.3;
   private duckAmbient = true;
   private isDucked = false;
+  private idleSuspendTimerId: number | null = null;
 
   private readonly ambientTrack: AmbientTrackController;
   private readonly musicTrack: MusicTrackController;
@@ -47,6 +48,7 @@ export class AudioEngine {
       ensureContext: () => this.ensureContext(),
       getAmbientGain: () => this.ambientGain,
       applyTrackGain: (node, value, fadeSec) => this.applyTrackGain(node, value, fadeSec),
+      onTrackIdle: () => this.scheduleIdleSuspend(),
     });
 
     this.musicTrack = new MusicTrackController({
@@ -54,6 +56,7 @@ export class AudioEngine {
       ensureContext: () => this.ensureContext(),
       getMusicGain: () => this.musicGain,
       applyTrackGain: (node, value, fadeSec) => this.applyTrackGain(node, value, fadeSec),
+      onTrackIdle: () => this.scheduleIdleSuspend(),
     });
 
     this.speechTrack = new SpeechTrackController({
@@ -63,10 +66,48 @@ export class AudioEngine {
       getSpeechTimeData: () => this.speechTimeData,
       applyTrackGain: (node, value, fadeSec) => this.applyTrackGain(node, value, fadeSec),
       setDucking: (active) => this.setDucking(active),
+      onTrackIdle: () => this.scheduleIdleSuspend(),
     });
   }
 
+  private cancelIdleSuspend(): void {
+    if (this.idleSuspendTimerId !== null) {
+      window.clearTimeout(this.idleSuspendTimerId);
+      this.idleSuspendTimerId = null;
+    }
+  }
+
+  private isAnyTrackActive(): boolean {
+    return (
+      this.ambientTrack.isPlaying() ||
+      this.musicTrack.isPlaying() ||
+      this.speechTrack.isActive()
+    );
+  }
+
+  /**
+   * Suspends the Web Audio graph shortly after all tracks become idle so the OS
+   * audio thread (WASAPI on Windows) can release hardware/CPU sleep states.
+   */
+  private scheduleIdleSuspend(): void {
+    this.cancelIdleSuspend();
+    if (!this.ctx || this.isAnyTrackActive()) return;
+    this.idleSuspendTimerId = window.setTimeout(() => {
+      this.idleSuspendTimerId = null;
+      if (
+        !this.ctx ||
+        this.isAnyTrackActive() ||
+        this.ctx.state !== 'running' ||
+        typeof this.ctx.suspend !== 'function'
+      ) {
+        return;
+      }
+      void this.ctx.suspend().catch(() => {});
+    }, 1200);
+  }
+
   private ensureContext(): AudioContext | null {
+    this.cancelIdleSuspend();
     if (this.ctx) return this.ctx;
 
     const AudioCtx =
@@ -122,10 +163,12 @@ export class AudioEngine {
   }
 
   async setAmbientPlaying(playing: boolean): Promise<void> {
+    if (playing) this.cancelIdleSuspend();
     await this.ambientTrack.setPlaying(playing);
   }
 
   async setMusicPlaying(playing: boolean): Promise<void> {
+    if (playing) this.cancelIdleSuspend();
     await this.musicTrack.setPlaying(playing);
   }
 
@@ -264,6 +307,7 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    this.cancelIdleSuspend();
     this.ambientTrack.dispose();
     this.musicTrack.dispose();
     this.speechTrack.dispose();

@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playGentleChime } from '../engines/chime';
 import type { CompanionPackId, PetSizePreset, SpaceTheme } from '../types';
 import type {
@@ -23,10 +23,13 @@ import {
   emitPetCommand,
   isDesktopRuntime,
   notifyPetWindowReady,
+  showDesktopPetContextMenu,
   startCurrentWindowDragging,
   subscribePetStateSync,
+  subscribePetWindowVisibility,
   subscribeSchedulerAlarms,
 } from '../utils/desktopWindow';
+import { setDesktopWindowHidden } from '../utils/visibility';
 
 type PetPose = 'idle' | 'focus' | 'break' | 'alert' | 'sleep' | 'cheer' | 'glasses';
 
@@ -356,6 +359,61 @@ function FallbackChibiSvg({ packId, pose }: FallbackChibiProps) {
 interface ContextMenuState {
   x: number;
   y: number;
+  compact: boolean;
+}
+
+export function clampPetMenuPosition(
+  anchorX: number,
+  anchorY: number,
+  menuWidth: number,
+  menuHeight: number,
+  stageWidth: number,
+  stageHeight: number,
+  margin = 4,
+): { x: number; y: number } {
+  const maxX = Math.max(margin, stageWidth - menuWidth - margin);
+  const maxY = Math.max(margin, stageHeight - menuHeight - margin);
+  return {
+    x: Math.round(Math.min(Math.max(margin, anchorX), maxX)),
+    y: Math.round(Math.min(Math.max(margin, anchorY), maxY)),
+  };
+}
+
+export function resolveLivePetTiming(
+  snapshot: PetStateSnapshot,
+  nowMs: number,
+  receivedAtMs: number,
+): { remainingSec: number; elapsedSec: number } {
+  if (snapshot.timerStatus !== 'running') {
+    return {
+      remainingSec: Math.max(0, Math.floor(snapshot.remainingSec)),
+      elapsedSec: Math.max(0, Math.floor(snapshot.elapsedSec)),
+    };
+  }
+  const baseEpoch =
+    typeof snapshot.syncedAtEpochMs === 'number' && Number.isFinite(snapshot.syncedAtEpochMs)
+      ? snapshot.syncedAtEpochMs
+      : receivedAtMs;
+  const deltaSec = Math.max(0, Math.floor((nowMs - baseEpoch) / 1000));
+
+  if (snapshot.timerMode === 'pomodoro') {
+    if (
+      typeof snapshot.timerDeadlineEpochMs === 'number' &&
+      Number.isFinite(snapshot.timerDeadlineEpochMs)
+    ) {
+      const remainingSec = Math.max(0, Math.ceil((snapshot.timerDeadlineEpochMs - nowMs) / 1000));
+      const elapsedSec = Math.max(0, Math.floor(snapshot.elapsedSec + deltaSec));
+      return { remainingSec, elapsedSec };
+    }
+    const remainingSec = Math.max(0, Math.floor(snapshot.remainingSec) - deltaSec);
+    const elapsedSec = Math.max(0, Math.floor(snapshot.elapsedSec) + deltaSec);
+    return { remainingSec, elapsedSec };
+  }
+
+  return {
+    remainingSec: Math.max(0, Math.floor(snapshot.remainingSec)),
+    elapsedSec: Math.max(0, Math.floor(snapshot.elapsedSec) + deltaSec),
+  };
 }
 
 export function PetApp() {
@@ -366,6 +424,9 @@ export function PetApp() {
   const [snapshot, setSnapshot] = useState<PetStateSnapshot>(() =>
     createInitialSnapshot(demoConfig.isDemo, demoConfig.packId, demoConfig.stateParam),
   );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const snapshotReceivedAtRef = useRef<number>(Date.now());
+  const lastSyncedEpochRef = useRef<number>(0);
   const [activeAlarm, setActiveAlarm] = useState<SchedulerAlarmPayload | null>(() => {
     if (demoConfig.isDemo && demoConfig.stateParam === 'alert') {
       return {
@@ -384,10 +445,14 @@ export function PetApp() {
   const [imgStage, setImgStage] = useState<'pose' | 'idle' | 'fallback'>('pose');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clockText, setClockText] = useState<string>(() => formatCurrentClock());
+  const [petHidden, setPetHidden] = useState<boolean>(false);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const greetingIndexRef = useRef(0);
   const clickTimerRef = useRef<number | null>(null);
   const interactionTimerRef = useRef<number | null>(null);
+  const suppressClearTimerRef = useRef<number | null>(null);
   const lastAlarmKeyRef = useRef<string | null>(null);
   const dragStateRef = useRef<{
     pointerId: number;
@@ -413,19 +478,65 @@ export function PetApp() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Keep passive clock updated
+  // Pause pet CSS animations & timers whenever the pet window is hidden in the background
   useEffect(() => {
+    if (!isDesktop) return;
+    const wakeUp = () => {
+      setPetHidden(false);
+      setDesktopWindowHidden(false);
+      setNowMs(Date.now());
+      setClockText(formatCurrentClock());
+    };
+    const unsubVis = subscribePetWindowVisibility((visible) => {
+      if (visible) {
+        wakeUp();
+      } else {
+        setPetHidden(true);
+        setDesktopWindowHidden(true);
+      }
+    });
+    window.addEventListener('focus', wakeUp);
+    return () => {
+      unsubVis();
+      window.removeEventListener('focus', wakeUp);
+      setDesktopWindowHidden(false);
+    };
+  }, [isDesktop]);
+
+  // Keep passive clock updated (only while pet window is visible)
+  useEffect(() => {
+    if (petHidden) return;
+    setClockText(formatCurrentClock());
     const id = window.setInterval(() => {
       setClockText(formatCurrentClock());
     }, 15_000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [petHidden]);
 
   // Subscribe to Tauri state snapshots & background scheduler alarms
   useEffect(() => {
     if (!isDesktop) return;
 
     const unsubState = subscribePetStateSync((nextSnapshot) => {
+      const incomingEpoch =
+        typeof nextSnapshot.syncedAtEpochMs === 'number' &&
+        Number.isFinite(nextSnapshot.syncedAtEpochMs)
+          ? nextSnapshot.syncedAtEpochMs
+          : 0;
+      // Ignore stale cached replay snapshots that arrive after a newer live snapshot
+      if (incomingEpoch > 0 && incomingEpoch < lastSyncedEpochRef.current) {
+        return;
+      }
+      if (incomingEpoch > 0) {
+        lastSyncedEpochRef.current = incomingEpoch;
+      }
+      snapshotReceivedAtRef.current = Date.now();
+      setNowMs(snapshotReceivedAtRef.current);
+      setPetHidden(false);
+      setDesktopWindowHidden(false);
+      if (isValidTheme(nextSnapshot.theme)) {
+        setTheme(nextSnapshot.theme);
+      }
       setSnapshot((prev) => {
         if (prev.timerStatus === 'running' && nextSnapshot.timerStatus === 'completed') {
           playGentleChime('gentle');
@@ -451,9 +562,18 @@ export function PetApp() {
     };
   }, [isDesktop]);
 
-  // Live countdown ticker in ?demo=1 preview mode
+  // Wall-clock local ticker: keeps desktop countdown fluid even while main WebView2 is hidden/throttled,
+  // and drives interactive ?demo=1 preview transitions in browser. Pauses cleanly when pet is hidden.
   useEffect(() => {
-    if (!demoConfig.isDemo || snapshot.timerStatus !== 'running') return;
+    if (snapshot.timerStatus !== 'running' || petHidden) return;
+    if (isDesktop && !demoConfig.isDemo) {
+      setNowMs(Date.now());
+      const id = window.setInterval(() => {
+        setNowMs(Date.now());
+      }, 1000);
+      return () => window.clearInterval(id);
+    }
+    if (!demoConfig.isDemo) return;
     const id = window.setInterval(() => {
       setSnapshot((prev) => {
         if (prev.timerStatus !== 'running') return prev;
@@ -480,9 +600,20 @@ export function PetApp() {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [demoConfig.isDemo, snapshot.timerStatus]);
+  }, [isDesktop, demoConfig.isDemo, snapshot.timerStatus, petHidden]);
 
-  // Close context menu on Escape or outside pointerdown
+  // Reset drag state & dismiss fallback menu whenever the floating window loses focus
+  useEffect(() => {
+    const onWindowBlur = () => {
+      dragStateRef.current = null;
+      suppressNextClickRef.current = false;
+      setContextMenu(null);
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => window.removeEventListener('blur', onWindowBlur);
+  }, []);
+
+  // Close fallback HTML context menu on Escape or outside pointerdown
   useEffect(() => {
     if (!contextMenu) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -499,11 +630,33 @@ export function PetApp() {
     };
   }, [contextMenu]);
 
+  // Dynamically measure fallback HTML menu against stage bounds so "退出应用" is never clipped
+  useLayoutEffect(() => {
+    if (!contextMenu || !stageRef.current || !menuRef.current) return;
+    const stageRect = stageRef.current.getBoundingClientRect();
+    const menuRect = menuRef.current.getBoundingClientRect();
+    if (stageRect.width <= 0 || stageRect.height <= 0 || menuRect.width <= 0 || menuRect.height <= 0) {
+      return;
+    }
+    const clamped = clampPetMenuPosition(
+      contextMenu.x,
+      contextMenu.y,
+      menuRect.width,
+      menuRect.height,
+      stageRect.width,
+      stageRect.height,
+    );
+    if (clamped.x !== contextMenu.x || clamped.y !== contextMenu.y) {
+      setContextMenu((prev) => (prev ? { ...prev, x: clamped.x, y: clamped.y } : null));
+    }
+  }, [contextMenu]);
+
   // Clear pending timers on unmount
   useEffect(() => {
     return () => {
       if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
       if (interactionTimerRef.current !== null) window.clearTimeout(interactionTimerRef.current);
+      if (suppressClearTimerRef.current !== null) window.clearTimeout(suppressClearTimerRef.current);
     };
   }, []);
 
@@ -666,7 +819,17 @@ export function PetApp() {
     const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
     if (distance >= DRAG_THRESHOLD_PX) {
       drag.dragged = true;
+      // Native Win32 startDragging() swallows DOM pointerup/click; clear drag state immediately
+      // and auto-expire click suppression so the next real click is never eaten.
+      dragStateRef.current = null;
       suppressNextClickRef.current = true;
+      if (suppressClearTimerRef.current !== null) {
+        window.clearTimeout(suppressClearTimerRef.current);
+      }
+      suppressClearTimerRef.current = window.setTimeout(() => {
+        suppressClearTimerRef.current = null;
+        suppressNextClickRef.current = false;
+      }, 280);
       if (clickTimerRef.current !== null) {
         window.clearTimeout(clickTimerRef.current);
         clickTimerRef.current = null;
@@ -701,15 +864,41 @@ export function PetApp() {
     sendCommand({ action: 'open-main' });
   }, [sendCommand]);
 
-  const handleContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const maxX = Math.max(8, window.innerWidth - 148);
-    const maxY = Math.max(8, window.innerHeight - 134);
-    setContextMenu({
-      x: Math.min(Math.max(8, event.clientX), maxX),
-      y: Math.min(Math.max(8, event.clientY), maxY),
-    });
+  const openFallbackContextMenu = useCallback((clientX: number, clientY: number) => {
+    const stageRect = stageRef.current?.getBoundingClientRect();
+    const stageW = stageRect && stageRect.width > 0 ? stageRect.width : window.innerWidth;
+    const stageH = stageRect && stageRect.height > 0 ? stageRect.height : window.innerHeight;
+    const relX = stageRect ? clientX - stageRect.left : clientX;
+    const relY = stageRect ? clientY - stageRect.top : clientY;
+    const compact = stageH < 240;
+    const estWidth = 148;
+    const estHeight = compact ? 124 : 158;
+    const pos = clampPetMenuPosition(relX, relY, estWidth, estHeight, stageW, stageH);
+    setContextMenu({ x: pos.x, y: pos.y, compact });
   }, []);
+
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      dragStateRef.current = null;
+      const clientX = event.clientX;
+      const clientY = event.clientY;
+      if (isDesktop) {
+        setContextMenu(null);
+        void showDesktopPetContextMenu({
+          timerRunning: snapshot.timerStatus === 'running',
+          packId,
+        }).then((shown) => {
+          if (!shown) {
+            openFallbackContextMenu(clientX, clientY);
+          }
+        });
+        return;
+      }
+      openFallbackContextMenu(clientX, clientY);
+    },
+    [isDesktop, snapshot.timerStatus, packId, openFallbackContextMenu],
+  );
 
   const stopInteractiveEvent = useCallback((event: React.SyntheticEvent) => {
     event.stopPropagation();
@@ -728,7 +917,23 @@ export function PetApp() {
       : null);
   const passiveBubble = !hasAlert ? (clickBubble ?? snapshot.bubbleText) : null;
 
-  const progressRatio = computeProgressRatio(snapshot);
+  const liveTiming = useMemo(
+    () =>
+      isDesktop && !demoConfig.isDemo
+        ? resolveLivePetTiming(snapshot, nowMs, snapshotReceivedAtRef.current)
+        : { remainingSec: snapshot.remainingSec, elapsedSec: snapshot.elapsedSec },
+    [isDesktop, demoConfig.isDemo, snapshot, nowMs],
+  );
+  const displaySnapshot = useMemo<PetStateSnapshot>(
+    () => ({
+      ...snapshot,
+      remainingSec: liveTiming.remainingSec,
+      elapsedSec: liveTiming.elapsedSec,
+    }),
+    [snapshot, liveTiming.remainingSec, liveTiming.elapsedSec],
+  );
+
+  const progressRatio = computeProgressRatio(displaySnapshot);
   const ringRadius = 46;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference * (1 - progressRatio);
@@ -747,12 +952,12 @@ export function PetApp() {
       : 'bg-muted/60';
 
   const timeDisplay =
-    snapshot.timerMode === 'pomodoro'
-      ? formatPetDuration(snapshot.remainingSec)
-      : snapshot.timerMode === 'stopwatch'
-        ? formatPetDuration(snapshot.elapsedSec)
-        : snapshot.elapsedSec > 0
-          ? formatPetDuration(snapshot.elapsedSec)
+    displaySnapshot.timerMode === 'pomodoro'
+      ? formatPetDuration(displaySnapshot.remainingSec)
+      : displaySnapshot.timerMode === 'stopwatch'
+        ? formatPetDuration(displaySnapshot.elapsedSec)
+        : displaySnapshot.elapsedSec > 0
+          ? formatPetDuration(displaySnapshot.elapsedSec)
           : clockText;
 
   const phaseTag =
@@ -796,6 +1001,7 @@ export function PetApp() {
 
   const petContent = (
     <div
+      ref={stageRef}
       className="cs-pet-stage relative h-full w-full flex flex-col items-center justify-end px-2 pb-1.5 pt-1 bg-transparent font-sans text-ink"
       data-dock-visible={contextMenu || hasAlert ? 'true' : 'false'}
       onContextMenu={handleContextMenu}
@@ -1007,7 +1213,10 @@ export function PetApp() {
 
       {/* Ultra-readable Countdown / Elapsed Time Pill */}
       <div
-        data-tauri-drag-region
+        onPointerDown={handleSpritePointerDown}
+        onPointerMove={handleSpritePointerMove}
+        onPointerUp={clearDragState}
+        onPointerCancel={clearDragState}
         onDoubleClick={handleSpriteDoubleClick}
         className="cs-surface cs-surface--capsule mt-1.5 px-2.5 h-6 max-w-full flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing"
         title={[
@@ -1027,70 +1236,71 @@ export function PetApp() {
         </span>
       </div>
 
-      {/* Right-Click Context Menu */}
+      {/* Fallback Right-Click Context Menu (Web preview / fallback when OS menu unavailable) */}
       {contextMenu && (
         <div
+          ref={menuRef}
           role="menu"
-          className="cs-surface cs-surface--dock fixed z-50 w-44 p-1 flex flex-col gap-0.5 text-[12px]"
+          className="cs-surface cs-surface--dock absolute z-50 w-[148px] max-w-[calc(100%-8px)] max-h-[calc(100%-8px)] overflow-y-auto p-1 flex flex-col gap-0.5 text-[11.5px]"
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
           onPointerDown={stopInteractiveEvent}
           onClick={stopInteractiveEvent}
           onDoubleClick={stopInteractiveEvent}
         >
-          {(snapshot.nextMilestoneLabel || snapshot.todayPomodoros > 0) && (
-            <div className="px-2 py-1 text-[10px] leading-snug text-muted border-b border-edge mb-0.5">
-              {snapshot.todayPomodoros > 0 && (
-                <div className="text-ink font-medium">今日收获番茄 × {snapshot.todayPomodoros}</div>
-              )}
-              {snapshot.nextMilestoneLabel && (
-                <div className="truncate">{snapshot.nextMilestoneLabel}</div>
-              )}
-            </div>
-          )}
+          {!contextMenu.compact &&
+            (snapshot.nextMilestoneLabel || snapshot.todayPomodoros > 0) && (
+              <div className="px-2 py-0.5 text-[10px] leading-tight text-muted border-b border-edge mb-0.5 truncate">
+                {snapshot.todayPomodoros > 0
+                  ? `今日番茄 × ${snapshot.todayPomodoros}`
+                  : snapshot.nextMilestoneLabel}
+              </div>
+            )}
           <button
             type="button"
             role="menuitem"
             onClick={() => sendCommand({ action: 'toggle-timer' })}
-            className="w-full h-7 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors"
+            className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors shrink-0"
           >
             {snapshot.timerStatus === 'running' ? (
-              <Pause className="w-3.5 h-3.5 text-muted" />
+              <Pause className="w-3 h-3 text-muted shrink-0" />
             ) : (
-              <Play className="w-3.5 h-3.5 text-muted" />
+              <Play className="w-3 h-3 text-muted shrink-0" />
             )}
-            <span>{snapshot.timerStatus === 'running' ? '暂停计时' : '开始专注'}</span>
+            <span className="truncate">
+              {snapshot.timerStatus === 'running' ? '暂停计时' : '开始专注'}
+            </span>
           </button>
 
           <button
             type="button"
             role="menuitem"
             onClick={() => sendCommand({ action: 'switch-pack' })}
-            className="w-full h-7 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors"
+            className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-muted" />
-            <span>切换 小屿 / 绘里</span>
+            <RefreshCw className="w-3 h-3 text-muted shrink-0" />
+            <span className="truncate">切换 小屿 / 绘里</span>
           </button>
 
           <button
             type="button"
             role="menuitem"
             onClick={() => sendCommand({ action: 'open-main' })}
-            className="w-full h-7 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors"
+            className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors shrink-0"
           >
-            <Maximize2 className="w-3.5 h-3.5 text-muted" />
-            <span>展开主窗口</span>
+            <Maximize2 className="w-3 h-3 text-muted shrink-0" />
+            <span className="truncate">展开主窗口</span>
           </button>
 
-          <div className="my-0.5 border-t border-edge" />
+          <div className="my-0.5 border-t border-edge shrink-0" />
 
           <button
             type="button"
             role="menuitem"
             onClick={() => sendCommand({ action: 'quit' })}
-            className="w-full h-7 px-2 rounded-ctl flex items-center gap-2 text-left text-danger hover:bg-hover active:bg-press transition-colors"
+            className="w-full h-6 px-2 rounded-ctl flex items-center gap-2 text-left text-danger hover:bg-hover active:bg-press transition-colors shrink-0"
           >
-            <Power className="w-3.5 h-3.5" />
-            <span>退出应用</span>
+            <Power className="w-3 h-3 shrink-0" />
+            <span className="truncate">退出应用</span>
           </button>
         </div>
       )}

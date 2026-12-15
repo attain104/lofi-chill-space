@@ -13,7 +13,14 @@ export type CompanionPackId = 'xiaoyu' | (string & {});
 export type RigHairstyleId = 'bun' | 'long';
 export type CloseBehavior = 'pet' | 'tray' | 'exit';
 export type PetSizePreset = 'sm' | 'md' | 'lg';
-export type VoiceProvider = 'edge' | 'openai' | 'custom-get' | 'custom-post' | 'browser' | 'off';
+export type VoiceProvider =
+  | 'offline-pack'
+  | 'edge'
+  | 'openai'
+  | 'custom-get'
+  | 'custom-post'
+  | 'browser'
+  | 'off';
 export type VoiceEmotion =
   | 'neutral'
   | 'warm'
@@ -23,6 +30,7 @@ export type VoiceEmotion =
   | 'whisper'
   | 'encouraging';
 export type VoicePresetVendor =
+  | 'offline-pack'
   | 'edge'
   | 'siliconflow-cosyvoice2'
   | 'doubao-seed'
@@ -76,6 +84,8 @@ export interface VoiceSettings {
   enableSentenceStreaming?: boolean;
   /** Prefer static pre-rendered story voice pack audio when present (Route D) */
   enableStaticStoryPack?: boolean;
+  /** Internal migration version for default voice preset upgrades */
+  voiceDefaultVersion?: number;
 }
 
 export interface CharacterCardSpec {
@@ -103,6 +113,8 @@ export interface AiDialogueSettings {
   timeoutMs: number;
   autoTriggerOnBreak: boolean;
   autoTriggerOnFocusComplete: boolean;
+  /** Whether AI-generated dynamic dialogue lines auto-speak via TTS (defaults to false: text-only) */
+  speakReplies?: boolean;
   /** Optional user-tuned character card overrides keyed by packId */
   customCardOverrides?: Record<string, Partial<CharacterCardSpec>>;
 }
@@ -112,6 +124,30 @@ export interface VoiceCacheEntry {
   mimeType: string;
   blob: Blob;
   createdAt: number;
+}
+
+export type SaveSnapshotKind = 'auto' | 'manual' | 'pre-restore';
+
+export interface SaveSnapshotSummary {
+  sessionsCount: number;
+  todosCount: number;
+  memosCount: number;
+  diariesCount: number;
+  schedulesCount: number;
+  focusLogsCount: number;
+  bondLevel: number | null;
+}
+
+export interface SaveSnapshotRecord {
+  id: string;
+  kind: SaveSnapshotKind;
+  label: string;
+  createdAt: number;
+  checksum: string;
+  sizeBytes: number;
+  summary: SaveSnapshotSummary;
+  /** Redacted, validated Backup Schema v2 JSON string */
+  payloadJson: string;
 }
 
 export type AmbienceTrackType = 'ambient' | 'music' | 'speech';
@@ -193,6 +229,10 @@ export interface SpaceSettings {
   lastActiveAt?: number;
   /** Story keepsake IDs manually hidden by the user from the desk badge */
   hiddenStoryKeepsakes?: string[];
+  /** Enable built-in Quick Translate & Study Card focus plugin (Alt+D) */
+  quickTranslateEnabled?: boolean;
+  /** Show developer/debug tools (2.5D Rig Debug Panel button, hover outfit debug trigger) */
+  developerMode?: boolean;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';

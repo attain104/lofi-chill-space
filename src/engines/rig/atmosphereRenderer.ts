@@ -1,5 +1,25 @@
+import {
+  getAsymmetricRadialSprite,
+  getRadialSprite,
+  isRealCanvasContext,
+} from '../../utils/canvasSprites';
 import type { RigManifest } from '../companionRigTypes';
 import type { CompanionRuntimeState } from './manifest';
+
+const LAMP_GLOW_RADIUS = 360;
+const LAMP_GLOW_PAD = 96;
+const LAMP_GLOW_SPRITE_SIZE = (LAMP_GLOW_RADIUS + LAMP_GLOW_PAD) * 2;
+const LAMP_GLOW_STOPS = [
+  { offset: 0, color: 'rgba(255, 232, 168, 0.34)' },
+  { offset: 0.38, color: 'rgba(252, 198, 112, 0.14)' },
+  { offset: 1, color: 'rgba(252, 198, 112, 0)' },
+] as const;
+
+const STEAM_PUFF_STOPS = [
+  { offset: 0, color: 'rgba(255, 250, 244, 1)' },
+  { offset: 0.55, color: 'rgba(248, 242, 234, 0.42)' },
+  { offset: 1, color: 'rgba(248, 242, 234, 0)' },
+] as const;
 
 interface SteamPuff {
   x: number;
@@ -55,19 +75,49 @@ export class DeskAtmosphereRenderer {
     // 1) Warm lamp radial glow & subtle golden bounce on desk/left shoulder when lit
     // Soften synthetic radial wash when real relit room-desk-lit artwork is active
     if (state.lampLit) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
       const pulse = 0.94 + Math.sin(time * 1.45) * 0.06;
       const glowScale = hasLitDesk ? 0.52 : 1;
       const lx = pivots.lampBulb.x;
       const ly = pivots.lampBulb.y;
       const inwardX = lx < W * 0.5 ? 45 : -45;
-      const lampGrad = ctx.createRadialGradient(lx, ly, 8, lx + inwardX, ly + 85, 360);
-      lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse * glowScale})`);
-      lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse * glowScale})`);
-      lampGrad.addColorStop(1, 'rgba(252, 198, 112, 0)');
-      ctx.fillStyle = lampGrad;
-      ctx.fillRect(0, 0, W, H);
+      const gx1 = lx + inwardX;
+      const gy1 = ly + 85;
+
+      const useSprites = isRealCanvasContext(ctx);
+      const halfSprite = LAMP_GLOW_SPRITE_SIZE * 0.5;
+      const lampSprite = useSprites
+        ? getAsymmetricRadialSprite(
+            `rig-lamp-glow-${inwardX > 0 ? 'left' : 'right'}`,
+            LAMP_GLOW_SPRITE_SIZE,
+            halfSprite - inwardX,
+            halfSprite - 85,
+            8,
+            halfSprite,
+            halfSprite,
+            LAMP_GLOW_RADIUS,
+            LAMP_GLOW_STOPS,
+          )
+        : null;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      if (lampSprite) {
+        ctx.globalAlpha = pulse * glowScale;
+        ctx.drawImage(lampSprite, gx1 - halfSprite, gy1 - halfSprite);
+      } else {
+        const lampGrad = ctx.createRadialGradient(lx, ly, 8, gx1, gy1, LAMP_GLOW_RADIUS);
+        lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse * glowScale})`);
+        lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse * glowScale})`);
+        lampGrad.addColorStop(1, 'rgba(252, 198, 112, 0)');
+        ctx.fillStyle = lampGrad;
+        const rx = Math.max(0, Math.floor(gx1 - LAMP_GLOW_RADIUS));
+        const ry = Math.max(0, Math.floor(gy1 - LAMP_GLOW_RADIUS));
+        const rw = Math.min(W - rx, Math.ceil(gx1 + LAMP_GLOW_RADIUS) - rx);
+        const rh = Math.min(H - ry, Math.ceil(gy1 + LAMP_GLOW_RADIUS) - ry);
+        if (rw > 0 && rh > 0) {
+          ctx.fillRect(rx, ry, rw, rh);
+        }
+      }
       ctx.restore();
 
       // Floating golden dust motes inside the active desk lamp light cone (adapts to left or right lamp!)
@@ -75,6 +125,9 @@ export class DeskAtmosphereRenderer {
       const lampNy = ly / H;
       const coneCenterX = lampNx < 0.5 ? lampNx + 0.032 : lampNx - 0.032;
       const coneCenterY = Math.min(0.82, lampNy + 0.08);
+      const prevAlpha = ctx.globalAlpha;
+      ctx.save();
+      ctx.fillStyle = '#ffeab2';
       for (const m of this.dustMotes) {
         m.nx += m.vx * dt + Math.sin(time * 0.85 + m.phase) * 0.00018;
         m.ny += m.vy * dt;
@@ -88,11 +141,13 @@ export class DeskAtmosphereRenderer {
         const twinkle = 0.55 + 0.45 * Math.sin(time * 2.1 + m.phase);
         const alpha = coneMask * twinkle * 0.58;
         if (alpha <= 0.02) continue;
-        ctx.fillStyle = `rgba(255, 234, 178, ${alpha})`;
+        ctx.globalAlpha = prevAlpha * alpha;
         ctx.beginPath();
         ctx.arc(m.nx * W, m.ny * H, m.r, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.globalAlpha = prevAlpha;
+      ctx.restore();
     }
 
     // 2) Live curling hot tea steam rising cleanly from exact mug rim (desk OR hands in break!)
@@ -110,6 +165,34 @@ export class DeskAtmosphereRenderer {
         driftPhase: Math.random() * Math.PI * 2,
         driftAmp: 7 + Math.random() * 6,
       });
+    }
+
+    const steamSprite = isRealCanvasContext(ctx)
+      ? getRadialSprite('rig-steam-puff', 64, STEAM_PUFF_STOPS)
+      : null;
+
+    if (steamSprite) {
+      const prevAlpha = ctx.globalAlpha;
+      for (let i = this.steamPuffs.length - 1; i >= 0; i--) {
+        const pf = this.steamPuffs[i];
+        if (!pf) continue;
+        pf.age += dt;
+        if (pf.age >= pf.maxAge) {
+          this.steamPuffs.splice(i, 1);
+          continue;
+        }
+        const t = pf.age / pf.maxAge;
+        const rise = t * 115;
+        const cx = pf.x + Math.sin(t * 4.4 + pf.driftPhase) * pf.driftAmp * (0.45 + t);
+        const cy = pf.y - rise;
+        const rad = pf.r * (1 + t * 2.5);
+        const alpha = Math.sin(t * Math.PI) * 0.2;
+        if (alpha <= 0.004) continue;
+        ctx.globalAlpha = prevAlpha * alpha;
+        ctx.drawImage(steamSprite, cx - rad, cy - rad, rad * 2, rad * 2);
+      }
+      ctx.globalAlpha = prevAlpha;
+      return;
     }
 
     for (let i = this.steamPuffs.length - 1; i >= 0; i--) {

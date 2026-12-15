@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { createDedupedStorage } from './dedupedStorage';
 import {
   creditTodoFocus,
   deleteDiary,
@@ -651,6 +652,7 @@ export const useProductivityStore = create<ProductivityStoreState>()(
     }),
     {
       name: 'chillspace-productivity',
+      storage: createDedupedStorage(),
       partialize: (state) => ({ activeTodoId: state.activeTodoId }),
     },
   ),

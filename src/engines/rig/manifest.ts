@@ -9,6 +9,7 @@ import type {
   RigMotionEnvelope,
   RigPoseId,
 } from '../companionRigTypes';
+import { RIG_LAYER_BOUNDS } from './layerBounds';
 
 export const DEFAULT_WARM_BEHAVIOR_PROFILE: RigBehaviorProfile = {
   archetype: 'warm',
@@ -51,15 +52,15 @@ export const ERI_COOL_BEHAVIOR_PROFILE: RigBehaviorProfile = {
 };
 
 export const DEFAULT_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
-  maxHeadShiftX: 8.5,
-  maxHeadShiftY: 7.8,
-  headPitchUpScale: 1.0,
-  maxHeadRotRad: 0.165,
-  maxHeadSkewX: 0.032,
-  maxBodyShiftX: 7.5,
-  maxBodyRotRad: 0.036,
-  dozeHandHeadFollowX: 0.45,
-  dozeHandHeadFollowY: 0.4,
+  maxHeadShiftX: 5.5,
+  maxHeadShiftY: 4.8,
+  headPitchUpScale: 0.55,
+  maxHeadRotRad: 0.095,
+  maxHeadSkewX: 0.018,
+  maxBodyShiftX: 4.0,
+  maxBodyRotRad: 0.022,
+  dozeHandHeadFollowX: 0.68,
+  dozeHandHeadFollowY: 0.62,
 };
 
 /**
@@ -392,7 +393,7 @@ const ERI_DESK_PROPS: DeskPropSpec[] = [
   {
     id: 'hourglass',
     label: '极简金属沙漏',
-    description: '十五分钟拉丝铝框计时沙漏',
+    description: '十五分钟拉丝铝框动态沙漏（点击翻转重计）',
     layer: 'front-desk',
     hitRect: { minX: 866, maxX: 930, minY: 658, maxY: 746 },
     drawRect: { minX: 862, maxX: 934, minY: 652, maxY: 748 },
@@ -408,7 +409,7 @@ const ERI_DESK_PROPS: DeskPropSpec[] = [
     },
     motionOnClick: 'subtle_nod',
     expressionOnClick: 'cool',
-    ambientEffect: 'none',
+    ambientEffect: 'hourglass-sand',
   },
   {
     id: 'turntable',
@@ -470,7 +471,7 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
   focusPoseLabel: '专注写字',
   glassesLabel: '金丝眼镜',
   lampLabel: '黄铜台灯',
-  recommendedEdgeVoice: 'zh-CN-XiaoyiNeural',
+  recommendedEdgeVoice: 'zh-CN-XiaoxiaoNeural',
   recommendedScene: 'window-rain',
   width: 1344,
   height: 756,
@@ -606,11 +607,25 @@ export interface CompanionRuntimeState {
   unlockedDeskPropIds?: ReadonlySet<string> | readonly string[];
   /** Currently hovered desk prop ID for subtle highlight */
   hoveredPropId?: string | null;
+  /** Wall-clock click timestamps (ms) for one-shot prop animations such as hourglass 180° flip */
+  propFlipAtMs?: Record<string, number>;
+  /** Optional active Pomodoro progress (0..1) so desk hourglass reflects live focus flow */
+  timerProgress?: number | null;
   debug: RigDebugOverrides | null;
+}
+
+export interface TrimmedRigBitmap {
+  bitmap: ImageBitmap;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface LoadedRigAssets {
   images: Map<string, HTMLImageElement>;
+  /** Tightly cropped GPU-ready ImageBitmaps (eliminates ~89% transparent overdraw & RGBA RAM). */
+  bitmaps?: Map<string, TrimmedRigBitmap>;
   ready: boolean;
 }
 
@@ -851,11 +866,24 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
   return Array.from(urls);
 }
 
-export async function preloadRigAssets(
-  manifest: RigManifest = XIAOYU_RIG_MANIFEST,
-): Promise<LoadedRigAssets> {
+export function hasRigAsset(assets: LoadedRigAssets, url?: string | null): boolean {
+  if (!url) return false;
+  return Boolean(assets.bitmaps?.has(url) || assets.images.has(url));
+}
+
+interface PrewarmEntry {
+  promise: Promise<LoadedRigAssets>;
+  timerId: number | null;
+}
+
+const PREWARM_EXPIRY_MS = 30_000;
+const prewarmedAssets = new Map<string, PrewarmEntry>();
+
+async function loadRigAssetsInternal(manifest: RigManifest): Promise<LoadedRigAssets> {
   const urls = collectManifestUrls(manifest);
   const images = new Map<string, HTMLImageElement>();
+  const bitmaps = new Map<string, TrimmedRigBitmap>();
+  const canCreateBitmap = typeof createImageBitmap === 'function';
 
   await Promise.all(
     urls.map(
@@ -864,6 +892,32 @@ export async function preloadRigAssets(
           const img = new Image();
           img.decoding = 'async';
           img.onload = () => {
+            const bound = RIG_LAYER_BOUNDS[url];
+            if (
+              canCreateBitmap &&
+              bound &&
+              img.naturalWidth === manifest.width &&
+              img.naturalHeight === manifest.height
+            ) {
+              void createImageBitmap(img, bound.x, bound.y, bound.w, bound.h)
+                .then((bitmap) => {
+                  // Store ONLY the tight-cropped ImageBitmap so the full 1344x756 HTMLImageElement
+                  // becomes immediately eligible for GC (~89% less decoded RGBA RAM)
+                  bitmaps.set(url, {
+                    bitmap,
+                    x: bound.x,
+                    y: bound.y,
+                    w: bound.w,
+                    h: bound.h,
+                  });
+                })
+                .catch(() => {
+                  // Gracefully fall back to HTMLImageElement sub-rect drawImage
+                  images.set(url, img);
+                })
+                .finally(() => resolve());
+              return;
+            }
             images.set(url, img);
             resolve();
           };
@@ -876,7 +930,79 @@ export async function preloadRigAssets(
     ),
   );
 
-  const coreReady =
-    images.has(manifest.staticLayers.roomDesk) && images.has(manifest.head.base);
-  return { images, ready: coreReady };
+  const result: LoadedRigAssets = {
+    images,
+    ...(bitmaps.size > 0 ? { bitmaps } : {}),
+    ready: false,
+  };
+  result.ready =
+    hasRigAsset(result, manifest.staticLayers.roomDesk) &&
+    hasRigAsset(result, manifest.head.base);
+  return result;
+}
+
+/**
+ * Starts fetching & off-main-thread decoding of a rig pack during app bootstrap
+ * so the subsequent `preloadRigAssets` call in CompanionStage resolves immediately.
+ * Automatically disposes unconsumed prewarmed bitmaps after 30s to prevent leaks.
+ */
+export function prewarmRigAssets(manifest: RigManifest = XIAOYU_RIG_MANIFEST): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  if (prewarmedAssets.has(manifest.id)) return;
+  const promise = loadRigAssetsInternal(manifest);
+  const entry: PrewarmEntry = {
+    promise,
+    timerId: window.setTimeout(() => {
+      if (prewarmedAssets.get(manifest.id) !== entry) return;
+      prewarmedAssets.delete(manifest.id);
+      void promise.then((loaded) => releaseRigAssets(loaded)).catch(() => {});
+    }, PREWARM_EXPIRY_MS),
+  };
+  prewarmedAssets.set(manifest.id, entry);
+  void promise.catch(() => {
+    if (prewarmedAssets.get(manifest.id) === entry) {
+      if (entry.timerId !== null) window.clearTimeout(entry.timerId);
+      prewarmedAssets.delete(manifest.id);
+    }
+  });
+}
+
+export function clearPrewarmedRigAssets(): void {
+  for (const [id, entry] of prewarmedAssets.entries()) {
+    if (entry.timerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(entry.timerId);
+    }
+    prewarmedAssets.delete(id);
+    void entry.promise.then((loaded) => releaseRigAssets(loaded)).catch(() => {});
+  }
+}
+
+export async function preloadRigAssets(
+  manifest: RigManifest = XIAOYU_RIG_MANIFEST,
+): Promise<LoadedRigAssets> {
+  const prewarmed = prewarmedAssets.get(manifest.id);
+  if (prewarmed) {
+    if (prewarmed.timerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(prewarmed.timerId);
+    }
+    prewarmedAssets.delete(manifest.id);
+    return prewarmed.promise;
+  }
+  return loadRigAssetsInternal(manifest);
+}
+
+/**
+ * Explicitly frees trimmed GPU ImageBitmap allocations when switching companion packs
+ * or unmounting the stage so old pack textures do not linger in GPU/RAM.
+ */
+export function releaseRigAssets(assets: LoadedRigAssets | null | undefined): void {
+  if (!assets?.bitmaps) return;
+  for (const entry of assets.bitmaps.values()) {
+    try {
+      entry.bitmap.close();
+    } catch {
+      // ignore if already closed
+    }
+  }
+  assets.bitmaps.clear();
 }

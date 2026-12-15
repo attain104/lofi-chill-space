@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AI_LLM_PRESETS,
+  AI_RECOMMENDED_ROLEPLAY_MODELS,
+  CHARACTER_CARD_STYLE_PRESETS,
   ERI_CHARACTER_CARD,
   exportCharacterCardJson,
   getEffectiveCharacterCard,
@@ -247,5 +250,26 @@ describe('characterCards & aiDialogueEngine', () => {
     if (!failRes.ok) {
       expect(failRes.fallbackReason).toContain('超时');
     }
+  });
+
+  it('exposes relay/RP presets and imports SillyTavern V2 cards cleanly', () => {
+    expect(AI_LLM_PRESETS.some((p) => p.id === 'relay')).toBe(true);
+    expect(AI_RECOMMENDED_ROLEPLAY_MODELS.some((m) => m.id.includes('claude'))).toBe(true);
+    expect(CHARACTER_CARD_STYLE_PRESETS.filter((p) => p.packId === 'xiaoyu').length).toBeGreaterThanOrEqual(3);
+    expect(CHARACTER_CARD_STYLE_PRESETS.filter((p) => p.packId === 'eri').length).toBeGreaterThanOrEqual(3);
+
+    const stV2Json = JSON.stringify({
+      spec: 'chara_card_v2',
+      data: {
+        name: '林绘里',
+        description: '喜欢在雨夜天台放映独立胶片电影的都市工程师。',
+        personality: '克制冷静、带有一点冷幽默',
+      },
+    });
+    const imported = parseCharacterCardJson(stV2Json, 'eri');
+    expect(imported.packId).toBe('eri');
+    expect(imported.name).toBe('林绘里');
+    expect(imported.systemPrompt).toContain('独立胶片电影');
+    expect(imported.systemPrompt).toContain('冷幽默');
   });
 });

@@ -2,6 +2,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import type { WeatherSnapshot } from '../../engines/weatherThemeEngine';
 import { Surface } from '../ui';
+import { AdvancedDeveloperSection } from './AdvancedDeveloperSection';
 import { AiSettingsSection } from './AiSettingsSection';
 import { BackupRestoreSection } from './BackupRestoreSection';
 import { ClockIdleSection } from './ClockIdleSection';
@@ -16,6 +17,7 @@ export interface SpaceSettingsPopoverProps {
   weatherError: string | null;
   isDesktop?: boolean;
   onEnterPetMode?: () => void;
+  onOpenRigDebug?: () => void;
   onRefreshWeather: (city: string) => void;
   onDataRestored: () => Promise<void>;
   onClose: () => void;
@@ -28,6 +30,7 @@ export function SpaceSettingsPopover({
   weatherError,
   isDesktop = false,
   onEnterPetMode,
+  onOpenRigDebug,
   onRefreshWeather,
   onDataRestored,
   onClose,
@@ -58,17 +61,20 @@ export function SpaceSettingsPopover({
 
         <CompanionLampSection palette={palette} />
 
-        <VoiceSettingsSection palette={palette} />
+        <VoiceSettingsSection palette={palette} mode="core" />
 
-        <AiSettingsSection palette={palette} />
+        <AiSettingsSection palette={palette} mode="core" />
 
         <ClockIdleSection
+          mode="core"
           palette={palette}
           isDesktop={isDesktop}
           onEnterPetMode={onEnterPetMode}
         />
 
         <BackupRestoreSection palette={palette} onDataRestored={onDataRestored} />
+
+        <AdvancedDeveloperSection palette={palette} onOpenRigDebug={onOpenRigDebug} />
       </Surface>
     </>
   );

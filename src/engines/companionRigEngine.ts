@@ -1,3 +1,4 @@
+import { isRealCanvasContext } from '../utils/canvasSprites';
 import {
   DEFAULT_LAYER_VISIBILITY,
   type RigLayerVisibility,
@@ -9,6 +10,7 @@ import { DeskAtmosphereRenderer } from './rig/atmosphereRenderer';
 import { RigBehaviorController } from './rig/behaviorController';
 import { HairPhysicsSimulator } from './rig/hairPhysics';
 import {
+  clearPrewarmedRigAssets,
   collectManifestUrls,
   DEFAULT_RIG_MOTION_ENVELOPE,
   DEFAULT_WARM_BEHAVIOR_PROFILE,
@@ -16,18 +18,27 @@ import {
   ERI_RIG_MANIFEST,
   ERI_RIG_MOTION_ENVELOPE,
   getRigManifest,
+  hasRigAsset,
   isDeskPropUnlocked,
   listRigPacks,
   preloadRigAssets,
+  prewarmRigAssets,
+  releaseRigAssets,
   resolveCompanionPackScene,
   resolveDeskPropState,
   RIG_PACKS,
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
+  type TrimmedRigBitmap,
 } from './rig/manifest';
 import { clamp } from './rig/mathAndSpring';
-import { getActiveDeskProps, renderRigHierarchy } from './rig/rigRenderer';
+import {
+  createStaticBackdropCache,
+  getActiveDeskProps,
+  renderRigHierarchy,
+  type StaticBackdropCache,
+} from './rig/rigRenderer';
 
 export {
   XIAOYU_RIG_MANIFEST,
@@ -39,14 +50,19 @@ export {
   RIG_PACKS,
   listRigPacks,
   getRigManifest,
+  hasRigAsset,
   resolveCompanionPackScene,
   isDeskPropUnlocked,
   resolveDeskPropState,
   getActiveDeskProps,
   collectManifestUrls,
   preloadRigAssets,
+  prewarmRigAssets,
+  clearPrewarmedRigAssets,
+  releaseRigAssets,
   type CompanionRuntimeState,
   type LoadedRigAssets,
+  type TrimmedRigBitmap,
 };
 
 /**
@@ -61,6 +77,7 @@ export class CompanionRigEngine {
   private readonly behavior: RigBehaviorController;
   private readonly hairPhysics = new HairPhysicsSimulator();
   private readonly atmosphere: DeskAtmosphereRenderer;
+  private staticBackdrop: StaticBackdropCache | null | undefined = undefined;
 
   constructor(manifest: RigManifest = XIAOYU_RIG_MANIFEST) {
     this.manifest = manifest;
@@ -90,13 +107,19 @@ export class CompanionRigEngine {
     const vis: RigLayerVisibility = dbg?.visibility ?? DEFAULT_LAYER_VISIBILITY;
 
     // 1-2) Compute target parameters, autonomous state machines & smooth interpolation
-    const { params, talkVowel, hopOffsetY, extraBreeze, adjustGlassesWeight } =
-      this.behavior.step(dt, this.time, state);
+    const {
+      params,
+      talkVowel,
+      hopOffsetY,
+      extraBreeze,
+      adjustGlassesWeight,
+      writingSpeakWeight,
+    } = this.behavior.step(dt, this.time, state);
 
     // 3) Step secondary hair spring physics driven by head velocity + window breeze
     const requestedHair = this.manifest.hairstyles[state.hairstyle] ?? this.manifest.hairstyles.bun;
     const hairSpec =
-      requestedHair && assets.images.has(requestedHair.back)
+      requestedHair && hasRigAsset(assets, requestedHair.back)
         ? requestedHair
         : this.manifest.hairstyles.bun;
 
@@ -123,6 +146,10 @@ export class CompanionRigEngine {
     }
 
     // 4) Render to logical canvas coordinates
+    if (this.staticBackdrop === undefined && isRealCanvasContext(ctx)) {
+      this.staticBackdrop = createStaticBackdropCache(this.manifest.width, this.manifest.height);
+    }
+
     const { hasBreakBody, hasLitDesk } = renderRigHierarchy({
       ctx,
       manifest: this.manifest,
@@ -134,10 +161,12 @@ export class CompanionRigEngine {
       talkVowel,
       hopOffsetY,
       adjustGlassesWeight,
+      writingSpeakWeight,
       time: this.time,
       lampFade: this.lampFade,
       manualMode,
       vis,
+      staticBackdrop: this.staticBackdrop,
     });
 
     // ---- LAYER D: Warm desk lamp light cone, subtle rim warmth & live tea steam ----

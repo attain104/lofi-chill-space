@@ -96,5 +96,48 @@ describe('useSpaceStore outfit migration & API key preservation', () => {
     expect(updated.companionGlasses).toBe(true);
     expect(window.localStorage.getItem(LEGACY_HAIR_STORAGE_KEY)).toBe('long');
     expect(window.localStorage.getItem(LEGACY_GLASSES_STORAGE_KEY)).toBe('1');
+    expect(updated.ai?.speakReplies).toBe(false);
+    expect(updated.quickTranslateEnabled).toBe(true);
+  });
+
+  it('migrates untouched legacy Xiaoyu default voice even when upgrading from Eri theme, while preserving custom overrides', async () => {
+    window.localStorage.setItem(
+      SPACE_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          settings: {
+            ...DEFAULT_SPACE_SETTINGS,
+            companionPack: 'eri',
+            voice: {
+              ...DEFAULT_SPACE_SETTINGS.voice,
+              provider: 'edge',
+              presetVendor: 'edge',
+              edgeVoice: 'zh-CN-XiaoxiaoNeural',
+              voiceDefaultVersion: 2,
+              perPackVoice: {
+                xiaoyu: { edgeVoice: 'zh-CN-XiaoyiNeural', rate: 0.98, pitch: '+0Hz', style: 'gentle' },
+                eri: { edgeVoice: 'zh-CN-XiaoxiaoNeural', rate: 1.08, pitch: '-2Hz', style: 'calm' },
+              },
+            },
+          },
+        },
+        version: 0,
+      }),
+    );
+
+    const { useSpaceStore } = await import('./useSpaceStore');
+    const voice = useSpaceStore.getState().settings.voice;
+
+    // Legacy Edge default migrates cleanly to built-in offline CosyVoice2 pack (no mechanical Edge speech)
+    expect(voice.provider).toBe('offline-pack');
+    expect(voice.presetVendor).toBe('offline-pack');
+    // Untouched legacy Xiaoyu default migrates cleanly to XiaoxiaoNeural (+2Hz / 0.96x)
+    expect(voice.perPackVoice?.xiaoyu?.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(voice.perPackVoice?.xiaoyu?.pitch).toBe('+2Hz');
+    expect(voice.perPackVoice?.xiaoyu?.rate).toBe(0.96);
+    // Customized Eri rate/pitch must remain completely untouched
+    expect(voice.perPackVoice?.eri?.rate).toBe(1.08);
+    expect(voice.perPackVoice?.eri?.pitch).toBe('-2Hz');
+    expect(voice.voiceDefaultVersion).toBe(4);
   });
 });
