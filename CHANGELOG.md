@@ -8,6 +8,33 @@
 
 ---
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- **路线 D 全量离线静态语音包（223 条硅基流动 CosyVoice2-0.5B MP3，0ms 秒播）**：新增可复用静态语音生成脚本（`scripts/generate-voice-pack.mjs`，密钥严格从环境变量读取），预生成并内置全 24 话双线及隐藏剧情全部角色主线+分支回复（107 条）、全部日常书桌气泡/小憩回复（58 条）、全部 16 件书桌道具互动台词（32 条）以及专注开场/25 分钟完成/共同记忆回响/离返问候（26 条），断网免 Key 即可享受高表现力双角色离线配音；`voiceEngine.ts`、`StoryModal.tsx`、`CompanionStage.tsx` 与 `useCompanionDialogue.ts` 全线接通。
+- **AI 中转站预设、角色扮演推荐模型、角色卡风格与气泡自由聊**：新增「中转站网关」厂商预设与角色扮演推荐模型快选（Claude Sonnet 4.6 / Claude 3.7 Sonnet / DeepSeek-V3 / Gemini 2.5 Flash / GPT-4.1 Mini / Qwen2.5-7B）；新增小屿/绘里各 3 套一键人设风格预设并兼容导入 SillyTavern CharaCard V2 JSON；新增 `ai.speakReplies` 独立开关（默认关闭，AI 动态对话仅文字零延迟零 TTS 消耗，支持按需点击气泡小喇叭单句朗读）；开启 AI 对话时书桌气泡底部提供轻量自由聊天输入栏。
+- **首个实用专注插件「窗边译词卡片」（基于 `PluginHost`）**：新增 `builtin.quick-translate` 插件（`src/engines/plugins/quickTranslatePlugin.ts` + 懒加载 `QuickTranslateModal.tsx`，支持顶栏入口与 `Alt+D` 快捷键及设置开关），复用已配置 AI 接口提供中/英/日自动语境翻译、读音/要点/例句拆解，并支持一键复制、存入「便签」生词本或加入「待办」复习。
+- **窗景三层真视差纵深**：`AmbienceLayer.tsx` 升级为远景天光（`0.4×`）、中景窗外画布（`1.0×`）与近景光束/粒子/玻璃微反光（`1.85×`）三速视差，兼顾 `interactiveBackground` 与 `prefers-reduced-motion`。
+- **精简设置面板与统一「高级与调试选项」收纳**：将日常角色外观（发型 / 眼镜）前置至伙伴设置，默认隐藏顶部栏与角色悬停 2.5D 调参入口，并将 2.5D 骨骼调参器、ABCD 高级语音路线/模板、AI 高级调参/角色卡编辑器、防剧透/无数字沉浸与快捷键速查统一收纳进默认折叠的「高级与调试选项」抽屉（含 `developerMode` 开关）。
+- **重构本地存档、滚动快照、自定义存档路径与桌面端原子写盘**：升级至 Schema v2（带强制完整性校验和、兼容 v1 旧存档、覆盖声景偏好与 `activeTodoId` 并严格脱敏私密 API Key 与本地 Blob 指针）；新增 Dexie v5 增量快照表 `saveSnapshots`（启动/专注完成自动滚动存档、恢复前自动留存「回滚点」与一键撤销恢复）；桌面端新增 Rust 原子磁盘持久化与自定义目录支持（`src-tauri/src/save.rs`，临时文件 `fsync` + 安全互换写入、原生 Windows 资源管理器文件夹选择框 `IFileOpenDialog` + 手填路径权限探测 + 一键恢复默认目录、仅轮转应用管理前缀、空库一键恢复与打开目录）；Web 导出优先调用 `showSaveFilePicker` 自由选路径。
+- **绘里书桌沙漏道具动态化与右侧面板互斥防重叠**：为 `hourglass` 道具新增实时流沙柱、下落微粒、动态沙堆起伏、玻璃掠光与点击 180° 翻转重计动画（专注计时期间自动联动番茄进度）；`usePanelNavigation.ts` 修复先点右上角待办抽屉再点设置/声景/译词弹窗导致的右侧窗口重叠问题。
+
+### Performance
+- **2.5D 骨骼渲染与显存大幅瘦身**：新增 `src/engines/rig/layerBounds.ts` 精确裁剪 61 个透明区超 10% 的角色图层并在后台线程生成紧致 `ImageBitmap`（经逐像素校验零裁切，单包未压缩 RGBA 内存减少约 **89.5%**，切包与卸载主动 `.close()` 释放）；引入静态桌面/台灯/杯子离屏缓存画布与预烘焙径向精灵图（`src/utils/canvasSprites.ts`），消除每帧新建径向渐变与冗余全画布混合；`CompanionRigCanvas` 支持 60/30fps 自适应帧率、隐藏态 0fps 停摆与点击矩形缓存。
+- **窗景视差、粒子画布与 CSS 合成降耗**：`AmbienceLayer` 鼠标视差改为收敛即停的按需 rAF，全屏鼠标光晕由 `radial-gradient` 重绘改为预绘制合成层 GPU `translate3d` 位移；`AmbientParticlesCanvas` 改用真实帧间隔 `dt`、DPR 封顶 `1.25`、自适应 30/45fps 与预烘焙精灵图，并在隐藏态自动停摆；`index.css` 与 `pet.css` 增加 `[data-page-hidden='true']` 隐藏态 CSS 动画全暂停。
+- **消除每秒 React 重渲染与无谓磁盘写盘**：为四个 Zustand `persist` 仓库接入 `src/store/dedupedStorage.ts` 去重存储层（键名与 JSON 格式完全不变），消除每秒 `tick()` / `creditFocus()` 引发的同步 `localStorage.setItem`；`CompanionStage` 移除 `remainingSec` 订阅、`ReminderOverlay` 仅在激活时按需挂载、`CornerClock` 隐藏态暂停 1s 轮询、`MiniMusicPlayer` 按整秒量化更新、`useIdleState` 对活跃鼠标事件做 250ms 节流。
+- **音频线程挂起、噪声缓冲缓存与语音 LRU**：`AudioEngine` 在全部音轨淡出空闲 1.2s 后自动 `AudioContext.suspend()` 释放系统音频线程（含 `speechPending` 异步解码期防误挂起保护）；`proceduralAmbience` 与 `lofiSynth` 按 `AudioContext` 维度 `WeakMap` 缓存 6s 环境噪声与黑胶底噪缓冲并及时断开已结束节点；`voiceEngine` 为路线 D 离线音频增加有界 LRU 内存缓存（12 条 / 4 MiB）与分层负缓存（404 永久缓存、5xx/瞬断 30s 短 TTL、播放权限拦截不污染缓存）。
+- **首屏主包瘦身 17%+ 与冷启动并行化**：拆出轻量 `src/config/bondLevels.ts` 与 `src/utils/jsonExtract.ts`，将 24 话剧情文本、AI 引擎/角色卡、`TimerPopover` 与 `ReminderOverlay` 移出首屏，`main` 主包降至 `332.1 kB`（gzip `110.0 kB`，`-17.2%` 且零打包警告）；启动阶段并行预热 2.5D 图层并一次性复用首屏会话查询避免二次扫库。
+- **桌面端双窗可见性休眠与 IPC 降噪**：`src-tauri/src/pet.rs` 在主窗/桌宠窗真正 `hide()`/`show()` 后广播可见性事件并结合前端焦点自愈，使隐藏在后台的主窗与桌宠窗彻底停摆画布、动画与定时器；消除主窗常态下每 500ms 无效 `broadcastPetSnapshot` IPC 广播，并在桌宠侧按 `syncedAtEpochMs` 丢弃乱序旧快照。
+
+### Fixed
+- **小屿与绘里弯眼笑/闭眼贴片抠图修复**：修复 `public/art/rig/patch-eye-{happy,closed}.webp` 遮罩偏小导致的下眼眶白边、下睫毛重影与眼尾残点，并同步清除绘里 `public/art/packs/eri/patch-eye-{happy,closed}.webp` 眼尾细微残点；渲染层绘制闭眼/弯眼笑贴片时同步抑制底层虹膜与眼眶。
+- **2.5D 骨骼动作与眨眼体验全量修复**：根治 60Hz 眨眼平滑滤波过慢从未真正闭眼与半透明叠影重影、弯眼笑期间眨眼闪现半睁鬼影眼、绘里 `adjust_glasses` 叠加长出“第三只手”且未判断 `glassesOn`（改为仅戴镜触发镜片反光掠影）、小屿 `DEFAULT_RIG_MOTION_ENVELOPE` 过宽导致仰头拉脖/`hop` 浮空/点头反翘、眼镜随转头滑离鼻梁、前后发根分离、切姿呼吸相位跳变、说话收尾残影口型与 `hairPhysics` 在 `dt<=0` 时的 `NaN` 风险。
+- **加固退化桌宠生命周期与修复右键菜单被截断**：桌面端桌宠右键改用 Tauri 原生弹出菜单（`show_pet_context_menu`，突破小尺寸透明窗边界永不截断「退出 Chill Space」），Web 预览回退菜单改为动态实测尺寸自适应夹紧；消除 Windows `WM_CLOSE` / 托盘回调线程内同步创建 WebView2 的竞态并改为先确认桌宠就绪再隐藏主窗、补充切换防重入锁、多屏/缩放出界自动回位、桌宠异常销毁自动唤回主窗、隐藏主窗期间基于墙钟时间戳的 1Hz 本地倒计时与窗口失焦拖拽清理。
+- **默认语音彻底切为硅基流动 CosyVoice2 离线包，不再默认播机械 Edge/系统音**：默认语音引擎升级为 `offline-pack`（内置 223 条硅基流动预录 MP3，无离线片源的自定义动态台词自动优雅静默字幕+口型动画，老版本默认 Edge 配置自动无痛迁移）；主语音设置页前置「内置离线语音（免 Key）」与「硅基流动实时语音（本机填 Key，不进源码不进备份）」两档快切，微软 Edge 降为高级区可选兜底。
+
+---
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

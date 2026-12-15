@@ -1,11 +1,41 @@
-# 美术升级、双主题系统与 v0.6.0 演进交接文档（2026-12-15）
+# 美术升级、双主题系统与 v0.7.0 最终交付总结（2026-12-15）
 
-> **状态：🟢 v0.6.0 全量落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供新开发会话快速接手上下文，查阅 v0.4.0–v0.6.0 全部交付成果、压测基线与 v0.7+ 后续演进清单。
+> **状态：🟢 v0.7.0 最终交付版落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供查阅 v0.4.0–v0.7.0 全部交付成果、严审闭环与桌面端最终发布基线。
 
 ---
 
-## 零、v0.6.0 核心交付总结（2026-12-15）
+## 零、v0.7.0 最终交付版核心总结（2026-12-15）
+
+### 1. 小屿/绘里眼部抠图与 2.5D 异常动作精修
+- **眼部贴片无痕修复**：修复 [patch-eye-happy.webp](../../public/art/rig/patch-eye-happy.webp)、[patch-eye-closed.webp](../../public/art/rig/patch-eye-closed.webp) 下眼眶漏白与眼尾残点，并清除绘里 [eri/patch-eye-happy.webp](../../public/art/packs/eri/patch-eye-happy.webp) / [eri/patch-eye-closed.webp](../../public/art/packs/eri/patch-eye-closed.webp) 眼尾残点；渲染层 [rigRenderer.ts](../../src/engines/rig/rigRenderer.ts) 绘制闭眼/弯眼笑时同步抑制底层虹膜与眼眶。
+- **2.5D 动作全量根治**：修复 60Hz 眨眼平滑过慢从未闭眼与半透明鬼影、弯眼笑期间眨眼闪半睁眼、绘里 `adjust_glasses` 叠加长出“第三只手”（改为仅戴镜时镜片反光掠影）、小屿 `DEFAULT_RIG_MOTION_ENVELOPE` 过宽与 `hop` 浮空/点头反翘、眼镜鼻梁滑移、前后发根分离、切姿呼吸跳变、说话残影口型及 `hairPhysics` `dt<=0` 保护。
+
+### 2. 223 条 CosyVoice2 离线语音包、零机械音默认策略、AI 中转站与角色卡升级
+- **路线 D 全量静态离线语音包（223 条，`29.67 MB`，0 损坏）**：新增 [generate-voice-pack.mjs](../../scripts/generate-voice-pack.mjs)（密钥仅从环境变量读取，校验 MP3 头完整性），预生成并内置全 24 话剧情（107 条）、全部日常书桌闲聊/小憩回复（58 条）、全部 16 件书桌道具互动（32 条）及专注开场/25 分钟完成/共同记忆回响/离返问候（26 条）；默认语音引擎升级为 `offline-pack`（不再默认播机械 Edge/系统音，老版本自动无痛迁移），主语音设置页前置「内置离线语音（免 Key）」与「硅基流动实时语音（仅本机填 Key，不进源码/备份）」。
+- **AI 中转站、角色扮演模型与角色卡**：[characterCards.ts](../../src/config/characterCards.ts) 与 [AiSettingsSection.tsx](../../src/components/settings/AiSettingsSection.tsx) 新增中转站预设、角色扮演推荐模型快选（Claude Sonnet 4.6 / DeepSeek-V3 / Gemini 2.5 Flash / GPT-4.1 Mini 等）、双角色各 3 套一键风格预设（兼容导入 SillyTavern CharaCard V2）、跨域名切换自动清空旧 API Key 防泄露、以及默认关闭的 `ai.speakReplies` 开关；[CompanionBubble.tsx](../../src/components/companion/CompanionBubble.tsx) 支持开启 AI 后的轻量自由聊天输入栏。
+
+### 3. 退化桌宠加固、精简设置面板、存档重构与动态沙漏
+- **退化桌宠加固 & 原生右键菜单**：[pet.rs](../../src-tauri/src/pet.rs)、[lib.rs](../../src-tauri/src/lib.rs)、[PetApp.tsx](../../src/pet/PetApp.tsx) — 桌面端右键改用 Tauri 原生弹出菜单突破透明小窗边界（永不裁切「退出 Chill Space」），Web 回退菜单动态夹紧；修复 `WM_CLOSE` / 托盘同步建窗竞态、先确认桌宠显示再隐藏主窗、异常销毁自动唤回主窗、多屏出界回位与隐藏主窗期间基于墙钟的 1Hz 本地倒计时。
+- **设置选项精简与调试收纳（Codex Astra 6.3 重构）**：默认隐藏顶栏与悬停 2.5D 调参入口，将日常发型/眼镜装扮前置至 [CompanionLampSection.tsx](../../src/components/settings/CompanionLampSection.tsx)，全部调试与进阶项统一收纳进默认折叠的 [AdvancedDeveloperSection.tsx](../../src/components/settings/AdvancedDeveloperSection.tsx)；[usePanelNavigation.ts](../../src/hooks/usePanelNavigation.ts) 修复待办抽屉与设置/声景/译词右侧弹窗重叠。
+- **本地存档、滚动快照、一键回滚与自定义目录**：[backup.ts](../../src/db/backup.ts) 升级 Schema v2（强制校验和、兼容 v1、双 Key 脱敏与声景指针清洗），[database.ts](../../src/db/database.ts) 增量新增 Dexie v5 `saveSnapshots` 表，[saveService.ts](../../src/hooks/saveService.ts) 支持自动快照与恢复前自动保护点；[save.rs](../../src-tauri/src/save.rs) 与 [BackupRestoreSection.tsx](../../src/components/settings/BackupRestoreSection.tsx) 支持 Windows 原生 `IFileOpenDialog` 选目录、手填路径权限探测、恢复默认目录与安全 `.bak` 互换原子写盘。
+- **首个实用专注插件、三层真视差与动态沙漏**：落地 `builtin.quick-translate` 译词插件（[quickTranslatePlugin.ts](../../src/engines/plugins/quickTranslatePlugin.ts) + [QuickTranslateModal.tsx](../../src/components/QuickTranslateModal.tsx)，`Alt+D`）；[AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 升级三层视差；绘里沙漏道具 `hourglass` 新增实时流沙/番茄联动/点击 180° 翻转动画。
+
+### 4. 全链路性能优化与第三轮 Codex 对抗审阅闭环
+- **2.5D 骨骼渲染与显存大幅瘦身**：新增 [layerBounds.ts](../../src/engines/rig/layerBounds.ts) 精确裁剪 61 层透明区超 10% 的角色图层，并在 [manifest.ts](../../src/engines/rig/manifest.ts) 后台线程生成紧致 `ImageBitmap`（逐像素校验对磁盘 65 张 WebP 零裁切，单包未压缩 RGBA 内存由 ~138 MB / ~126 MB 降至 ~14.5 MB / ~13.5 MB，降幅约 **89.5%**），切包/卸载主动 `.close()` 释放并给预热缓存加 30s 自动过期；[rigRenderer.ts](../../src/engines/rig/rigRenderer.ts)、[atmosphereRenderer.ts](../../src/engines/rig/atmosphereRenderer.ts) 与 [canvasSprites.ts](../../src/utils/canvasSprites.ts) 落地静态房间/台灯/杯子离屏缓存与预烘焙径向精灵图；[CompanionRigCanvas.tsx](../../src/components/CompanionRigCanvas.tsx) 接入 60/30fps 自适应帧率、隐藏态 0fps 停摆与点击矩形缓存。
+- **窗景视差、粒子画布与 CSS 隐藏暂停**：[AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 改为按需 rAF（静止 0% CPU）与预绘制 GPU `translate3d` 光晕平移；[AmbientParticlesCanvas.tsx](../../src/components/AmbientParticlesCanvas.tsx) 改为真实 `dt`、DPR 封顶 `1.25`、30/45fps 自适应、预烘焙精灵图与隐藏态停摆；[index.css](../../src/index.css) 与 [pet.css](../../src/pet/pet.css) 接入 `[data-page-hidden='true']` 隐藏态动画全暂停。
+- **消除每秒重渲染与无谓磁盘写盘**：新增 [dedupedStorage.ts](../../src/store/dedupedStorage.ts) 接入全部 4 个持久化 Store（键名与格式不变），消除每秒 `tick()` / `creditFocus()` 的同步 `localStorage.setItem`；移除 [CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx) 的每秒计时订阅，[ReminderOverlay.tsx](../../src/components/ReminderOverlay.tsx) 按需懒加载挂载，[CornerClock.tsx](../../src/components/CornerClock.tsx)、[MiniMusicPlayer.tsx](../../src/components/MiniMusicPlayer.tsx) 与 [useIdleState.ts](../../src/hooks/useIdleState.ts) 均消除高频冗余更新。
+- **音频空闲挂起、噪声缓存与首屏分包**：[audioEngine.ts](../../src/engines/audioEngine.ts) 与 [speechTrackController.ts](../../src/engines/audio/speechTrackController.ts) 在全音轨空闲 1.2s 后自动 `AudioContext.suspend()`（含异步解码期 `speechPending` 保护）；[proceduralAmbience.ts](../../src/engines/audio/proceduralAmbience.ts) 与 [lofiSynth.ts](../../src/engines/lofiSynth.ts) 缓存程序化噪声缓冲并及时断开短生命周期节点；[voiceEngine.ts](../../src/engines/voiceEngine.ts) 新增离线语音 12 条 / 4 MiB 有界 LRU 与分层负缓存；拆出 [bondLevels.ts](../../src/config/bondLevels.ts) 与 [jsonExtract.ts](../../src/utils/jsonExtract.ts) 将剧情脚本、AI 引擎/角色卡、`TimerPopover`、`ReminderOverlay` 移出首屏（`main` 主包从 `391.8 KiB` 降至 `332.12 kB` / gzip `109.99 kB`，`-17.2%` 且 0 打包警告），启动阶段并行预热 2.5D 图层并一次性消费首屏会话列表。
+- **桌面端双窗休眠与 IPC 降噪**：[pet.rs](../../src-tauri/src/pet.rs)、[visibility.ts](../../src/utils/visibility.ts)、[useDesktopWindowSync.ts](../../src/hooks/useDesktopWindowSync.ts) 与 [PetApp.tsx](../../src/pet/PetApp.tsx) 打通主窗与桌宠窗双向可见性事件及焦点自愈，隐藏窗彻底停摆渲染与定时器；[useTimerOrchestrator.ts](../../src/hooks/useTimerOrchestrator.ts) 消除主窗常态每 500ms 无效 IPC 广播，桌宠端按 `syncedAtEpochMs` 丢弃乱序旧快照。
+
+### 5. 最终验证基线与发布状态
+- **自动化门禁全绿**：`npm run lint` ✅ · `npm run lint:ui` ✅（54 文件 0 回退）· `npm test` ✅（30 套件 160 项测试，含 [performanceOptimizations.test.ts](../../src/__tests__/performanceOptimizations.test.ts) 6 项专项性能不变量测试）· `npm run build` ✅（1,720 modules，0 警告，`main` `332.12 kB` / gzip `109.99 kB`）· `cargo test` ✅（27 通过 0 失败）· `cargo clippy --all-targets -- -D warnings` ✅。
+- **已通过三轮 Codex 独立只读对抗审计**（含本轮性能优化专审 0 P0 / 3 P1 / 7 P2 全部闭环）；Windows x64 产物已重新打包至 `src-tauri/target/release/lofi-chill-space.exe`（`45.26 MiB`）、NSIS（`36.44 MiB`）与 MSI（`37.54 MiB`）。
+- **版本发布**：`v0.7.0` 全量改动与文档同步已完成并纳入 `master` 正式提交，已具备打 `v0.7.0` Tag 与发布桌面端安装包条件。
+
+---
+
+## 历史基线：v0.6.0 核心交付总结（2026-12-15）
 
 ### 1. 全链路稳定性与账务修复（Codex Astra 6.3 协作审阅闭环）
 - **专注时长与待办账务**：[sessionTracker.ts](../../src/engines/sessionTracker.ts)、[useTimerStore.ts](../../src/store/useTimerStore.ts)、[useTimerOrchestrator.ts](../../src/hooks/useTimerOrchestrator.ts)、[todosRepo.ts](../../src/db/todosRepo.ts) — 隔离番茄小憩不计入专注、跨午夜精确切片并避免并发竞态、每轮结束独立封存、暂停/恢复亚秒进位与待入账秒数同步、挂机回滚按冻结时长精确扣减（禁止 `resumeTimer` 绕过 `awayCheck`）、重命名待办防双倍入账、正计时目标取消番茄加权误计、桌面端 Rust 定时器结算复用 `runTimerTick` 零丢失秒数。
@@ -124,13 +154,11 @@
 
 ---
 
-## 三、下个阶段待办清单（v0.7+ 可选演进）
+## 三、下个阶段待办清单（v0.8+ 可选演进）
 
-1. **v0.6.0 桌面端实机体感验收与 GitHub Release 发版（立即可做）**
-   - 双击 `src-tauri/target/release/lofi-chill-space.exe` 实测关窗转 Q 版桌宠（含「记一句」跳转与冷启动唤醒）、分角色/全局声线与 Ducking、窗景声场记忆、故事自动续播/回看/防剧透及日程行内编辑/Snooze；确认无误后推送并打 `v0.6.0` Tag 发布。
-2. **首个实用专注插件落地（基于 `PluginHost`）**
-   - 基于 [pluginHost.ts](../../src/engines/pluginHost.ts) 与 `window.__CHILLSPACE_PLUGINS__`，接入划词/弹窗翻译助手或本地 MCP / AI Agent 联动。
-3. **主线高潮章节静态精品语音包（路线 D）**
-   - 为 10h / 35h / 100h 核心剧情段落预生成高拟真音频放至 `public/audio/story/<packId>/<chapterId>/<lineIndex>.mp3`，命中即享 0ms 剧场感演出。
-4. **进阶窗景三层真视差（可选加分）**
-   - 按 [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md) 第三节拆分 `urban-neon-rain` 或 `cinema-dusk-rooftop` 的 `*-far/mid/near` 图层并在 [AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 中叠加多速偏移。
+1. **v0.7.0 GitHub Release 发布与桌面端安装包分发（立即可做）**
+   - 推送 `master` 与 `v0.7.0` Tag 至远端仓库，并附带上传 Windows x64 NSIS（`Lo-Fi Chill Space_0.7.0_x64-setup.exe`）与 MSI（`Lo-Fi Chill Space_0.7.0_x64_en-US.msi`）安装包。
+2. **第二轮深度性能与续航优化（按需）**
+   - `src-tauri/Cargo.toml` Release LTO/strip 二进制瘦身、统计页 `Insights` 增量聚合缓存、低功耗/电池省电模式切换与实机 FPS / WebView2 内存基线观测。
+3. **更多实用专注插件生态（基于 `PluginHost`）**
+   - 在 `builtin.quick-translate` 基础上，继续扩展本地 MCP / AI Agent 联动、番茄白板速记或浏览器网页专注提醒等轻量插件。

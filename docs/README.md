@@ -10,7 +10,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.6.0 已完成 | 双主题 2.5D、v0.5.0 新美术资产与 Q 版桌宠、v0.6.0 账务/音频/剧情/日程体验升级与全量压力回归总结，及下一阶段演进待办 |
+| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.0 最终交付版 | 双主题 2.5D 眼部抠图与动作精修、223 条 CosyVoice2 离线语音包、AI 中转站/角色卡/气泡自由聊、窗边译词插件、本地存档快照、全链路性能优化与多轮严格审计总结 |
 | [PACK2_ERI_SCENES_PROMPTS.md](./art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) | ✅ 已入库 | 绘里（Eri）4 套现代都市电影感窗外风景的生图规范与 Prompt 手册（已完成入库，保留作三层视差扩展参考） |
 
 ---
