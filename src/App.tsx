@@ -10,6 +10,8 @@ import { SpaceHudBar } from './components/SpaceHudBar';
 import { TimerPopover } from './components/TimerPopover';
 import { ToastHost } from './components/ui';
 import { listAllSessions } from './db';
+import { attachGlobalPluginBridge, pluginHost } from './engines/pluginHost';
+import { voiceEngine } from './engines/voiceEngine';
 import { useAppBootstrap } from './hooks/useAppBootstrap';
 import { useAudioSync } from './hooks/useAudioSync';
 import { useDesktopWindowSync } from './hooks/useDesktopWindowSync';
@@ -83,7 +85,7 @@ export default function App() {
     syncWeatherAtmosphere,
   } = useWeatherThemeSync();
   useAudioSync();
-  const { companionWhisper, handleQuickToggleTimer, handleResolveAwayCheck } =
+  const { companionWhisper, pushExternalWhisper, handleQuickToggleTimer, handleResolveAwayCheck } =
     useTimerOrchestrator();
   const {
     analytics,
@@ -100,6 +102,7 @@ export default function App() {
     windowCompact,
     handleToggleWindowPin,
     handleToggleWindowCompact,
+    handleEnterPetMode,
   } = useDesktopWindowSync();
 
   const handleInsightsRefresh = useCallback(() => {
@@ -120,8 +123,16 @@ export default function App() {
 
   const unreadStoryCount = useMemo(() => {
     const read = new Set(bondProgress.readChapters ?? []);
-    return bondProgress.unlockedChapters.filter((id) => !read.has(id)).length;
-  }, [bondProgress.unlockedChapters, bondProgress.readChapters]);
+    const allUnlocked = new Set([
+      ...bondProgress.unlockedChapters,
+      ...(bondProgress.unlockedHiddenChapters ?? []),
+    ]);
+    let count = 0;
+    for (const id of allUnlocked) {
+      if (!read.has(id)) count += 1;
+    }
+    return count;
+  }, [bondProgress.unlockedChapters, bondProgress.unlockedHiddenChapters, bondProgress.readChapters]);
 
   const hasAnyPanelOpen = nav.hasOverlayOpen || nav.productivityOpen || rigDebugOpen;
   const effectiveIdleSeconds =
@@ -158,6 +169,60 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.idle = String(isIdle);
   }, [isIdle]);
+
+  // Attach forward-compatible Plugin Host bridge & scene-change events
+  useEffect(() => {
+    attachGlobalPluginBridge();
+    pluginHost.setActionBridge({
+      getContext: () => {
+        const s = useSpaceStore.getState().settings;
+        const a = useAmbienceStore.getState().settings;
+        const t = useTimerStore.getState();
+        const p = useProductivityStore.getState();
+        const b = useBondStore.getState().progress;
+        const todoTitle = p.activeTodoId
+          ? (p.todos.find((item) => item.id === p.activeTodoId)?.title ?? null)
+          : null;
+        return {
+          companionPack: s.companionPack ?? 'xiaoyu',
+          sceneId: a.builtinImageId,
+          timerMode: t.settings.mode,
+          timerStatus: t.status,
+          timerPhase: t.phase,
+          remainingSec: t.remainingSec,
+          elapsedSec: t.elapsedSec,
+          activeTodoTitle: todoTitle,
+          todayFocusSec: analytics?.todayDurationSec ?? 0,
+          bondLevel: b.bondLevel,
+        };
+      },
+      pushBubble: ({ tag, text }) => {
+        pushExternalWhisper({
+          id: `plugin-${Date.now()}`,
+          tag: tag || '扩展插件',
+          text,
+        });
+      },
+      speak: async (text, emotion) => {
+        const s = useSpaceStore.getState().settings;
+        await voiceEngine.speak(text, s.voice, {
+          force: true,
+          packId: s.companionPack ?? 'xiaoyu',
+          emotion,
+        });
+      },
+      addTodo: async (title) => {
+        await useProductivityStore.getState().addTodo(title);
+      },
+      addSchedule: async (item) => {
+        await useProductivityStore.getState().addSchedule(item);
+      },
+    });
+  }, [analytics?.todayDurationSec, pushExternalWhisper]);
+
+  useEffect(() => {
+    pluginHost.emit('scene:change', { sceneId: ambienceSettings.builtinImageId });
+  }, [ambienceSettings.builtinImageId]);
 
   const handleToggleLamp = useCallback(
     (nextLit: boolean) => {
@@ -250,6 +315,7 @@ export default function App() {
         timerStatus={timerStatus}
         timerPhase={timerPhase}
         whisperEvent={companionWhisper}
+        weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
         debugOpen={rigDebugOpen}
         onDebugOpenChange={setRigDebugOpen}
         onToggleLamp={handleToggleLamp}
@@ -288,6 +354,7 @@ export default function App() {
         windowCompact={windowCompact}
         onToggleWindowPin={handleToggleWindowPin}
         onToggleWindowCompact={handleToggleWindowCompact}
+        onEnterPetMode={handleEnterPetMode}
       />
 
       {/* Symmetric Desk Object Plates (auto-adapt to 56px desktop / 44px circular compact) */}
@@ -341,6 +408,11 @@ export default function App() {
             weather={weather}
             weatherLoading={weatherLoading}
             weatherError={weatherError}
+            isDesktop={isDesktop}
+            onEnterPetMode={() => {
+              nav.handleCloseSettings();
+              void handleEnterPetMode();
+            }}
             onRefreshWeather={handleRefreshWeather}
             onDataRestored={handleDataRestored}
             onClose={nav.handleCloseSettings}

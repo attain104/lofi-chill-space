@@ -101,4 +101,51 @@ describe('useBondStore', () => {
     await useBondStore.getState().markChapterRead('ch1-rain-window');
     expect(useBondStore.getState().progress.readChapters).toEqual(['ch1-rain-window']);
   });
+
+  it('evaluates 0h-100h milestones & hidden unlocks from sessions idempotently and saves story choices', async () => {
+    await useBondStore.getState().load([]);
+
+    const sessions: FocusSession[] = Array.from({ length: 21 }, (_, idx) => {
+      const day = String(idx + 1).padStart(2, '0');
+      return {
+        sessionId: `m-s-${idx}`,
+        date: `2026-06-${day}`,
+        startTime: new Date(2026, 5, idx + 1, idx === 0 ? 23 : 10, 0, 0).getTime(),
+        endTime: new Date(2026, 5, idx + 1, idx === 0 ? 23 : 10, 25, 0).getTime(),
+        durationSec: idx === 0 ? 120_000 : 1200, // total pomodoro effective >= 180k (50h+)
+        interruptions: 0,
+        trackingMode: 'pomodoro',
+        completedGoal: true,
+        sceneId: 'window-rain',
+      };
+    });
+
+    await useBondStore.getState().evaluateProgressFromSessions(sessions);
+    const afterFirst = useBondStore.getState();
+
+    expect(afterFirst.progress.verifiedFocusSec).toBeGreaterThanOrEqual(180_000);
+    expect(afterFirst.progress.unlockedMilestones).toEqual(
+      expect.arrayContaining(['m-00h', 'm-10h', 'm-35h', 'm-50h', 'h-steady-21d', 'h-night-lamps']),
+    );
+    expect(afterFirst.progress.unlockedScenes).toEqual(
+      expect.arrayContaining(['summer-fireworks-town', 'blue-hour-harbor', 'dawn-cloud-sea']),
+    );
+    expect(afterFirst.progress.unlockedProps).toEqual(
+      expect.arrayContaining(['xiaoyu:kettle', 'eri:handheld', 'xiaoyu:globe', 'eri:turntable']),
+    );
+    expect(afterFirst.progress.unlockedHiddenChapters).toContain('hidden-steady-21d');
+
+    const queueLenAfterFirst = afterFirst.levelUpQueue.length;
+    expect(queueLenAfterFirst).toBeGreaterThan(0);
+
+    // Re-evaluating the same sessions must be idempotent (no duplicate milestone notices)
+    await useBondStore.getState().evaluateProgressFromSessions(sessions);
+    expect(useBondStore.getState().levelUpQueue).toHaveLength(queueLenAfterFirst);
+
+    // Persists story branch choices per chapter & line index
+    await useBondStore.getState().recordStoryChoice('eri-ch01-late-frame', 2, 1);
+    expect(useBondStore.getState().progress.storyChoices).toEqual({
+      'eri-ch01-late-frame': { 2: 1 },
+    });
+  });
 });

@@ -7,6 +7,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Palette,
+  PictureInPicture2,
   Pin,
   PinOff,
   Settings2,
@@ -53,6 +54,7 @@ interface SpaceHudBarProps {
   windowCompact?: boolean;
   onToggleWindowPin?: () => void;
   onToggleWindowCompact?: () => void;
+  onEnterPetMode?: () => void;
 }
 
 const Divider = () => <span aria-hidden className="mx-1 h-3.5 w-px bg-ink/[0.08] shrink-0" />;
@@ -89,6 +91,7 @@ export const SpaceHudBar = memo(function SpaceHudBar({
   windowCompact = false,
   onToggleWindowPin,
   onToggleWindowCompact,
+  onEnterPetMode,
 }: SpaceHudBarProps) {
   void palette;
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -283,6 +286,16 @@ export const SpaceHudBar = memo(function SpaceHudBar({
                       setOverflowOpen(false);
                     }}
                   />
+                  {onEnterPetMode && (
+                    <OverflowMenuItem
+                      icon={PictureInPicture2}
+                      label="缩成 Q 版桌宠"
+                      onClick={() => {
+                        onEnterPetMode();
+                        setOverflowOpen(false);
+                      }}
+                    />
+                  )}
                 </>
               )}
             </Surface>
@@ -413,6 +426,15 @@ export const SpaceHudBar = memo(function SpaceHudBar({
               className="opacity-80"
               onClick={() => onToggleWindowCompact?.()}
             />
+            {onEnterPetMode && (
+              <IconButton
+                icon={PictureInPicture2}
+                label="缩成 Q 版桌宠伴学"
+                size="sm"
+                className="opacity-80"
+                onClick={onEnterPetMode}
+              />
+            )}
           </>
         )}
       </Surface>

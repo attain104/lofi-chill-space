@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RigBehaviorController } from './behaviorController';
-import type { CompanionRuntimeState } from './manifest';
+import {
+  DEFAULT_WARM_BEHAVIOR_PROFILE,
+  ERI_COOL_BEHAVIOR_PROFILE,
+  type CompanionRuntimeState,
+} from './manifest';
 
 function makeState(overrides: Partial<CompanionRuntimeState> = {}): CompanionRuntimeState {
   return {
@@ -106,5 +110,96 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
       maxExtraBreeze = Math.max(maxExtraBreeze, out.extraBreeze);
     }
     expect(maxExtraBreeze).toBeGreaterThan(1.2);
+  });
+
+  it('isolates Eri cool/rational persona: zero blush in idle/focus/speaking, hop blocked, restrained tilt & sway', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const eriCtrl = new RigBehaviorController(ERI_COOL_BEHAVIOR_PROFILE);
+
+    // 1) Strictly 0 blush across idle, focus, calm, cool, think, smirk, and normal speaking
+    for (const scenario of [
+      { pose: 'idle' as const, expression: 'calm' as const, speaking: false },
+      { pose: 'focus' as const, expression: 'calm' as const, speaking: false },
+      { pose: 'idle' as const, expression: 'cool' as const, speaking: false },
+      { pose: 'idle' as const, expression: 'think' as const, speaking: false },
+      { pose: 'idle' as const, expression: 'smirk' as const, speaking: false },
+      { pose: 'idle' as const, expression: 'calm' as const, speaking: true },
+    ]) {
+      for (let i = 1; i <= 20; i++) {
+        const out = eriCtrl.step(0.025, i * 0.025, makeState(scenario));
+        expect(out.params.blush).toBe(0);
+      }
+    }
+
+    // Even forced blush + reactionBoost stays strictly capped at blushMax (0.25)
+    for (let i = 1; i <= 40; i++) {
+      const out = eriCtrl.step(
+        0.025,
+        i * 0.025,
+        makeState({ expression: 'blush', reactionBoost: 1 }),
+      );
+      expect(out.params.blush).toBeLessThanOrEqual(ERI_COOL_BEHAVIOR_PROFILE.blushMax + 1e-6);
+    }
+
+    // 2) Hop is completely suppressed on Eri (hopOffsetY stays 0 and converts into subtle_nod)
+    const hopCtrl = new RigBehaviorController(ERI_COOL_BEHAVIOR_PROFILE);
+    hopCtrl.triggerMotion('hop');
+    let maxAbsHopY = 0;
+    let maxSubtleNodY = 0;
+    for (let i = 1; i <= 40; i++) {
+      const out = hopCtrl.step(0.025, i * 0.025, makeState());
+      maxAbsHopY = Math.max(maxAbsHopY, Math.abs(out.hopOffsetY));
+      maxSubtleNodY = Math.max(maxSubtleNodY, out.params.headY);
+    }
+    expect(maxAbsHopY).toBe(0);
+    expect(maxSubtleNodY).toBeGreaterThan(0.15);
+
+    // 3) Restrained pointer follow & music sway compared to Xiaoyu warm profile
+    const warmCtrl = new RigBehaviorController(DEFAULT_WARM_BEHAVIOR_PROFILE);
+    const coolCtrl = new RigBehaviorController(ERI_COOL_BEHAVIOR_PROFILE);
+    for (let i = 1; i <= 50; i++) {
+      warmCtrl.step(
+        0.025,
+        i * 0.025,
+        makeState({ pose: 'idle', pointerActive: true, pointerX: 0.9, musicPlaying: true }),
+      );
+      coolCtrl.step(
+        0.025,
+        i * 0.025,
+        makeState({ pose: 'idle', pointerActive: true, pointerX: 0.9, musicPlaying: true }),
+      );
+    }
+    expect(Math.abs(coolCtrl.getSnapshotParams().headX)).toBeLessThan(
+      Math.abs(warmCtrl.getSnapshotParams().headX) * 0.72,
+    );
+    expect(Math.abs(coolCtrl.getSnapshotParams().headZ)).toBeLessThan(
+      Math.abs(warmCtrl.getSnapshotParams().headZ) * 0.55,
+    );
+  });
+
+  it('executes subtle_nod, glance_away, and adjust_glasses motions cleanly', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const ctrl = new RigBehaviorController(ERI_COOL_BEHAVIOR_PROFILE);
+
+    // glance_away shifts gazeX laterally
+    ctrl.triggerMotion('glance_away');
+    let maxGazeX = 0;
+    for (let i = 1; i <= 70; i++) {
+      const out = ctrl.step(0.025, i * 0.025, makeState());
+      maxGazeX = Math.max(maxGazeX, out.params.gazeX);
+    }
+    expect(maxGazeX).toBeGreaterThan(0.5);
+
+    // adjust_glasses produces smooth 0..1 adjustGlassesWeight curve returning to 0
+    ctrl.triggerMotion('adjust_glasses');
+    let maxWeight = 0;
+    let finalWeight = 1;
+    for (let i = 71; i <= 140; i++) {
+      const out = ctrl.step(0.025, i * 0.025, makeState());
+      maxWeight = Math.max(maxWeight, out.adjustGlassesWeight);
+      finalWeight = out.adjustGlassesWeight;
+    }
+    expect(maxWeight).toBeGreaterThan(0.85);
+    expect(finalWeight).toBe(0);
   });
 });

@@ -1,3 +1,6 @@
+mod ai;
+mod pet;
+mod scheduler;
 mod tts;
 
 use std::sync::{
@@ -68,14 +71,27 @@ fn set_always_on_top(app: AppHandle, pinned: bool) -> Result<bool, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(PinState::default())
+        .manage(pet::PetManagerState::default())
+        .manage(scheduler::SchedulerState::default())
+        .on_window_event(pet::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             get_always_on_top,
             set_always_on_top,
             tts::synthesize_edge_tts,
-            tts::synthesize_http_tts
+            tts::synthesize_http_tts,
+            ai::chat_completion_proxy,
+            pet::get_close_behavior,
+            pet::set_close_behavior,
+            pet::enter_pet_mode,
+            pet::exit_pet_mode,
+            pet::set_pet_size,
+            pet::broadcast_pet_snapshot,
+            pet::emit_pet_command,
+            scheduler::sync_scheduler_state
         ])
         .setup(|app| {
             let show_item = MenuItemBuilder::with_id("show", "显示主窗口").build(app)?;
+            let pet_item = MenuItemBuilder::with_id("pet", "切换 Q 版桌宠").build(app)?;
             let pin_item = CheckMenuItemBuilder::with_id("pin", "窗口置顶")
                 .checked(false)
                 .build(app)?;
@@ -83,6 +99,7 @@ pub fn run() {
 
             let tray_menu = MenuBuilder::new(app)
                 .item(&show_item)
+                .item(&pet_item)
                 .item(&pin_item)
                 .separator()
                 .item(&quit_item)
@@ -102,7 +119,13 @@ pub fn run() {
 
             tray_builder
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_main_window(app),
+                    "show" => {
+                        let _ = pet::exit_pet_mode(app.clone());
+                        show_main_window(app);
+                    }
+                    "pet" => {
+                        let _ = pet::toggle_pet_mode(app);
+                    }
                     "pin" => {
                         let current = app.state::<PinState>().pinned.load(Ordering::SeqCst);
                         let _ = apply_pin_state(app, !current);
@@ -117,10 +140,13 @@ pub fn run() {
                         ..
                     } = event
                     {
+                        let _ = pet::exit_pet_mode(tray.app_handle().clone());
                         show_main_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
+
+            scheduler::start_background_scheduler(app.handle().clone());
 
             Ok(())
         })

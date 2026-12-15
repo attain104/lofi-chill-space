@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeFocusAnalytics } from './analyticsEngine';
+import {
+  computeFocusAnalytics,
+  formatCountHuman,
+  formatDurationHuman,
+} from './analyticsEngine';
 import type { FocusSession } from '../types';
 
 function makeSession(overrides: Partial<FocusSession> = {}): FocusSession {
@@ -109,5 +113,53 @@ describe('computeFocusAnalytics', () => {
     expect(result.recentSessions).toHaveLength(12);
     expect(result.recentSessions[0]?.sessionId).toBe('s-14');
     expect(result.recentSessions[11]?.sessionId).toBe('s-3');
+  });
+
+  it('labels all 4 Eri modern urban window scenes in sceneStats and recentSessions', () => {
+    const base = new Date(2026, 4, 15, 20, 0, 0).getTime();
+    const sessions: FocusSession[] = [
+      makeSession({ sessionId: 'u1', startTime: base, durationSec: 1800, sceneId: 'urban-neon-rain' }),
+      makeSession({ sessionId: 'u2', startTime: base + 1000, durationSec: 1200, sceneId: 'cinema-dusk-rooftop' }),
+      makeSession({ sessionId: 'u3', startTime: base + 2000, durationSec: 900, sceneId: 'dawn-metro-bay' }),
+      makeSession({ sessionId: 'u4', startTime: base + 3000, durationSec: 600, sceneId: 'midnight-snow-tower' }),
+    ];
+
+    const result = computeFocusAnalytics(sessions, new Date(base + 60_000));
+    expect(result.sceneStats.map((s) => s.sceneLabel)).toEqual([
+      '霓虹雨夜',
+      '天台暮幕',
+      '海湾晨轨',
+      '雪夜都会',
+    ]);
+    expect(result.recentSessions[0]?.sceneLabel).toBe('雪夜都会');
+  });
+
+  it('labels all 5 new milestone scenes and formats 100h, 1000h, and 10000h+ cleanly without NaN', () => {
+    const base = new Date(2026, 4, 15, 20, 0, 0).getTime();
+    const sessions: FocusSession[] = [
+      makeSession({ sessionId: 'm1', startTime: base, durationSec: 360_000, sceneId: 'summer-fireworks-town' }),
+      makeSession({ sessionId: 'm2', startTime: base + 1000, durationSec: 3_600_000, sceneId: 'autumn-maple-rain' }),
+      makeSession({ sessionId: 'm3', startTime: base + 2000, durationSec: 36_000_000, sceneId: 'blue-hour-harbor' }),
+      makeSession({ sessionId: 'm4', startTime: base + 3000, durationSec: 1800, sceneId: 'midnight-film-skyline' }),
+      makeSession({ sessionId: 'm5', startTime: base + 4000, durationSec: 900, sceneId: 'dawn-cloud-sea' }),
+      makeSession({ sessionId: 'bad', startTime: base + 5000, durationSec: Number.NaN, sceneId: 'dawn-cloud-sea' }),
+    ];
+
+    const result = computeFocusAnalytics(sessions, new Date(base + 60_000));
+    expect(result.sceneStats.map((s) => s.sceneLabel)).toEqual([
+      '蓝调港湾',
+      '初秋枫雨',
+      '夏夜花火',
+      '午夜影院',
+      '黎明云海',
+    ]);
+    expect(Number.isFinite(result.totalDurationSec)).toBe(true);
+    expect(formatDurationHuman(360_000)).toBe('100 小时');
+    expect(formatDurationHuman(3_600_000)).toBe('1,000 小时');
+    expect(formatDurationHuman(36_000_000)).toBe('10,000 小时');
+    expect(formatDurationHuman(Number.NaN)).toBe('0 秒');
+    expect(formatDurationHuman(-120)).toBe('0 秒');
+    expect(formatCountHuman(12_345)).toBe('12,345');
+    expect(formatCountHuman(Number.NaN)).toBe('0');
   });
 });

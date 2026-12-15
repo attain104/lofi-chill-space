@@ -1,4 +1,9 @@
-import type { AmbiencePresetId, BuiltinBackgroundId, SpaceTheme } from '../types';
+import type {
+  AmbiencePresetId,
+  BuiltinBackgroundId,
+  CompanionPackId,
+  SpaceTheme,
+} from '../types';
 
 export interface DialogueChoice {
   label: string;
@@ -71,6 +76,63 @@ export const BREAK_TOPICS: CompanionDialogue[] = [
   },
 ];
 
+export const ERI_BREAK_TOPICS: CompanionDialogue[] = [
+  {
+    id: 'eri-break-latte',
+    tag: '中场休息',
+    text: '这一轮先停在这儿吧。屏幕盯久了容易把小 bug 看成大问题，去倒杯温水或者看看楼下车流？',
+    choices: [
+      { label: '去接杯热饮', reply: '嗯，我这杯拿铁也刚好到了适合入口的温度。不急，等你回来再开机。' },
+      { label: '先发两分钟呆', reply: '好主意。留一点空白镜头给大脑，剪辑起来才不会太赶。' },
+    ],
+  },
+  {
+    id: 'eri-break-code',
+    tag: '阶段小结',
+    text: '刚把一个藏得很深的边界条件修掉了，世界突然安静不少。你刚才那一段推进得还顺利吗？',
+    choices: [
+      { label: '推进得还不错', reply: '漂亮。这种稳稳落地的节奏，比熬通宵赶工舒服多了。' },
+      { label: '有点卡住，先歇会儿', reply: '卡住说明你刚好走到关键帧了。先切去别处看两眼，回头思路自己会接上。' },
+    ],
+  },
+  {
+    id: 'eri-break-film',
+    tag: '胶片闲谈',
+    text: '有时候我觉得专注就像拍长镜头——不需要每一秒都有反转，只要一直开着机，就已经算留下作品了。',
+    choices: [
+      { label: '这个比喻很酷', reply: '桌角那台旧摄像机我一直留着，偶尔也会提醒自己别只盯着进度条。' },
+      { label: '今天也算拍了一段', reply: '嗯，构图和节奏都挺稳的。等这轮休息完，我们再拍下一镜。' },
+    ],
+  },
+  {
+    id: 'eri-break-eyes',
+    tag: '护眼提示',
+    text: '别一直盯住高对比度屏幕啦，抬头看看窗外远处的高楼灯火，把焦距拉远一点。',
+    choices: [
+      { label: '望会儿窗外', reply: '这座城市远看的时候，其实比白天安静得多。' },
+      { label: '闭眼歇一分钟', reply: '行，时间到了会有轻音提醒，你可以安心闭一会儿眼。' },
+    ],
+  },
+  {
+    id: 'eri-break-memo',
+    tag: '随手记',
+    text: '每次收尾前，我习惯把脑子里还飘着的想法随便扔进备忘里，省得休息时还在后台占内存。',
+    choices: [
+      { label: '去便签记一下', reply: '右上角便签随时能打开，写完就可以把进程彻底挂起休息了。' },
+      { label: '脑子已经清空了', reply: '那最好不过，今晚的睡眠质量应该会感谢你。' },
+    ],
+  },
+  {
+    id: 'eri-break-pace',
+    tag: '慢一点',
+    text: '不用把整天都排成密密麻麻的甘特图。按自己的帧率往前走，已经很稳了。',
+    choices: [
+      { label: '松了口气', reply: '那就好，我们不跟谁赛跑。' },
+      { label: '换个话题聊聊', reply: '' },
+    ],
+  },
+];
+
 export const CHAT_TOPICS: CompanionDialogue[] = [
   {
     id: 'chat-lofi',
@@ -112,12 +174,99 @@ export const CHAT_TOPICS: CompanionDialogue[] = [
     tag: '壁炉暖意',
     text: '听着木柴轻轻噼啪响，感觉连指尖都暖起来了。',
   },
+  {
+    id: 'chat-fireworks',
+    tag: '夏夜花火',
+    text: '远处河岸小镇的花火一朵一朵绽开，晚风里带着萤火虫的微光——五十小时的奖励真好看呢。',
+  },
+  {
+    id: 'chat-maple-rain',
+    tag: '初秋枫雨',
+    text: '枫叶贴在微凉的雨窗上，室内台灯反而更显得像蜜糖一样暖。这样安静的秋天，真想多留一会儿。',
+  },
+  {
+    id: 'chat-dawn-cloud',
+    tag: '黎明云海',
+    text: '玫瑰金色的云海就在窗框外面翻涌……二十一天攒下来的默契，果然藏着最美的日出。',
+  },
 ];
 
-export function pickBreakDialogue(excludeId?: string | null): CompanionDialogue {
-  const pool = BREAK_TOPICS.filter((d) => d.id !== excludeId);
-  const list = pool.length > 0 ? pool : BREAK_TOPICS;
-  return list[Math.floor(Math.random() * list.length)] ?? BREAK_TOPICS[0]!;
+export const ERI_CHAT_TOPICS: CompanionDialogue[] = [
+  {
+    id: 'eri-chat-urban-rain',
+    tag: '雨夜高架',
+    text: '高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。雨夜果然最适合戴上耳机写点东西。',
+  },
+  {
+    id: 'eri-chat-dusk-rooftop',
+    tag: '天台暮幕',
+    text: '对面天台支起那块白银幕的时候，整片晚霞都像电影片头。你今天想给这段专注起什么片名？',
+  },
+  {
+    id: 'eri-chat-dawn-bay',
+    tag: '海湾晨轨',
+    text: '清晨的跨海轻轨和飞机拉烟把空气切得很干净。趁思路最清醒的时候，先把最难的那块啃掉吧。',
+  },
+  {
+    id: 'eri-chat-midnight-snow',
+    tag: '雪夜都会',
+    text: '下雪的深夜整座城都降噪了，远处的红白塔灯还在一下下闪。不用慌，我也在这边陪你收尾。',
+  },
+  {
+    id: 'eri-chat-keyboard',
+    tag: '机械键盘',
+    text: '偶尔会觉得，敲下规律的按键声和窗外雨声一样，都是某种把思绪收拢回来的节拍器。',
+  },
+  {
+    id: 'eri-chat-camcorder',
+    tag: '旧摄像机',
+    text: '桌左角这台老摄像机其实很少真的开机，但放在视野里，会提醒我把普通的日常也认真对待。',
+  },
+  {
+    id: 'eri-chat-lamp',
+    tag: '蘑菇台灯',
+    text: '这盏磨砂蘑菇灯的色温刚好不刺眼，深夜亮起来的时候，书桌像一座浮在半空的小岛。',
+  },
+  {
+    id: 'eri-chat-lofi',
+    tag: 'Lo-Fi 频道',
+    text: '带一点磁带颗粒感的慢拍很耐听，不会抢戏，正好给手头的工作垫一层安静的底色。',
+  },
+  {
+    id: 'eri-chat-latte',
+    tag: '拿铁微温',
+    text: '手边这杯拿铁快见底了，等会儿休息再续。你专心忙你的，我在旁边安静码字。',
+  },
+  {
+    id: 'eri-chat-night',
+    tag: '深夜在线',
+    text: '写字楼的灯已经暗掉大半了。不管今天还剩多少待办，把眼前这一小步收干净就已经很酷了。',
+  },
+  {
+    id: 'eri-chat-blue-harbor',
+    tag: '蓝调港湾',
+    text: '日落后的蓝调时刻只有短短二十分钟，冷色天光和暖色码头灯刚好抵消彼此的锋芒——很适合放慢呼吸。',
+  },
+  {
+    id: 'eri-chat-midnight-cinema',
+    tag: '午夜影院',
+    text: '投影光束里的尘埃飘得很慢，整座城市像为我们包了午夜场。一百小时以后的日常，也继续稳稳拍下去吧。',
+  },
+  {
+    id: 'eri-chat-dawn-cloud',
+    tag: '云海破晓',
+    text: '站在云层上面看天色一点点亮起来，视角开阔了不少。二十一天的习惯，比任何鸡汤都实在。',
+  },
+];
+
+export function pickBreakDialogue(
+  excludeId?: string | null,
+  packId: CompanionPackId = 'xiaoyu',
+): CompanionDialogue {
+  const source = packId === 'eri' ? ERI_BREAK_TOPICS : BREAK_TOPICS;
+  const pool = source.filter((d) => d.id !== excludeId);
+  const list = pool.length > 0 ? pool : source;
+  return list[Math.floor(Math.random() * list.length)] ?? source[0]!;
 }
 
 export function pickContextualChat(ctx: {
@@ -125,17 +274,106 @@ export function pickContextualChat(ctx: {
   presetId: AmbiencePresetId;
   sceneId: BuiltinBackgroundId;
   musicPlaying: boolean;
+  packId?: CompanionPackId;
   excludeId?: string | null;
 }): CompanionDialogue {
   const hour = new Date().getHours();
-  const isNight = ctx.theme === 'night' || ctx.sceneId === 'starlit-horizon' || hour >= 22 || hour < 5;
+  const isNight =
+    ctx.theme === 'night' ||
+    ctx.sceneId === 'starlit-horizon' ||
+    ctx.sceneId === 'urban-neon-rain' ||
+    ctx.sceneId === 'midnight-snow-tower' ||
+    ctx.sceneId === 'summer-fireworks-town' ||
+    ctx.sceneId === 'midnight-film-skyline' ||
+    hour >= 22 ||
+    hour < 5;
+
+  if (ctx.packId === 'eri') {
+    const sceneSpecificIds = new Set([
+      'eri-chat-urban-rain',
+      'eri-chat-dusk-rooftop',
+      'eri-chat-dawn-bay',
+      'eri-chat-midnight-snow',
+      'eri-chat-blue-harbor',
+      'eri-chat-midnight-cinema',
+      'eri-chat-dawn-cloud',
+      'eri-chat-night',
+    ]);
+    const matchedSceneTopics: CompanionDialogue[] = [];
+    const pushIfFound = (id: string) => {
+      const hit = ERI_CHAT_TOPICS.find((d) => d.id === id);
+      if (hit && !matchedSceneTopics.some((x) => x.id === hit.id)) {
+        matchedSceneTopics.push(hit);
+      }
+    };
+
+    if (ctx.sceneId === 'urban-neon-rain' || ctx.sceneId === 'autumn-maple-rain' || ctx.presetId === 'rain') {
+      pushIfFound('eri-chat-urban-rain');
+    }
+    if (ctx.sceneId === 'cinema-dusk-rooftop') {
+      pushIfFound('eri-chat-dusk-rooftop');
+    }
+    if (ctx.sceneId === 'dawn-metro-bay') {
+      pushIfFound('eri-chat-dawn-bay');
+    }
+    if (ctx.sceneId === 'midnight-snow-tower') {
+      pushIfFound('eri-chat-midnight-snow');
+    }
+    if (ctx.sceneId === 'blue-hour-harbor') {
+      pushIfFound('eri-chat-blue-harbor');
+    }
+    if (ctx.sceneId === 'midnight-film-skyline') {
+      pushIfFound('eri-chat-midnight-cinema');
+    }
+    if (ctx.sceneId === 'dawn-cloud-sea') {
+      pushIfFound('eri-chat-dawn-cloud');
+    }
+    if (isNight) {
+      pushIfFound('eri-chat-night');
+    }
+
+    const generalTopics = ERI_CHAT_TOPICS.filter((d) => {
+      if (sceneSpecificIds.has(d.id)) return false;
+      if (d.id === 'eri-chat-lofi' && !ctx.musicPlaying) return false;
+      return true;
+    });
+
+    const eligibleScene = matchedSceneTopics.filter((d) => d.id !== ctx.excludeId);
+    const eligibleGeneral = generalTopics.filter((d) => d.id !== ctx.excludeId);
+
+    // Favor scene-matched urban commentary when available without repeating consecutively
+    if (eligibleScene.length > 0 && (eligibleGeneral.length === 0 || Math.random() < 0.45)) {
+      return eligibleScene[Math.floor(Math.random() * eligibleScene.length)] ?? eligibleScene[0]!;
+    }
+
+    const combined = [...eligibleScene, ...eligibleGeneral];
+    const pool = combined.length > 0 ? combined : [...matchedSceneTopics, ...generalTopics];
+    return pool[Math.floor(Math.random() * pool.length)] ?? ERI_CHAT_TOPICS[0]!;
+  }
 
   const prioritized: CompanionDialogue[] = [];
+  if (ctx.sceneId === 'summer-fireworks-town') {
+    const fireworks = CHAT_TOPICS.find((d) => d.id === 'chat-fireworks');
+    if (fireworks) prioritized.push(fireworks);
+  }
+  if (ctx.sceneId === 'autumn-maple-rain') {
+    const maple = CHAT_TOPICS.find((d) => d.id === 'chat-maple-rain');
+    if (maple) prioritized.push(maple);
+  }
+  if (ctx.sceneId === 'dawn-cloud-sea') {
+    const dawn = CHAT_TOPICS.find((d) => d.id === 'chat-dawn-cloud');
+    if (dawn) prioritized.push(dawn);
+  }
   if (isNight) {
     const night = CHAT_TOPICS.find((d) => d.id === 'chat-night');
     if (night) prioritized.push(night);
   }
-  if (ctx.presetId === 'rain' || ctx.sceneId === 'window-rain') {
+  if (
+    ctx.presetId === 'rain' ||
+    ctx.sceneId === 'window-rain' ||
+    ctx.sceneId === 'urban-neon-rain' ||
+    ctx.sceneId === 'autumn-maple-rain'
+  ) {
     const rain = CHAT_TOPICS.find((d) => d.id === 'chat-rain');
     if (rain) prioritized.push(rain);
   }
@@ -152,14 +390,39 @@ export function pickContextualChat(ctx: {
     if (lofi) prioritized.push(lofi);
   }
 
-  const combined = [...prioritized, ...CHAT_TOPICS].filter(
+  const xiaoyuSceneExclusive = new Set(['chat-fireworks', 'chat-maple-rain', 'chat-dawn-cloud']);
+  const generalXiaoyu = CHAT_TOPICS.filter((d) => !xiaoyuSceneExclusive.has(d.id));
+  const combined = [...prioritized, ...generalXiaoyu].filter(
     (d, idx, arr) => d.id !== ctx.excludeId && arr.findIndex((x) => x.id === d.id) === idx,
   );
-  const pool = combined.length > 0 ? combined : CHAT_TOPICS;
+  const pool = combined.length > 0 ? combined : generalXiaoyu;
   return pool[Math.floor(Math.random() * pool.length)] ?? CHAT_TOPICS[0]!;
 }
 
-export function buildFocusStartDialogue(taskTitle: string | null): CompanionDialogue {
+export function buildFocusStartDialogue(
+  taskTitle: string | null,
+  packId: CompanionPackId = 'xiaoyu',
+): CompanionDialogue {
+  if (packId === 'eri') {
+    if (taskTitle) {
+      return {
+        id: `eri-focus-task-${Date.now()}`,
+        tag: '连线开机',
+        text: `「${taskTitle}」——好，这一镜开机了，我也在旁边同步推进。`,
+      };
+    }
+    const lines = [
+      '这一轮开机，我在书桌这边安静陪你码完这一段。',
+      '把杂念静音，先专注把眼前的这一小步落地吧。',
+      '键盘就位，蘑菇灯也稳着——专心忙你的就好。',
+    ];
+    return {
+      id: `eri-focus-${Date.now()}`,
+      tag: '连线开机',
+      text: lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!,
+    };
+  }
+
   if (taskTitle) {
     return {
       id: `focus-task-${Date.now()}`,
@@ -179,7 +442,17 @@ export function buildFocusStartDialogue(taskTitle: string | null): CompanionDial
   };
 }
 
-export function buildTodoDoneDialogue(taskTitle: string): CompanionDialogue {
+export function buildTodoDoneDialogue(
+  taskTitle: string,
+  packId: CompanionPackId = 'xiaoyu',
+): CompanionDialogue {
+  if (packId === 'eri') {
+    return {
+      id: `eri-todo-done-${Date.now()}`,
+      tag: '阶段落袋',
+      text: `「${taskTitle}」顺利过关。干净利落，值得给自己记一笔。`,
+    };
+  }
   return {
     id: `todo-done-${Date.now()}`,
     tag: '完成一件小事',

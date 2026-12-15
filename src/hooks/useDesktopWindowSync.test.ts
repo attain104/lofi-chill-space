@@ -8,6 +8,9 @@ const desktopMocks = vi.hoisted(() => ({
   setWindowAlwaysOnTop: vi.fn(async () => true),
   subscribeWindowAlwaysOnTop: vi.fn(() => () => {}),
   setCompactWindowMode: vi.fn(async () => true),
+  setDesktopCloseBehavior: vi.fn(async () => true),
+  enterDesktopPetMode: vi.fn(async () => true),
+  setDesktopPetSize: vi.fn(async () => true),
 }));
 
 vi.mock('../utils/desktopWindow', () => desktopMocks);
@@ -81,6 +84,9 @@ describe('useDesktopWindowSync', () => {
     desktopMocks.setWindowAlwaysOnTop.mockResolvedValue(true);
     desktopMocks.subscribeWindowAlwaysOnTop.mockReturnValue(() => {});
     desktopMocks.setCompactWindowMode.mockResolvedValue(true);
+    desktopMocks.setDesktopCloseBehavior.mockResolvedValue(true);
+    desktopMocks.enterDesktopPetMode.mockResolvedValue(true);
+    desktopMocks.setDesktopPetSize.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -177,6 +183,44 @@ describe('useDesktopWindowSync', () => {
     });
     expect(hook.get().isCompactLayout).toBe(false);
     expect(hook.get().windowCompact).toBe(false);
+
+    hook.unmount();
+  });
+
+  it('syncs close behavior, pet size, and triggers desktop Q-pet mode', () => {
+    createViewportController(1200, 760);
+    const hook = mountHook();
+
+    expect(desktopMocks.setDesktopCloseBehavior).toHaveBeenCalledWith('pet');
+    expect(desktopMocks.setDesktopPetSize).toHaveBeenCalledWith('md');
+
+    act(() => {
+      hook.get().syncCloseBehavior('tray');
+      hook.get().syncPetSize('lg');
+      hook.get().handleEnterPetMode();
+    });
+
+    expect(desktopMocks.setDesktopCloseBehavior).toHaveBeenLastCalledWith('tray');
+    expect(desktopMocks.setDesktopPetSize).toHaveBeenLastCalledWith('lg');
+    expect(desktopMocks.enterDesktopPetMode).toHaveBeenCalledTimes(1);
+
+    hook.unmount();
+  });
+
+  it('no-ops desktop pet actions safely in web runtime', () => {
+    desktopMocks.isDesktopRuntime.mockReturnValue(false);
+    createViewportController(1200, 760);
+    const hook = mountHook();
+
+    act(() => {
+      hook.get().syncCloseBehavior('exit');
+      hook.get().syncPetSize('sm');
+      hook.get().handleEnterPetMode();
+    });
+
+    expect(desktopMocks.setDesktopCloseBehavior).not.toHaveBeenCalled();
+    expect(desktopMocks.setDesktopPetSize).not.toHaveBeenCalled();
+    expect(desktopMocks.enterDesktopPetMode).not.toHaveBeenCalled();
 
     hook.unmount();
   });

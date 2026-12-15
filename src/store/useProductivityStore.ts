@@ -3,19 +3,37 @@ import { persist } from 'zustand/middleware';
 import {
   creditTodoFocus,
   deleteDiary,
+  deleteFocusLog,
   deleteMemo,
+  deleteSchedule,
   deleteTodo,
   deleteTodos,
   listDiaries,
+  listFocusLogs,
   listMemos,
+  listSchedules,
   listTodos,
   resetTodoFocusInDb,
   upsertDiary,
+  upsertFocusLog,
   upsertMemo,
+  upsertSchedule,
   upsertTodo,
 } from '../db';
 import { sessionTracker } from '../engines/sessionTracker';
-import type { BuiltinBackgroundId, DiaryEntry, DiaryMood, MemoNote, TodoItem } from '../types';
+import type {
+  BuiltinBackgroundId,
+  CompanionPackId,
+  DiaryEntry,
+  DiaryMood,
+  FocusLogEntry,
+  MemoNote,
+  ScheduleItem,
+  ScheduleRepeatRule,
+  SessionTrackingMode,
+  TodoItem,
+} from '../types';
+import { toLocalDateKey } from '../utils/date';
 
 /** Flush accumulated focus seconds to IndexedDB once this many seconds are pending. */
 const FOCUS_FLUSH_THRESHOLD_SEC = 15;
@@ -24,15 +42,39 @@ const DIARY_SAVE_DEBOUNCE_MS = 450;
 export const TODO_TITLE_MAX = 120;
 export const MEMO_CONTENT_MAX = 4000;
 export const DIARY_CONTENT_MAX = 6000;
+export const SCHEDULE_TITLE_MAX = 80;
+export const FOCUS_LOG_NOTE_MAX = 240;
 
 const memoSaveTimers = new Map<string, number>();
 const diarySaveTimers = new Map<string, number>();
+
+export interface AddScheduleInput {
+  title: string;
+  timeOfDay: string;
+  repeat: ScheduleRepeatRule;
+  date?: string;
+  remindWithVoice?: boolean;
+  linkedTodoId?: string;
+}
+
+export interface AddFocusLogInput {
+  durationSec: number;
+  mode: SessionTrackingMode;
+  note: string;
+  date?: string;
+  linkedTodoId?: string;
+  linkedTodoTitle?: string;
+  sceneId?: BuiltinBackgroundId;
+  companionPack?: CompanionPackId;
+}
 
 interface ProductivityStoreState {
   loaded: boolean;
   todos: TodoItem[];
   memos: MemoNote[];
   diaries: DiaryEntry[];
+  schedules: ScheduleItem[];
+  focusLogs: FocusLogEntry[];
   activeTodoId: string | null;
   /** Seconds credited in memory but not yet persisted */
   pendingFocusSec: number;
@@ -72,6 +114,25 @@ interface ProductivityStoreState {
   ) => void;
   removeDiary: (date: string) => Promise<void>;
   flushDiaries: () => Promise<void>;
+
+  addSchedule: (input: AddScheduleInput) => Promise<ScheduleItem | null>;
+  updateSchedule: (
+    id: string,
+    patch: Partial<
+      Pick<
+        ScheduleItem,
+        'title' | 'timeOfDay' | 'repeat' | 'date' | 'enabled' | 'remindWithVoice' | 'linkedTodoId'
+      >
+    >,
+  ) => Promise<void>;
+  toggleScheduleEnabled: (id: string) => Promise<void>;
+  markScheduleDoneToday: (id: string, dateKey?: string) => Promise<void>;
+  markScheduleTriggeredToday: (id: string, dateKey?: string) => Promise<void>;
+  removeSchedule: (id: string) => Promise<void>;
+
+  addFocusLog: (input: AddFocusLogInput) => Promise<FocusLogEntry | null>;
+  removeFocusLog: (id: string) => Promise<void>;
+
   cancelPendingBuffers: () => void;
 }
 
@@ -84,6 +145,26 @@ export function sortMemos(memos: MemoNote[]): MemoNote[] {
 
 export function sortDiaries(diaries: DiaryEntry[]): DiaryEntry[] {
   return [...diaries].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function sortSchedules(schedules: ScheduleItem[]): ScheduleItem[] {
+  return [...schedules].sort((a, b) => {
+    const timeCmp = a.timeOfDay.localeCompare(b.timeOfDay);
+    if (timeCmp !== 0) return timeCmp;
+    return a.createdAt - b.createdAt;
+  });
+}
+
+export function sortFocusLogs(logs: FocusLogEntry[]): FocusLogEntry[] {
+  return [...logs].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function normalizeTimeOfDay(raw: string): string {
+  const match = raw.trim().match(/^(\d{1,2}):(\d{1,2})$/);
+  if (!match) return '09:00';
+  const hh = Math.min(23, Math.max(0, Number(match[1])));
+  const mm = Math.min(59, Math.max(0, Number(match[2])));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 function scheduleMemoSave(memo: MemoNote): void {
@@ -113,15 +194,19 @@ export const useProductivityStore = create<ProductivityStoreState>()(
       todos: [],
       memos: [],
       diaries: [],
+      schedules: [],
+      focusLogs: [],
       activeTodoId: null,
       pendingFocusSec: 0,
       pendingTodoId: null,
 
       load: async () => {
-        const [todos, memos, diaries] = await Promise.all([
+        const [todos, memos, diaries, schedules, focusLogs] = await Promise.all([
           listTodos(),
           listMemos(),
           listDiaries(),
+          listSchedules(),
+          listFocusLogs(),
         ]);
         const { activeTodoId } = get();
         const activeStillValid =
@@ -132,6 +217,8 @@ export const useProductivityStore = create<ProductivityStoreState>()(
           todos,
           memos: sortMemos(memos),
           diaries: sortDiaries(diaries),
+          schedules: sortSchedules(schedules),
+          focusLogs: sortFocusLogs(focusLogs),
           activeTodoId: nextActive,
           loaded: true,
         });
@@ -388,6 +475,138 @@ export const useProductivityStore = create<ProductivityStoreState>()(
             .filter((d): d is DiaryEntry => Boolean(d))
             .map((d) => upsertDiary(d)),
         );
+      },
+
+      addSchedule: async (input) => {
+        const title = input.title.trim().slice(0, SCHEDULE_TITLE_MAX);
+        if (!title) return null;
+        const now = Date.now();
+        const item: ScheduleItem = {
+          id: crypto.randomUUID(),
+          title,
+          timeOfDay: normalizeTimeOfDay(input.timeOfDay),
+          date: input.repeat === 'once' ? (input.date ?? toLocalDateKey()) : input.date,
+          repeat: input.repeat,
+          enabled: true,
+          completedDates: [],
+          remindWithVoice: input.remindWithVoice ?? true,
+          linkedTodoId: input.linkedTodoId,
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((s) => ({ schedules: sortSchedules([...s.schedules, item]) }));
+        await upsertSchedule(item);
+        return item;
+      },
+
+      updateSchedule: async (id, patch) => {
+        const target = get().schedules.find((item) => item.id === id);
+        if (!target) return;
+        const nextTitle =
+          patch.title !== undefined
+            ? patch.title.trim().slice(0, SCHEDULE_TITLE_MAX) || target.title
+            : target.title;
+        const nextRepeat = patch.repeat ?? target.repeat;
+        const updated: ScheduleItem = {
+          ...target,
+          ...patch,
+          title: nextTitle,
+          timeOfDay:
+            patch.timeOfDay !== undefined
+              ? normalizeTimeOfDay(patch.timeOfDay)
+              : target.timeOfDay,
+          date:
+            nextRepeat === 'once'
+              ? (patch.date ?? target.date ?? toLocalDateKey())
+              : patch.date,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
+        }));
+        await upsertSchedule(updated);
+      },
+
+      toggleScheduleEnabled: async (id) => {
+        const target = get().schedules.find((item) => item.id === id);
+        if (!target) return;
+        const updated: ScheduleItem = {
+          ...target,
+          enabled: !target.enabled,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
+        }));
+        await upsertSchedule(updated);
+      },
+
+      markScheduleDoneToday: async (id, dateKey = toLocalDateKey()) => {
+        const target = get().schedules.find((item) => item.id === id);
+        if (!target) return;
+        const prevDates = target.completedDates ?? [];
+        const exists = prevDates.includes(dateKey);
+        const completedDates = exists
+          ? prevDates.filter((d) => d !== dateKey)
+          : [...prevDates, dateKey];
+        const updated: ScheduleItem = {
+          ...target,
+          completedDates,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
+        }));
+        await upsertSchedule(updated);
+      },
+
+      markScheduleTriggeredToday: async (id, dateKey = toLocalDateKey()) => {
+        const target = get().schedules.find((item) => item.id === id);
+        if (!target || target.lastTriggeredDate === dateKey) return;
+        const updated: ScheduleItem = {
+          ...target,
+          lastTriggeredDate: dateKey,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
+        }));
+        await upsertSchedule(updated);
+      },
+
+      removeSchedule: async (id) => {
+        set((s) => ({ schedules: s.schedules.filter((item) => item.id !== id) }));
+        await deleteSchedule(id);
+      },
+
+      addFocusLog: async (input) => {
+        const note = input.note.trim().slice(0, FOCUS_LOG_NOTE_MAX);
+        const durationSec =
+          Number.isFinite(input.durationSec) && input.durationSec > 0
+            ? Math.round(input.durationSec)
+            : 0;
+        if (!note && durationSec <= 0) return null;
+        const now = Date.now();
+        const entry: FocusLogEntry = {
+          id: crypto.randomUUID(),
+          date: input.date ?? toLocalDateKey(new Date(now)),
+          createdAt: now,
+          durationSec,
+          mode: input.mode,
+          note,
+          linkedTodoId: input.linkedTodoId,
+          linkedTodoTitle: input.linkedTodoTitle,
+          sceneId: input.sceneId,
+          companionPack: input.companionPack,
+        };
+        set((s) => ({ focusLogs: sortFocusLogs([entry, ...s.focusLogs]) }));
+        await upsertFocusLog(entry);
+        return entry;
+      },
+
+      removeFocusLog: async (id) => {
+        set((s) => ({ focusLogs: s.focusLogs.filter((entry) => entry.id !== id) }));
+        await deleteFocusLog(id);
       },
 
       cancelPendingBuffers: () => {

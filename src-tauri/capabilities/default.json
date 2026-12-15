@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for Lo-Fi Chill Space desktop window",
-  "windows": ["main"],
+  "description": "Default capability for Lo-Fi Chill Space desktop and Q-pet windows",
+  "windows": ["main", "pet"],
   "permissions": [
     "core:default",
     "core:window:allow-set-always-on-top",
@@ -14,6 +14,7 @@
     "core:window:allow-show",
     "core:window:allow-hide",
     "core:window:allow-set-focus",
-    "core:window:allow-unminimize"
+    "core:window:allow-unminimize",
+    "core:window:allow-start-dragging"
   ]
 }

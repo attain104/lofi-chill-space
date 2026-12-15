@@ -19,6 +19,7 @@ export interface InsightsSyncResult {
 
 export function useInsightsSync(loading: boolean): InsightsSyncResult {
   const syncFocusMinutes = useBondStore((s) => s.syncFocusMinutes);
+  const evaluateProgressFromSessions = useBondStore((s) => s.evaluateProgressFromSessions);
 
   const [analytics, setAnalytics] = useState<FocusAnalytics | null>(null);
   const [achievements, setAchievements] = useState<EvaluatedAchievement[]>([]);
@@ -47,10 +48,11 @@ export function useInsightsSync(loading: boolean): InsightsSyncResult {
     setAnalytics(nextAnalytics);
     setAchievements(evaluated);
     void syncFocusMinutes(nextAnalytics.totalDurationSec);
+    void evaluateProgressFromSessions(mergedSessions);
     if (newlyUnlocked.length > 0) {
       setToastQueue((prev) => [...prev, ...newlyUnlocked]);
     }
-  }, [syncFocusMinutes]);
+  }, [syncFocusMinutes, evaluateProgressFromSessions]);
 
   useEffect(() => {
     return sessionTracker.subscribe((snap) => {

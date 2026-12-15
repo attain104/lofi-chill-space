@@ -2,6 +2,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import type { WeatherSnapshot } from '../../engines/weatherThemeEngine';
 import { Surface } from '../ui';
+import { AiSettingsSection } from './AiSettingsSection';
 import { BackupRestoreSection } from './BackupRestoreSection';
 import { ClockIdleSection } from './ClockIdleSection';
 import { CompanionLampSection } from './CompanionLampSection';
@@ -13,6 +14,8 @@ export interface SpaceSettingsPopoverProps {
   weather: WeatherSnapshot | null;
   weatherLoading: boolean;
   weatherError: string | null;
+  isDesktop?: boolean;
+  onEnterPetMode?: () => void;
   onRefreshWeather: (city: string) => void;
   onDataRestored: () => Promise<void>;
   onClose: () => void;
@@ -23,6 +26,8 @@ export function SpaceSettingsPopover({
   weather,
   weatherLoading,
   weatherError,
+  isDesktop = false,
+  onEnterPetMode,
   onRefreshWeather,
   onDataRestored,
   onClose,
@@ -55,7 +60,13 @@ export function SpaceSettingsPopover({
 
         <VoiceSettingsSection palette={palette} />
 
-        <ClockIdleSection palette={palette} />
+        <AiSettingsSection palette={palette} />
+
+        <ClockIdleSection
+          palette={palette}
+          isDesktop={isDesktop}
+          onEnterPetMode={onEnterPetMode}
+        />
 
         <BackupRestoreSection palette={palette} onDataRestored={onDataRestored} />
       </Surface>

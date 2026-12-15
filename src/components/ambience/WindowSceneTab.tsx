@@ -1,14 +1,19 @@
-import { Lock, Trash2, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { Lock, Sparkles, Trash2, Upload } from 'lucide-react';
 import { SCENE_UNLOCK_LEVELS } from '../../config/companionStory';
+import { getSceneUnlockRequirement } from '../../config/milestones';
 import type { ThemePalette } from '../../config/themes';
+import { useBondStore } from '../../store';
 import type { AmbienceAssetMeta, AmbienceSettings, BuiltinBackgroundId } from '../../types';
 import { AnalogSlider, Button, cn, TactileSwitch } from '../ui';
 
-const BUILTIN_BACKGROUNDS: Array<{
+interface SceneOption {
   id: BuiltinBackgroundId;
   label: string;
   thumb?: string;
-}> = [
+}
+
+const PASTORAL_BACKGROUNDS: SceneOption[] = [
   { id: 'none', label: '纯色静室' },
   { id: 'window-rain', label: '窗畔细雨', thumb: '/art/scenes/window-rain.webp' },
   { id: 'misty-hills', label: '薄雾远山', thumb: '/art/scenes/misty-hills.webp' },
@@ -16,6 +21,33 @@ const BUILTIN_BACKGROUNDS: Array<{
   { id: 'starlit-horizon', label: '暮夜星野', thumb: '/art/scenes/starlit-horizon.webp' },
   { id: 'sakura-dusk', label: '樱吹暮色', thumb: '/art/scenes/sakura-dusk.webp' },
   { id: 'hearth-cabin', label: '冬夜暖炉', thumb: '/art/scenes/hearth-cabin.webp' },
+  {
+    id: 'summer-fireworks-town',
+    label: '夏夜花火',
+    thumb: '/art/scenes/summer-fireworks-town.webp',
+  },
+  {
+    id: 'autumn-maple-rain',
+    label: '初秋枫雨',
+    thumb: '/art/scenes/autumn-maple-rain.webp',
+  },
+];
+
+const URBAN_BACKGROUNDS: SceneOption[] = [
+  { id: 'urban-neon-rain', label: '霓虹雨夜', thumb: '/art/scenes/urban-neon-rain.webp' },
+  { id: 'cinema-dusk-rooftop', label: '天台暮幕', thumb: '/art/scenes/cinema-dusk-rooftop.webp' },
+  { id: 'dawn-metro-bay', label: '海湾晨轨', thumb: '/art/scenes/dawn-metro-bay.webp' },
+  { id: 'midnight-snow-tower', label: '雪夜都会', thumb: '/art/scenes/midnight-snow-tower.webp' },
+  { id: 'blue-hour-harbor', label: '蓝调港湾', thumb: '/art/scenes/blue-hour-harbor.webp' },
+  {
+    id: 'midnight-film-skyline',
+    label: '午夜影院',
+    thumb: '/art/scenes/midnight-film-skyline.webp',
+  },
+];
+
+const HIDDEN_SPECIAL_BACKGROUNDS: SceneOption[] = [
+  { id: 'dawn-cloud-sea', label: '黎明云海', thumb: '/art/scenes/dawn-cloud-sea.webp' },
 ];
 
 interface WindowSceneTabProps {
@@ -38,65 +70,125 @@ export function WindowSceneTab({
   onDeleteAsset,
 }: WindowSceneTabProps) {
   void palette;
+  const unlockedScenes = useBondStore((s) => s.progress.unlockedScenes);
+  const unlockedMilestones = useBondStore((s) => s.progress.unlockedMilestones ?? []);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
+
   const activeBuiltin = settings.builtinImageId;
   const hasVisualBg = Boolean(settings.customImageAssetId) || activeBuiltin !== 'none';
+
+  const isSceneLocked = (sceneId: BuiltinBackgroundId): boolean => {
+    const req = getSceneUnlockRequirement(sceneId);
+    const legacyLevel = SCENE_UNLOCK_LEVELS[sceneId];
+    if (!req && legacyLevel === undefined) return false;
+    if (unlockedScenes.includes(sceneId)) return false;
+    if (req && unlockedMilestones.includes(req.milestoneId)) return false;
+    if (legacyLevel !== undefined && bondLevel >= legacyLevel) return false;
+    return true;
+  };
+
+  const renderSceneGrid = (items: SceneOption[]) => (
+    <div className="grid grid-cols-4 gap-1.5">
+      {items.map((bg) => {
+        const req = getSceneUnlockRequirement(bg.id);
+        const legacyLevel = SCENE_UNLOCK_LEVELS[bg.id];
+        const locked = isSceneLocked(bg.id);
+        const selected = !settings.customImageAssetId && activeBuiltin === bg.id;
+        const shortBadge = req
+          ? req.shortBadge
+          : legacyLevel !== undefined
+            ? `Lv.${legacyLevel}`
+            : '';
+        const lockTitle = req
+          ? `${bg.label} · ${req.unlockHint}`
+          : legacyLevel !== undefined
+            ? `${bg.label} · 羁绊 Lv.${legacyLevel} 解锁`
+            : bg.label;
+
+        return (
+          <button
+            key={bg.id}
+            type="button"
+            disabled={locked}
+            onClick={() => {
+              if (locked) return;
+              onUpdateSettings({ builtinImageId: bg.id, customImageAssetId: null });
+            }}
+            className="group flex flex-col items-center gap-1 text-[10px] disabled:cursor-not-allowed"
+            title={locked ? lockTitle : bg.label}
+          >
+            <div
+              className={cn(
+                'relative w-full h-10 rounded-ctl border overflow-hidden flex items-center justify-center transition-all bg-bg',
+                selected ? 'border-accent ring-1 ring-accent/70' : 'border-edge',
+                locked && 'opacity-60',
+              )}
+            >
+              {bg.thumb && !brokenThumbs[bg.id] ? (
+                <img
+                  src={bg.thumb}
+                  alt={bg.label}
+                  onError={() =>
+                    setBrokenThumbs((prev) => (prev[bg.id] ? prev : { ...prev, [bg.id]: true }))
+                  }
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="opacity-50 text-muted text-[9.5px]">
+                  {bg.id === 'none' ? '纯' : bg.label.slice(0, 2)}
+                </span>
+              )}
+              {locked && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[9px] font-mono text-white gap-0.5 px-1">
+                  <Lock className="w-2.5 h-2.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">{shortBadge}</span>
+                </span>
+              )}
+            </div>
+            <span
+              className={cn(
+                'truncate max-w-full',
+                selected ? 'text-accent-ink font-medium' : 'text-muted',
+              )}
+            >
+              {bg.label.slice(0, 4)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs text-muted">手绘水粉窗外风景</span>
+        <span className="text-xs text-muted">田园书房 · 水粉窗景</span>
         <Button variant="outline" size="xs" leading={Upload} onClick={onUploadImage}>
           自定义壁纸
         </Button>
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5">
-        {BUILTIN_BACKGROUNDS.map((bg) => {
-          const reqLevel = SCENE_UNLOCK_LEVELS[bg.id] ?? 1;
-          const locked = bondLevel < reqLevel;
-          const selected = !settings.customImageAssetId && activeBuiltin === bg.id;
-          return (
-            <button
-              key={bg.id}
-              type="button"
-              disabled={locked}
-              onClick={() => {
-                if (locked) return;
-                onUpdateSettings({ builtinImageId: bg.id, customImageAssetId: null });
-              }}
-              className="group flex flex-col items-center gap-1 text-[10px] disabled:cursor-not-allowed"
-              title={locked ? `${bg.label} · 羁绊 Lv.${reqLevel} 解锁` : bg.label}
-            >
-              <div
-                className={cn(
-                  'relative w-full h-10 rounded-ctl border overflow-hidden flex items-center justify-center transition-all bg-bg',
-                  selected ? 'border-accent ring-1 ring-accent/70' : 'border-edge',
-                  locked && 'opacity-55',
-                )}
-              >
-                {bg.thumb ? (
-                  <img src={bg.thumb} alt={bg.label} className="w-full h-full object-cover" />
-                ) : (
-                  <span className="opacity-45 text-muted">纯</span>
-                )}
-                {locked && (
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[9px] font-mono text-white gap-0.5">
-                    <Lock className="w-2.5 h-2.5" strokeWidth={1.75} />
-                    Lv.{reqLevel}
-                  </span>
-                )}
-              </div>
-              <span
-                className={cn(
-                  'truncate max-w-full',
-                  selected ? 'text-accent-ink font-medium' : 'text-muted',
-                )}
-              >
-                {bg.label.slice(0, 4)}
-              </span>
-            </button>
-          );
-        })}
+      {renderSceneGrid(PASTORAL_BACKGROUNDS)}
+
+      <div className="space-y-1.5 pt-2 border-t border-edge">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted">现代都市 · 电影窗景</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-selected text-accent-ink">
+            绘里推荐
+          </span>
+        </div>
+        {renderSceneGrid(URBAN_BACKGROUNDS)}
+      </div>
+
+      <div className="space-y-1.5 pt-2 border-t border-edge">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 text-xs text-muted">
+            <Sparkles className="w-3 h-3 text-accent-ink" strokeWidth={1.75} />
+            隐藏限定 · 晨曦秘境
+          </span>
+          <span className="text-[10px] text-muted">21 天打卡解锁</span>
+        </div>
+        {renderSceneGrid(HIDDEN_SPECIAL_BACKGROUNDS)}
       </div>
 
       {imageAssets.length > 0 && (

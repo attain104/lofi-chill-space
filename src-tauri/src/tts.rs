@@ -387,7 +387,26 @@ fn xml_escape(text: &str) -> String {
     out
 }
 
-fn build_edge_ssml(text: &str, voice: &str, rate: &str, pitch: &str) -> String {
+fn normalize_edge_style(style: Option<&str>) -> Option<String> {
+    let trimmed = style?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "general" || lower == "neutral" {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn build_edge_ssml_with_style(
+    text: &str,
+    voice: &str,
+    rate: &str,
+    pitch: &str,
+    style: Option<&str>,
+    style_degree: Option<f32>,
+) -> String {
     let full_voice = xml_escape(&format_edge_voice(voice));
     let escaped_text = xml_escape(text);
     let safe_rate = xml_escape(if rate.trim().is_empty() {
@@ -400,11 +419,36 @@ fn build_edge_ssml(text: &str, voice: &str, rate: &str, pitch: &str) -> String {
     } else {
         pitch.trim()
     });
+    let prosody = format!(
+        "<prosody pitch='{}' rate='{}' volume='+0%'>{}</prosody>",
+        safe_pitch, safe_rate, escaped_text
+    );
+
+    if let Some(active_style) = normalize_edge_style(style) {
+        let safe_style = xml_escape(&active_style);
+        let degree_attr = match style_degree {
+            Some(deg) if deg.is_finite() => {
+                format!(" styledegree='{:.2}'", deg.clamp(0.01, 2.0))
+            }
+            _ => String::new(),
+        };
+        return format!(
+            "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='https://www.w3.org/2001/mstts' xml:lang='en-US'>\
+             <voice name='{}'><mstts:express-as style='{}'{}>{}</mstts:express-as></voice></speak>",
+            full_voice, safe_style, degree_attr, prosody
+        );
+    }
+
     format!(
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>\
-         <voice name='{}'><prosody pitch='{}' rate='{}' volume='+0%'>{}</prosody></voice></speak>",
-        full_voice, safe_pitch, safe_rate, escaped_text
+         <voice name='{}'>{}</voice></speak>",
+        full_voice, prosody
     )
+}
+
+#[cfg(test)]
+fn build_edge_ssml(text: &str, voice: &str, rate: &str, pitch: &str) -> String {
+    build_edge_ssml_with_style(text, voice, rate, pitch, None, None)
 }
 
 fn date_to_edge_string() -> String {
@@ -427,6 +471,8 @@ async fn run_edge_tts_once(
     voice: &str,
     rate: &str,
     pitch: &str,
+    style: Option<&str>,
+    style_degree: Option<f32>,
 ) -> Result<Vec<u8>, (String, Option<i64>)> {
     let url = build_ws_url();
     let mut req = url
@@ -491,7 +537,7 @@ async fn run_edge_tts_once(
         .await
         .map_err(|e| (format!("发送语音配置失败: {}", e), None))?;
 
-    let ssml = build_edge_ssml(text, voice, rate, pitch);
+    let ssml = build_edge_ssml_with_style(text, voice, rate, pitch, style, style_degree);
     let req_id = Uuid::new_v4().simple().to_string();
     let ssml_msg = format!(
         "X-RequestId:{}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:{}Z\r\nPath:ssml\r\n\r\n{}",
@@ -563,6 +609,29 @@ pub struct EdgeTtsRequest {
     pub voice: String,
     pub rate: Option<String>,
     pub pitch: Option<String>,
+    pub style: Option<String>,
+    pub style_degree: Option<f32>,
+}
+
+async fn run_edge_tts_with_skew_retry(
+    text: &str,
+    voice: &str,
+    rate: &str,
+    pitch: &str,
+    style: Option<&str>,
+    style_degree: Option<f32>,
+) -> Result<Vec<u8>, String> {
+    match run_edge_tts_once(text, voice, rate, pitch, style, style_degree).await {
+        Ok(bytes) => Ok(bytes),
+        Err((_err_msg, Some(new_skew))) => {
+            // Auto-correct local clock skew from Microsoft's HTTP Date header and retry once!
+            CLOCK_SKEW_SECS.store(new_skew, Ordering::Relaxed);
+            run_edge_tts_once(text, voice, rate, pitch, style, style_degree)
+                .await
+                .map_err(|(e, _)| e)
+        }
+        Err((err_msg, None)) => Err(err_msg),
+    }
 }
 
 #[tauri::command]
@@ -573,25 +642,30 @@ pub async fn synthesize_edge_tts(req: EdgeTtsRequest) -> Result<TtsAudioResult, 
     }
     let rate = req.rate.as_deref().unwrap_or("+0%");
     let pitch = req.pitch.as_deref().unwrap_or("+0Hz");
+    let active_style = normalize_edge_style(req.style.as_deref());
 
-    match run_edge_tts_once(trimmed, &req.voice, rate, pitch).await {
-        Ok(bytes) => Ok(TtsAudioResult {
-            mime_type: "audio/mpeg".to_string(),
-            audio_base64: B64.encode(&bytes),
-        }),
-        Err((_err_msg, Some(new_skew))) => {
-            // Auto-correct local clock skew from Microsoft's HTTP Date header and retry once!
-            CLOCK_SKEW_SECS.store(new_skew, Ordering::Relaxed);
-            let retry_bytes = run_edge_tts_once(trimmed, &req.voice, rate, pitch)
-                .await
-                .map_err(|(e, _)| e)?;
-            Ok(TtsAudioResult {
-                mime_type: "audio/mpeg".to_string(),
-                audio_base64: B64.encode(&retry_bytes),
-            })
+    let bytes = match run_edge_tts_with_skew_retry(
+        trimmed,
+        &req.voice,
+        rate,
+        pitch,
+        active_style.as_deref(),
+        req.style_degree,
+    )
+    .await
+    {
+        Ok(audio) => audio,
+        Err(_err) if active_style.is_some() => {
+            // Gracefully fall back to plain prosody if Edge rejects <mstts:express-as> for this voice
+            run_edge_tts_with_skew_retry(trimmed, &req.voice, rate, pitch, None, None).await?
         }
-        Err((err_msg, None)) => Err(err_msg),
-    }
+        Err(err) => return Err(err),
+    };
+
+    Ok(TtsAudioResult {
+        mime_type: "audio/mpeg".to_string(),
+        audio_base64: B64.encode(&bytes),
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -605,8 +679,103 @@ pub struct HttpTtsRequest {
     pub voice: Option<String>,
     pub text: String,
     pub speed: Option<f32>,
-    /** Optional JSON body template for custom-post with {{text}} placeholder */
+    /** Optional emotion / instruct hints for Route B & Route C expressive TTS */
+    pub emotion: Option<String>,
+    pub instruct: Option<String>,
+    /** Optional reference audio path & transcript for local voice cloning (Route C) */
+    pub ref_audio: Option<String>,
+    pub ref_text: Option<String>,
+    /** Optional JSON body template for custom-post with {{text}}, {{emotion}}, {{voice}}, {{ref_audio}}, {{ref_text}} */
     pub custom_body_template: Option<String>,
+}
+
+fn json_escape_inner(raw: &str) -> String {
+    let quoted = serde_json::to_string(raw).unwrap_or_else(|_| format!("\"{}\"", raw));
+    quoted[1..quoted.len().saturating_sub(1)].to_string()
+}
+
+fn render_custom_post_template(tpl: &str, req: &HttpTtsRequest, trimmed_text: &str) -> String {
+    let emotion = req
+        .emotion
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("neutral");
+    let instruct = req
+        .instruct
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(emotion);
+    let voice = req.voice.as_deref().map(str::trim).unwrap_or("");
+    let model = req.model.as_deref().map(str::trim).unwrap_or("");
+    let ref_audio = req.ref_audio.as_deref().map(str::trim).unwrap_or("");
+    let ref_text = req.ref_text.as_deref().map(str::trim).unwrap_or("");
+    let speed = format!("{:.2}", req.speed.unwrap_or(1.0).clamp(0.5, 2.0));
+
+    tpl.replace("{{text}}", &json_escape_inner(trimmed_text))
+        .replace("{{emotion}}", &json_escape_inner(emotion))
+        .replace("{{instruct}}", &json_escape_inner(instruct))
+        .replace("{{voice}}", &json_escape_inner(voice))
+        .replace("{{model}}", &json_escape_inner(model))
+        .replace("{{ref_audio}}", &json_escape_inner(ref_audio))
+        .replace("{{ref_text}}", &json_escape_inner(ref_text))
+        .replace("{{speed}}", &speed)
+}
+
+fn render_custom_get_url(endpoint: &str, req: &HttpTtsRequest, trimmed_text: &str) -> String {
+    let emotion = req
+        .emotion
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("neutral");
+    let instruct = req
+        .instruct
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(emotion);
+    let voice = req.voice.as_deref().map(str::trim).unwrap_or("");
+    let model = req.model.as_deref().map(str::trim).unwrap_or("");
+    let ref_audio = req.ref_audio.as_deref().map(str::trim).unwrap_or("");
+    let ref_text = req.ref_text.as_deref().map(str::trim).unwrap_or("");
+    let speed = format!("{:.2}", req.speed.unwrap_or(1.0).clamp(0.5, 2.0));
+
+    let has_text_placeholder = endpoint.contains("{{text}}");
+    let substituted = endpoint
+        .replace("{{text}}", &urlencoding_encode(trimmed_text))
+        .replace("{{emotion}}", &urlencoding_encode(emotion))
+        .replace("{{instruct}}", &urlencoding_encode(instruct))
+        .replace("{{voice}}", &urlencoding_encode(voice))
+        .replace("{{model}}", &urlencoding_encode(model))
+        .replace("{{ref_audio}}", &urlencoding_encode(ref_audio))
+        .replace("{{ref_text}}", &urlencoding_encode(ref_text))
+        .replace("{{speed}}", &urlencoding_encode(&speed));
+
+    if has_text_placeholder {
+        substituted
+    } else if substituted.contains('?') {
+        format!("{}&text={}", substituted, urlencoding_encode(trimmed_text))
+    } else {
+        format!("{}?text={}", substituted, urlencoding_encode(trimmed_text))
+    }
+}
+
+fn normalize_openai_tts_endpoint(endpoint: &str) -> String {
+    let trimmed = endpoint.trim().trim_end_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.ends_with("/audio/speech")
+        || lower.ends_with("/tts")
+        || lower.ends_with("/t2a_v2")
+        || lower.ends_with("/speech")
+    {
+        return trimmed.to_string();
+    }
+    if lower.ends_with("/v1") {
+        return format!("{}/audio/speech", trimmed);
+    }
+    format!("{}/v1/audio/speech", trimmed)
 }
 
 #[tauri::command]
@@ -624,14 +793,7 @@ pub async fn synthesize_http_tts(req: HttpTtsRequest) -> Result<TtsAudioResult, 
 
     let resp = match req.mode.as_str() {
         "custom-get" => {
-            let encoded = urlencoding_encode(trimmed);
-            let final_url = if endpoint.contains("{{text}}") {
-                endpoint.replace("{{text}}", &encoded)
-            } else if endpoint.contains('?') {
-                format!("{}&text={}", endpoint, encoded)
-            } else {
-                format!("{}?text={}", endpoint, encoded)
-            };
+            let final_url = render_custom_get_url(endpoint, &req, trimmed);
             let mut rb = client.get(&final_url);
             if let Some(key) = req.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
                 rb = rb.bearer_auth(key);
@@ -653,18 +815,29 @@ pub async fn synthesize_http_tts(req: HttpTtsRequest) -> Result<TtsAudioResult, 
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                let escaped_json_str = serde_json::to_string(trimmed)
-                    .unwrap_or_else(|_| format!("\"{}\"", trimmed));
-                let inner = &escaped_json_str[1..escaped_json_str.len().saturating_sub(1)];
-                tpl.replace("{{text}}", inner)
+                render_custom_post_template(tpl, &req, trimmed)
             } else {
-                serde_json::json!({
+                let mut obj = serde_json::json!({
                     "text": trimmed,
                     "text_lang": "zh",
                     "voice": req.voice.as_deref().unwrap_or(""),
                     "speed": req.speed.unwrap_or(1.0),
-                })
-                .to_string()
+                });
+                if let Some(map) = obj.as_object_mut() {
+                    if let Some(emo) = req.emotion.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        map.insert("emotion".to_string(), serde_json::json!(emo));
+                    }
+                    if let Some(ins) = req.instruct.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        map.insert("instruct".to_string(), serde_json::json!(ins));
+                    }
+                    if let Some(ra) = req.ref_audio.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        map.insert("ref_audio_path".to_string(), serde_json::json!(ra));
+                    }
+                    if let Some(rt) = req.ref_text.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        map.insert("prompt_text".to_string(), serde_json::json!(rt));
+                    }
+                }
+                obj.to_string()
             };
             rb.body(body_json)
                 .send()
@@ -672,27 +845,59 @@ pub async fn synthesize_http_tts(req: HttpTtsRequest) -> Result<TtsAudioResult, 
                 .map_err(|e| format!("请求自定义 POST TTS 失败: {}", e))?
         }
         _ => {
-            // Default: OpenAI-compatible POST /v1/audio/speech (works with OpenAI, SiliconFlow CosyVoice, Fish proxy, etc.)
-            let final_url = if endpoint.ends_with("/audio/speech") || endpoint.ends_with("/tts") {
-                endpoint.to_string()
-            } else {
-                format!("{}/v1/audio/speech", endpoint.trim_end_matches('/'))
+            // Default: OpenAI-compatible POST /v1/audio/speech (OpenAI, SiliconFlow CosyVoice, Fish proxy, etc.)
+            let final_url = normalize_openai_tts_endpoint(endpoint);
+            let build_payload = |include_instruct: bool| {
+                let mut payload = serde_json::json!({
+                    "model": req.model.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("FunAudioLLM/CosyVoice2-0.5B"),
+                    "input": trimmed,
+                    "voice": req.voice.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("FunAudioLLM/CosyVoice2-0.5B:anna"),
+                    "response_format": "mp3",
+                    "speed": req.speed.unwrap_or(1.0),
+                });
+                if include_instruct {
+                    if let Some(ins) = req.instruct.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        if let Some(map) = payload.as_object_mut() {
+                            map.insert("instructions".to_string(), serde_json::json!(ins));
+                        }
+                    }
+                }
+                payload
             };
+
+            let has_instruct = req
+                .instruct
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .is_some();
+
             let mut rb = client.post(&final_url);
             if let Some(key) = req.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
                 rb = rb.bearer_auth(key);
             }
-            let payload = serde_json::json!({
-                "model": req.model.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("FunAudioLLM/CosyVoice2-0.5B"),
-                "input": trimmed,
-                "voice": req.voice.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("FunAudioLLM/CosyVoice2-0.5B:anna"),
-                "response_format": "mp3",
-                "speed": req.speed.unwrap_or(1.0),
-            });
-            rb.json(&payload)
+            let first_resp = rb
+                .json(&build_payload(has_instruct))
                 .send()
                 .await
-                .map_err(|e| format!("请求 OpenAI 兼容 TTS 失败: {}", e))?
+                .map_err(|e| format!("请求 OpenAI 兼容 TTS 失败: {}", e))?;
+
+            if has_instruct
+                && (first_resp.status() == reqwest::StatusCode::BAD_REQUEST
+                    || first_resp.status() == reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+            {
+                let mut retry_rb = client.post(&final_url);
+                if let Some(key) = req.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+                    retry_rb = retry_rb.bearer_auth(key);
+                }
+                retry_rb
+                    .json(&build_payload(false))
+                    .send()
+                    .await
+                    .map_err(|e| format!("请求 OpenAI 兼容 TTS 失败: {}", e))?
+            } else {
+                first_resp
+            }
         }
     };
 
@@ -789,6 +994,78 @@ mod tests {
         assert!(ssml.contains("A &amp; B &lt;test&gt;"));
     }
 
+    #[test]
+    fn build_edge_ssml_with_style_wraps_express_as_and_skips_general() {
+        let styled = build_edge_ssml_with_style(
+            "窗外在下雨",
+            "zh-CN-XiaoyiNeural",
+            "-2%",
+            "+0Hz",
+            Some("gentle"),
+            Some(1.15),
+        );
+        assert!(styled.contains("xmlns:mstts='https://www.w3.org/2001/mstts'"));
+        assert!(styled.contains("<mstts:express-as style='gentle' styledegree='1.15'>"));
+        assert!(styled.contains("</mstts:express-as></voice>"));
+
+        let general = build_edge_ssml_with_style(
+            "窗外在下雨",
+            "zh-CN-XiaoyiNeural",
+            "+0%",
+            "+0Hz",
+            Some("general"),
+            Some(1.0),
+        );
+        assert!(!general.contains("mstts:express-as"));
+
+        let escaped = build_edge_ssml_with_style(
+            "测试",
+            "zh-CN-XiaoxiaoNeural",
+            "+0%",
+            "-4Hz",
+            Some("calm'&<x>"),
+            Some(9.0),
+        );
+        assert!(escaped.contains("style='calm&apos;&amp;&lt;x&gt;'"));
+        assert!(escaped.contains("styledegree='2.00'"));
+    }
+
+    #[test]
+    fn renders_http_tts_placeholders_safely() {
+        let req = HttpTtsRequest {
+            mode: "custom-post".to_string(),
+            endpoint: "http://127.0.0.1:9880/tts".to_string(),
+            api_key: None,
+            model: Some("cosyvoice2".to_string()),
+            voice: Some("eri_v1".to_string()),
+            text: "她说\"先歇会儿\"".to_string(),
+            speed: Some(0.95),
+            emotion: Some("calm".to_string()),
+            instruct: Some("用冷静克制的语气".to_string()),
+            ref_audio: Some("C:\\voices\\eri.wav".to_string()),
+            ref_text: Some("参考台词".to_string()),
+            custom_body_template: None,
+        };
+        let tpl = r#"{"text":"{{text}}","emotion":"{{emotion}}","voice":"{{voice}}","ref_audio":"{{ref_audio}}","ref_text":"{{ref_text}}"}"#;
+        let rendered = render_custom_post_template(tpl, &req, &req.text);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&rendered).expect("rendered template must remain valid JSON");
+        assert_eq!(parsed["text"], "她说\"先歇会儿\"");
+        assert_eq!(parsed["emotion"], "calm");
+        assert_eq!(parsed["voice"], "eri_v1");
+        assert_eq!(parsed["ref_audio"], "C:\\voices\\eri.wav");
+        assert_eq!(parsed["ref_text"], "参考台词");
+
+        let get_url = render_custom_get_url(
+            "http://127.0.0.1:9880/tts?text={{text}}&emotion={{emotion}}&voice={{voice}}",
+            &req,
+            "hello world",
+        );
+        assert!(get_url.contains("text=hello%20world"));
+        assert!(get_url.contains("emotion=calm"));
+        assert!(get_url.contains("voice=eri_v1"));
+    }
+
     #[tokio::test]
     #[ignore]
     async fn live_edge_tts_synthesizes_xiaoyi_mp3() {
@@ -797,6 +1074,8 @@ mod tests {
             voice: "zh-CN-XiaoyiNeural".to_string(),
             rate: Some("-4%".to_string()),
             pitch: Some("+0Hz".to_string()),
+            style: None,
+            style_degree: None,
         })
         .await
         .expect("Edge Neural TTS live synthesis should succeed");

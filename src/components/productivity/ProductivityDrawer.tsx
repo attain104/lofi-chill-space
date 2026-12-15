@@ -1,12 +1,14 @@
 import { useMemo } from 'react';
-import { BookOpenText, ListTodo, StickyNote, X } from 'lucide-react';
+import { BookOpenText, CalendarClock, ListTodo, StickyNote, X } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { useProductivityStore } from '../../store';
 import type { BuiltinBackgroundId } from '../../types';
 import type { ProductivityTab } from '../../types/ui';
+import { toLocalDateKey } from '../../utils/date';
 import { IconButton, SegmentedControl, Surface } from '../ui';
 import { DiaryPanel } from './DiaryPanel';
 import { MemoPanel } from './MemoPanel';
+import { SchedulePanel } from './SchedulePanel';
 import { TodoPanel } from './TodoPanel';
 
 export type { ProductivityTab };
@@ -34,19 +36,50 @@ export function ProductivityDrawer({
   onDiaryDateChange,
   onClose,
 }: ProductivityDrawerProps) {
+  const todayKey = toLocalDateKey();
+  const activeScheduleCount = useProductivityStore((s) =>
+    s.schedules.reduce(
+      (n, item) => n + (item.enabled && !item.completedDates?.includes(todayKey) ? 1 : 0),
+      0,
+    ),
+  );
   const openCount = useProductivityStore((s) =>
     s.todos.reduce((n, t) => n + (t.completed ? 0 : 1), 0),
   );
   const memoCount = useProductivityStore((s) => s.memos.length);
+  const todayLogsCount = useProductivityStore((s) =>
+    s.focusLogs.reduce((n, log) => n + (log.date === todayKey ? 1 : 0), 0),
+  );
   const diaryCount = useProductivityStore((s) => s.diaries.length);
 
   const tabOptions = useMemo(
     () => [
-      { value: 'todos' as const, label: '待办', icon: ListTodo, badge: openCount > 0 ? openCount : undefined },
-      { value: 'memos' as const, label: '便签', icon: StickyNote, badge: memoCount > 0 ? memoCount : undefined },
-      { value: 'diary' as const, label: '日记', icon: BookOpenText, badge: diaryCount > 0 ? diaryCount : undefined },
+      {
+        value: 'schedule' as const,
+        label: '日程',
+        icon: CalendarClock,
+        badge: activeScheduleCount > 0 ? activeScheduleCount : undefined,
+      },
+      {
+        value: 'todos' as const,
+        label: '待办',
+        icon: ListTodo,
+        badge: openCount > 0 ? openCount : undefined,
+      },
+      {
+        value: 'memos' as const,
+        label: '便签',
+        icon: StickyNote,
+        badge: memoCount > 0 ? memoCount : undefined,
+      },
+      {
+        value: 'diary' as const,
+        label: '记录',
+        icon: BookOpenText,
+        badge: todayLogsCount > 0 ? todayLogsCount : diaryCount > 0 ? diaryCount : undefined,
+      },
     ],
-    [openCount, memoCount, diaryCount],
+    [activeScheduleCount, openCount, memoCount, todayLogsCount, diaryCount],
   );
 
   return (
@@ -54,20 +87,20 @@ export function ProductivityDrawer({
       as="aside"
       level="dialog"
       role="complementary"
-      aria-label="待办清单、随手便签与窗前日记"
-      className="cs-panel-enter fixed top-14 sm:top-16 right-[var(--cs-gap-edge)] z-[35] flex w-[21.5rem] max-w-[calc(100vw-20px)] flex-col select-text"
+      aria-label="日程提醒、待办清单、随手便签与专注记录"
+      className="cs-panel-enter fixed top-14 sm:top-16 right-[var(--cs-gap-edge)] z-[35] flex w-[23rem] max-w-[calc(100vw-20px)] flex-col select-text"
       style={{ maxHeight: 'calc(100vh - 8.5rem)' }}
     >
-      {/* Header + 3 tabs */}
+      {/* Header + 4 clean tabs */}
       <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 border-b border-edge">
         <SegmentedControl
           value={tab}
           onChange={onTabChange}
           options={tabOptions}
           variant="groove"
-          size="sm"
+          size="xs"
           block
-          aria-label="生产力抽屉分类"
+          aria-label="效率工具箱分类"
           className="flex-1 min-w-0"
         />
 
@@ -82,7 +115,9 @@ export function ProductivityDrawer({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
-        {tab === 'todos' ? (
+        {tab === 'schedule' ? (
+          <SchedulePanel palette={palette} />
+        ) : tab === 'todos' ? (
           <TodoPanel palette={palette} />
         ) : tab === 'memos' ? (
           <MemoPanel palette={palette} />

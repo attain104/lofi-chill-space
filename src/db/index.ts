@@ -7,4 +7,6 @@ export * from './memosRepo';
 export * from './companionRepo';
 export * from './diariesRepo';
 export * from './voiceCacheRepo';
+export * from './schedulesRepo';
+export * from './focusLogsRepo';
 export * from './backup';

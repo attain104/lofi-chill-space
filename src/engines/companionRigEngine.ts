@@ -2,6 +2,7 @@ import {
   DEFAULT_LAYER_VISIBILITY,
   type RigLayerVisibility,
   type RigManifest,
+  type RigMotionType,
   type RigParams,
 } from './companionRigTypes';
 import { DeskAtmosphereRenderer } from './rig/atmosphereRenderer';
@@ -9,24 +10,39 @@ import { RigBehaviorController } from './rig/behaviorController';
 import { HairPhysicsSimulator } from './rig/hairPhysics';
 import {
   collectManifestUrls,
+  DEFAULT_RIG_MOTION_ENVELOPE,
+  DEFAULT_WARM_BEHAVIOR_PROFILE,
+  ERI_COOL_BEHAVIOR_PROFILE,
   ERI_RIG_MANIFEST,
+  ERI_RIG_MOTION_ENVELOPE,
   getRigManifest,
+  isDeskPropUnlocked,
   listRigPacks,
   preloadRigAssets,
+  resolveCompanionPackScene,
+  resolveDeskPropState,
   RIG_PACKS,
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
 } from './rig/manifest';
 import { clamp } from './rig/mathAndSpring';
-import { renderRigHierarchy } from './rig/rigRenderer';
+import { getActiveDeskProps, renderRigHierarchy } from './rig/rigRenderer';
 
 export {
   XIAOYU_RIG_MANIFEST,
   ERI_RIG_MANIFEST,
+  DEFAULT_RIG_MOTION_ENVELOPE,
+  ERI_RIG_MOTION_ENVELOPE,
+  DEFAULT_WARM_BEHAVIOR_PROFILE,
+  ERI_COOL_BEHAVIOR_PROFILE,
   RIG_PACKS,
   listRigPacks,
   getRigManifest,
+  resolveCompanionPackScene,
+  isDeskPropUnlocked,
+  resolveDeskPropState,
+  getActiveDeskProps,
   collectManifestUrls,
   preloadRigAssets,
   type CompanionRuntimeState,
@@ -42,16 +58,17 @@ export class CompanionRigEngine {
   private time = 0;
   private lampFade: number | null = null;
 
-  private readonly behavior = new RigBehaviorController();
+  private readonly behavior: RigBehaviorController;
   private readonly hairPhysics = new HairPhysicsSimulator();
   private readonly atmosphere: DeskAtmosphereRenderer;
 
   constructor(manifest: RigManifest = XIAOYU_RIG_MANIFEST) {
     this.manifest = manifest;
+    this.behavior = new RigBehaviorController(manifest.behaviorProfile);
     this.atmosphere = new DeskAtmosphereRenderer(this.manifest);
   }
 
-  triggerMotion(type: 'nod' | 'tilt' | 'hop' | 'breeze') {
+  triggerMotion(type: RigMotionType) {
     this.behavior.triggerMotion(type);
   }
 
@@ -73,11 +90,8 @@ export class CompanionRigEngine {
     const vis: RigLayerVisibility = dbg?.visibility ?? DEFAULT_LAYER_VISIBILITY;
 
     // 1-2) Compute target parameters, autonomous state machines & smooth interpolation
-    const { params, talkVowel, hopOffsetY, extraBreeze } = this.behavior.step(
-      dt,
-      this.time,
-      state,
-    );
+    const { params, talkVowel, hopOffsetY, extraBreeze, adjustGlassesWeight } =
+      this.behavior.step(dt, this.time, state);
 
     // 3) Step secondary hair spring physics driven by head velocity + window breeze
     const requestedHair = this.manifest.hairstyles[state.hairstyle] ?? this.manifest.hairstyles.bun;
@@ -119,13 +133,14 @@ export class CompanionRigEngine {
       hairPhysics: hairOutput,
       talkVowel,
       hopOffsetY,
+      adjustGlassesWeight,
       time: this.time,
       lampFade: this.lampFade,
       manualMode,
       vis,
     });
 
-    // ---- LAYER D: Warm brass desk lamp light cone, subtle rim warmth & live tea steam ----
+    // ---- LAYER D: Warm desk lamp light cone, subtle rim warmth & live tea steam ----
     this.atmosphere.renderDeskAtmosphere(ctx, this.time, state, dt, hasBreakBody, hasLitDesk);
   }
 }

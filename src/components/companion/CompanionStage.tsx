@@ -4,19 +4,24 @@ import type { CompanionDialogue } from '../../config/companionDialogues';
 import type { ThemePalette } from '../../config/themes';
 import {
   getRigManifest,
+  isDeskPropUnlocked,
   listRigPacks,
   preloadRigAssets,
+  resolveCompanionPackScene,
+  resolveDeskPropState,
   type LoadedRigAssets,
 } from '../../engines/companionRigEngine';
 import {
   DEFAULT_LAYER_VISIBILITY,
   DEFAULT_RIG_PARAMS,
+  type DeskPropSpec,
   type RigDebugOverrides,
   type RigExpressionId,
   type RigHairstyleId,
+  type RigMotionType,
   type RigPoseId,
 } from '../../engines/companionRigTypes';
-import { useSpaceStore } from '../../store';
+import { useAmbienceStore, useBondStore, useSpaceStore } from '../../store';
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
@@ -45,6 +50,7 @@ export interface CompanionStageProps {
   timerPhase: 'focus' | 'break';
   /** External ephemeral dialogue (e.g., focus start or To-Do completion) */
   whisperEvent: CompanionDialogue | null;
+  weatherLabel?: string | null;
   debugOpen: boolean;
   onDebugOpenChange: (open: boolean) => void;
   onToggleLamp: (nextLit: boolean) => void;
@@ -64,6 +70,8 @@ function resolveLampLit(
     theme === 'night' ||
     sceneId === 'starlit-horizon' ||
     sceneId === 'hearth-cabin' ||
+    sceneId === 'urban-neon-rain' ||
+    sceneId === 'midnight-snow-tower' ||
     hour >= 19 ||
     hour < 6
   );
@@ -82,6 +90,7 @@ export const CompanionStage = memo(function CompanionStage({
   timerStatus,
   timerPhase,
   whisperEvent,
+  weatherLabel = null,
   debugOpen,
   onDebugOpenChange,
   onToggleLamp,
@@ -91,17 +100,22 @@ export const CompanionStage = memo(function CompanionStage({
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
+  const deskPropStates = useSpaceStore((s) => s.settings.deskPropStates);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
+  const setDeskPropState = useSpaceStore((s) => s.setDeskPropState);
+  const unlockedMilestones = useBondStore((s) => s.progress.unlockedMilestones);
+  const unlockedProps = useBondStore((s) => s.progress.unlockedProps);
   const activeManifest = useMemo(() => getRigManifest(companionPack), [companionPack]);
   const availablePacks = useMemo(() => listRigPacks(), []);
 
-  // Contextual hover tag ("✎ 装扮") shown after hovering Xiaoyu for 600ms
+  // Contextual hover tag ("✎ 装扮") shown after hovering companion for 600ms
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
   const [dressTagHovered, setDressTagHovered] = useState(false);
   const [dressTagVisible, setDressTagVisible] = useState(false);
 
   const [debugPoseOverride, setDebugPoseOverride] = useState<RigPoseId | null>(null);
   const [debugExprOverride, setDebugExprOverride] = useState<RigExpressionId | null>(null);
+  const [debugPreviewAllProps, setDebugPreviewAllProps] = useState(false);
   const [debugOverrides, setDebugOverrides] = useState<RigDebugOverrides>(() => ({
     enabled: false,
     autoBlink: true,
@@ -114,14 +128,67 @@ export const CompanionStage = memo(function CompanionStage({
   const [fps, setFps] = useState<number>(60);
   const [pendingMotion, setPendingMotion] = useState<{
     id: number;
-    type: 'nod' | 'tilt' | 'hop' | 'breeze';
+    type: RigMotionType;
   } | null>(null);
   const motionSeqRef = useRef<number>(1);
+  const propLineIdxRef = useRef<Record<string, number>>({});
+  const suppressNextWhisperMotionRef = useRef(false);
+  const propExprTimerRef = useRef<number | null>(null);
+  const [propExprOverride, setPropExprOverride] = useState<RigExpressionId | null>(null);
+  const [aiExprOverride, setAiExprOverride] = useState<RigExpressionId | null>(null);
+  const [mergedWhisperEvent, setMergedWhisperEvent] = useState<CompanionDialogue | null>(
+    whisperEvent,
+  );
 
-  const triggerMotion = useCallback((type: 'nod' | 'tilt' | 'hop' | 'breeze') => {
+  useEffect(() => {
+    if (whisperEvent) {
+      suppressNextWhisperMotionRef.current = false;
+      setMergedWhisperEvent(whisperEvent);
+    }
+  }, [whisperEvent]);
+
+  useEffect(() => {
+    if (propExprTimerRef.current !== null) {
+      window.clearTimeout(propExprTimerRef.current);
+      propExprTimerRef.current = null;
+    }
+    setPropExprOverride(null);
+    setAiExprOverride(null);
+    setMergedWhisperEvent(null);
+  }, [activeManifest.id]);
+
+  useEffect(() => {
+    return () => {
+      if (propExprTimerRef.current !== null) {
+        window.clearTimeout(propExprTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerMotion = useCallback((type: RigMotionType) => {
     motionSeqRef.current += 1;
     setPendingMotion({ id: motionSeqRef.current, type });
   }, []);
+
+  const handleDialogueMotion = useCallback(
+    (type: RigMotionType) => {
+      if (suppressNextWhisperMotionRef.current) {
+        suppressNextWhisperMotionRef.current = false;
+        return;
+      }
+      const profile = activeManifest.behaviorProfile;
+      if (type === 'nod' && profile?.defaultReplyMotion) {
+        triggerMotion(profile.defaultReplyMotion);
+        return;
+      }
+      if (type === 'hop' && profile?.defaultCheerMotion) {
+        triggerMotion(profile.defaultCheerMotion);
+        return;
+      }
+      triggerMotion(type);
+    },
+    [activeManifest, triggerMotion],
+  );
 
   // Preload all 0px-aligned RGBA WebP rig layers for the active companion theme pack
   useEffect(() => {
@@ -147,7 +214,7 @@ export const CompanionStage = memo(function CompanionStage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible, debugOpen, onDebugOpenChange]);
 
-  // Show contextual "✎ 装扮" tag after hovering Xiaoyu for 600ms
+  // Show contextual "✎ 装扮" tag after hovering companion for 600ms
   useEffect(() => {
     if (debugOpen || !visible) {
       setDressTagVisible(false);
@@ -193,26 +260,67 @@ export const CompanionStage = memo(function CompanionStage({
     handleCloseBubble,
   } = useCompanionDialogue({
     visible,
+    packId: activeManifest.id,
     isBreakActive,
     theme,
     presetId,
     sceneId,
     musicPlaying,
-    whisperEvent,
-    onTriggerMotion: triggerMotion,
+    weatherLabel,
+    whisperEvent: mergedWhisperEvent,
+    onTriggerMotion: handleDialogueMotion,
+    onAiExpression: setAiExprOverride,
     onBreakReply,
   });
 
   const autoExpression: RigExpressionId = useMemo(() => {
     if (isDoze) return 'sleepy';
-    if (replyText) return 'happy';
-    if (activeBubble) return isBreakActive ? 'happy' : 'blush';
-    if (isBreakActive) return 'happy';
+    if (propExprOverride) return propExprOverride;
+    if (aiExprOverride && activeBubble) return aiExprOverride;
+    const profile = activeManifest.behaviorProfile;
+    if (replyText) return profile?.defaultReplyExpression ?? 'happy';
+    if (activeBubble) {
+      return isBreakActive
+        ? (profile?.defaultBreakExpression ?? 'happy')
+        : (profile?.defaultChatExpression ?? 'blush');
+    }
+    if (isBreakActive) return profile?.defaultBreakExpression ?? 'happy';
     return 'calm';
-  }, [isDoze, replyText, activeBubble, isBreakActive]);
+  }, [isDoze, propExprOverride, aiExprOverride, activeManifest, replyText, activeBubble, isBreakActive]);
 
   const activeExpression: RigExpressionId =
     debugOpen && debugExprOverride ? debugExprOverride : autoExpression;
+
+  const unlockedPropIds = useMemo(() => {
+    const set = new Set<string>();
+    const unlockAll = debugOpen && debugPreviewAllProps;
+    for (const prop of activeManifest.deskProps ?? []) {
+      if (
+        isDeskPropUnlocked(
+          prop,
+          activeManifest.id,
+          unlockedMilestones,
+          unlockedProps,
+          unlockAll,
+        )
+      ) {
+        set.add(prop.id);
+      }
+    }
+    return set;
+  }, [activeManifest, unlockedMilestones, unlockedProps, debugOpen, debugPreviewAllProps]);
+
+  const loadedPropIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const prop of activeManifest.deskProps ?? []) {
+      const stateKey = resolveDeskPropState(prop, activeManifest.id, deskPropStates);
+      const url = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
+      if (url && assets.images.has(url)) {
+        set.add(prop.id);
+      }
+    }
+    return set;
+  }, [activeManifest, deskPropStates, assets]);
 
   const loadedBodyPoses = useMemo(() => {
     const set = new Set<RigPoseId>();
@@ -248,6 +356,18 @@ export const CompanionStage = memo(function CompanionStage({
           ? { voice: { ...currentVoice, edgeVoice: nextManifest.recommendedEdgeVoice! } }
           : {}),
       });
+      const amb = useAmbienceStore.getState();
+      if (!amb.settings.customImageAssetId) {
+        const unlocked = useBondStore.getState().progress.unlockedScenes;
+        const recommendedScene = resolveCompanionPackScene(
+          amb.settings.builtinImageId,
+          nextPackId,
+          unlocked,
+        );
+        if (recommendedScene) {
+          amb.updateSettings({ builtinImageId: recommendedScene });
+        }
+      }
     },
     [updateSpaceSettings],
   );
@@ -261,6 +381,50 @@ export const CompanionStage = memo(function CompanionStage({
       }
     },
     [lampLit, onToggleLamp, handleOpenChat],
+  );
+
+  const handleHitProp = useCallback(
+    (prop: DeskPropSpec) => {
+      const currentKey = resolveDeskPropState(prop, activeManifest.id, deskPropStates);
+      const order = prop.stateOrder.length > 0 ? prop.stateOrder : [prop.defaultState];
+      const curIdx = order.indexOf(currentKey);
+      const nextKey = order[(curIdx + 1) % order.length] ?? prop.defaultState;
+
+      if (order.length > 1) {
+        setDeskPropState(activeManifest.id, prop.id, nextKey);
+      }
+
+      const clickMotion =
+        prop.motionOnClick ?? activeManifest.behaviorProfile?.defaultReplyMotion ?? 'nod';
+      triggerMotion(clickMotion);
+
+      if (prop.expressionOnClick) {
+        if (propExprTimerRef.current !== null) {
+          window.clearTimeout(propExprTimerRef.current);
+        }
+        setPropExprOverride(prop.expressionOnClick);
+        propExprTimerRef.current = window.setTimeout(() => {
+          setPropExprOverride(null);
+          propExprTimerRef.current = null;
+        }, 3600);
+      }
+
+      const lines =
+        prop.interactionLines?.[nextKey] ?? prop.interactionLines?.[prop.defaultState];
+      if (lines && lines.length > 0) {
+        const lineKey = `${activeManifest.id}:${prop.id}:${nextKey}`;
+        const nextLineIdx = propLineIdxRef.current[lineKey] ?? 0;
+        propLineIdxRef.current[lineKey] = (nextLineIdx + 1) % lines.length;
+        const text = lines[nextLineIdx]!;
+        suppressNextWhisperMotionRef.current = true;
+        setMergedWhisperEvent({
+          id: `prop-${activeManifest.id}-${prop.id}-${nextKey}-${Date.now()}`,
+          tag: prop.label,
+          text,
+        });
+      }
+    },
+    [activeManifest, deskPropStates, setDeskPropState, triggerMotion],
   );
 
   if (!visible) return null;
@@ -292,12 +456,15 @@ export const CompanionStage = memo(function CompanionStage({
         filterCss={companionFilter}
         debugOverrides={debugOpen ? debugOverrides : null}
         pendingMotion={pendingMotion}
+        deskPropStates={deskPropStates}
+        unlockedPropIds={unlockedPropIds}
         onHitTarget={handleHitTarget}
+        onHitProp={handleHitProp}
         onHoverTargetChange={setHoverTarget}
         onFpsUpdate={debugOpen ? setFps : undefined}
       />
 
-      {/* Subtle music floating notes near Xiaoyu when Lo-Fi plays */}
+      {/* Subtle music floating notes near companion when Lo-Fi plays */}
       {musicPlaying && activePose !== 'doze' && (
         <div
           aria-hidden="true"
@@ -318,9 +485,10 @@ export const CompanionStage = memo(function CompanionStage({
         </div>
       )}
 
-      {/* Handwritten Stationery Dialogue Bubble floating cleanly beside Xiaoyu */}
+      {/* Handwritten Stationery Dialogue Bubble floating cleanly beside companion */}
       {activeBubble && (
         <CompanionBubble
+          companionName={activeManifest.characterName}
           dialogue={activeBubble}
           replyText={replyText}
           bubbleSticky={bubbleSticky}
@@ -334,7 +502,7 @@ export const CompanionStage = memo(function CompanionStage({
         />
       )}
 
-      {/* Contextual Hover Tag ("✎ 装扮") beside Xiaoyu after 600ms hover (SPEC §3.1) */}
+      {/* Contextual Hover Tag ("✎ 装扮") beside companion after 600ms hover (SPEC §3.1) */}
       {!debugOpen && dressTagVisible && (
         <div
           className="fixed left-[60%] top-[62%] z-[18] cs-panel-enter"
@@ -373,6 +541,12 @@ export const CompanionStage = memo(function CompanionStage({
             lampLit={lampLit}
             loadedBodyPoses={loadedBodyPoses}
             loadedHairstyles={loadedHairstyles}
+            deskPropStates={deskPropStates}
+            unlockedPropIds={unlockedPropIds}
+            loadedPropIds={loadedPropIds}
+            previewAllProps={debugPreviewAllProps}
+            onTogglePreviewAllProps={() => setDebugPreviewAllProps((prev) => !prev)}
+            onInteractProp={handleHitProp}
             overrides={debugOverrides}
             fps={fps}
             onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
@@ -393,6 +567,7 @@ export const CompanionStage = memo(function CompanionStage({
             onClose={() => {
               setDebugPoseOverride(null);
               setDebugExprOverride(null);
+              setDebugPreviewAllProps(false);
               setDebugOverrides((ov) => ({ ...ov, enabled: false }));
               onDebugOpenChange(false);
             }}

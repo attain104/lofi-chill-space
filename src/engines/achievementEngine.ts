@@ -90,37 +90,92 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     unitLabel: '次',
     badgeKey: 'feather',
   },
+  // Long-horizon achievements (10h -> 100h, 21-day streak, 100 Pomodoros)
+  {
+    id: 'deep_focus_10h',
+    title: '十时守望',
+    description: '累计专注陪伴时长达到 10 小时，在窗前稳步走过最初的十时之约。',
+    hidden: false,
+    target: 36_000,
+    unitLabel: '秒',
+    badgeKey: 'clock',
+  },
+  {
+    id: 'deep_focus_35h',
+    title: '深潜旅人',
+    description: '累计专注陪伴时长达到 35 小时，安静早已成为日常的底气。',
+    hidden: false,
+    target: 126_000,
+    unitLabel: '秒',
+    badgeKey: 'compass',
+  },
+  {
+    id: 'deep_focus_100h',
+    title: '百时常明',
+    description: '累计专注陪伴时长达到 100 小时，四季窗景皆为你的坚持作证。',
+    hidden: false,
+    target: 360_000,
+    unitLabel: '秒',
+    badgeKey: 'sparkles',
+  },
+  {
+    id: 'steady_21_days',
+    title: '廿一朝暮',
+    description: '累计在 21 个不同日期回到窗前，将专注酿成细水长流的习惯。',
+    hidden: false,
+    target: 21,
+    unitLabel: '天',
+    badgeKey: 'flame',
+  },
+  {
+    id: 'pomodoro_100',
+    title: '百颗番茄',
+    description: '累计完整达成 100 轮番茄钟或正计时专注目标。',
+    hidden: false,
+    target: 100,
+    unitLabel: '轮目标',
+    badgeKey: 'sparkles',
+  },
 ];
 
 export interface AchievementContextData {
   sessions: FocusSession[];
 }
 
+function safeSec(durationSec: number): number {
+  return Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+}
+
 function computeProgressById(id: string, ctx: AchievementContextData): number {
   switch (id) {
     case 'first_chill_session':
-      return ctx.sessions.filter((s) => s.durationSec >= 10).length > 0 ? 1 : 0;
+      return ctx.sessions.filter((s) => safeSec(s.durationSec) >= 10).length > 0 ? 1 : 0;
 
     case 'first_pomodoro_goal':
+    case 'pomodoro_100':
       return ctx.sessions.filter((s) => s.completedGoal).length;
 
     case 'deep_focus_30m':
     case 'deep_focus_2h':
-      return ctx.sessions.reduce((sum, s) => sum + s.durationSec, 0);
+    case 'deep_focus_10h':
+    case 'deep_focus_35h':
+    case 'deep_focus_100h':
+      return ctx.sessions.reduce((sum, s) => sum + safeSec(s.durationSec), 0);
 
     case 'steady_7_days':
-      return new Set(ctx.sessions.map((s) => s.date)).size;
+    case 'steady_21_days':
+      return new Set(ctx.sessions.filter((s) => Boolean(s.date)).map((s) => s.date)).size;
 
     case 'scene_explorer':
       return new Set(
         ctx.sessions
-          .filter((s) => s.durationSec >= 15 && s.sceneId && s.sceneId !== 'none')
+          .filter((s) => safeSec(s.durationSec) >= 15 && s.sceneId && s.sceneId !== 'none')
           .map((s) => s.sceneId),
       ).size;
 
     case 'night_lamp_companion': {
       const hasNight = ctx.sessions.some((s) => {
-        if (s.durationSec < 30) return false;
+        if (safeSec(s.durationSec) < 30) return false;
         const hour = new Date(s.startTime).getHours();
         return hour >= 22 || hour < 4;
       });
@@ -129,7 +184,7 @@ function computeProgressById(id: string, ctx: AchievementContextData): number {
 
     case 'zero_interruption_flow': {
       const hasFlow = ctx.sessions.some(
-        (s) => s.durationSec >= 20 * 60 && s.interruptions === 0,
+        (s) => safeSec(s.durationSec) >= 20 * 60 && s.interruptions === 0,
       );
       return hasFlow ? 1 : 0;
     }

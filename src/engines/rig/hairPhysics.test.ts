@@ -67,6 +67,30 @@ describe('HairPhysicsSimulator & Spring1D', () => {
     expect(longBackPeak).toBeLessThan(bunBackPeak);
   });
 
+  it('keeps Canvas 2D rotation sign coherent with horizontal sway under head inertia', () => {
+    const sim = new HairPhysicsSimulator();
+    let peakSwayX = 0;
+    let peakSideRot = 0;
+
+    // Turning head RIGHT (headVelX > 0) -> hair tips lag LEFT (swayX < 0 AND Canvas +y-down rot > 0)
+    for (let i = 1; i <= 18; i++) {
+      const out = sim.step(
+        0.025,
+        i * 0.025,
+        makeParams({ headX: Math.min(0.6, i * 0.035) }),
+        XIAOYU_RIG_MANIFEST.hairstyles.bun,
+        0,
+        true,
+        false,
+      );
+      peakSwayX = Math.min(peakSwayX, out.bangsSwayX);
+      peakSideRot = Math.max(peakSideRot, out.sideLRot);
+    }
+
+    expect(peakSwayX).toBeLessThan(-0.5);
+    expect(peakSideRot).toBeGreaterThan(0.01);
+  });
+
   it('triggers intermittent window breeze gusts in normal mode but suppresses them under reducedMotion', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.2);
 

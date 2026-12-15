@@ -9,6 +9,7 @@ import type { VoiceRuntimeState } from '../../engines/voiceEngine';
 import { Button, cn, IconButton, Surface } from '../ui';
 
 interface CompanionBubbleProps {
+  companionName?: string;
   dialogue: CompanionDialogue;
   replyText: string | null;
   bubbleSticky: boolean;
@@ -22,6 +23,7 @@ interface CompanionBubbleProps {
 }
 
 export function CompanionBubble({
+  companionName = COMPANION_NAME,
   dialogue,
   replyText,
   bubbleSticky,
@@ -38,7 +40,7 @@ export function CompanionBubble({
 
   return (
     <section
-      aria-label="小屿对话气泡"
+      aria-label={`${companionName}对话气泡`}
       className="fixed top-[4.5rem] left-1/2 -translate-x-1/2 md:top-[15%] md:left-[61.5%] md:translate-x-0 z-[25] pointer-events-none flex justify-center w-[min(90vw,21rem)]"
     >
       <Surface
@@ -65,7 +67,7 @@ export function CompanionBubble({
               <Feather className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
             )}
             <span className="font-serif text-[13px] font-medium tracking-wider text-ink">
-              {COMPANION_NAME}
+              {companionName}
             </span>
             <span className="opacity-35 text-muted">·</span>
             <span className="text-[10.5px] tracking-widest uppercase px-1.5 py-0.5 rounded bg-selected text-accent-ink">
@@ -79,10 +81,10 @@ export function CompanionBubble({
               label={voiceRuntime.speaking ? '停止朗读' : '朗读这句话'}
               title={
                 voiceRuntime.loading
-                  ? '正在合成小屿语音...'
+                  ? `正在合成${companionName}语音...`
                   : voiceRuntime.speaking
                     ? '停止朗读'
-                    : '让小屿朗读这句'
+                    : `让${companionName}朗读这句`
               }
               size="sm"
               active={speakActive}

@@ -5,31 +5,46 @@ import {
   type CompanionDialogue,
   type DialogueChoice,
 } from '../../config/companionDialogues';
+import { aiDialogueEngine, type AiDialogueTrigger } from '../../engines/aiDialogueEngine';
+import type { RigExpressionId, RigMotionType } from '../../engines/companionRigTypes';
+import { pluginHost } from '../../engines/pluginHost';
 import { voiceEngine, type VoiceRuntimeState } from '../../engines/voiceEngine';
-import { useSpaceStore } from '../../store';
-import type { AmbiencePresetId, BuiltinBackgroundId, SpaceTheme } from '../../types';
+import { useBondStore, useProductivityStore, useSpaceStore } from '../../store';
+import type {
+  AmbiencePresetId,
+  BuiltinBackgroundId,
+  CompanionPackId,
+  SpaceTheme,
+  VoiceEmotion,
+} from '../../types';
 
 interface UseCompanionDialogueOptions {
   visible: boolean;
+  packId?: CompanionPackId;
   isBreakActive: boolean;
   theme: SpaceTheme;
   presetId: AmbiencePresetId;
   sceneId: BuiltinBackgroundId;
   musicPlaying: boolean;
+  weatherLabel?: string | null;
   whisperEvent: CompanionDialogue | null;
-  onTriggerMotion: (type: 'nod' | 'tilt' | 'hop' | 'breeze') => void;
+  onTriggerMotion: (type: RigMotionType) => void;
+  onAiExpression?: (expression: RigExpressionId | null) => void;
   onBreakReply?: () => void;
 }
 
 export function useCompanionDialogue({
   visible,
+  packId = 'xiaoyu',
   isBreakActive,
   theme,
   presetId,
   sceneId,
   musicPlaying,
+  weatherLabel = null,
   whisperEvent,
   onTriggerMotion,
+  onAiExpression,
   onBreakReply,
 }: UseCompanionDialogueOptions) {
   const [activeBubble, setActiveBubble] = useState<CompanionDialogue | null>(null);
@@ -42,7 +57,12 @@ export function useCompanionDialogue({
   const voiceSettingsRef = useRef(voiceSettings);
   voiceSettingsRef.current = voiceSettings;
 
+  const aiSettings = useSpaceStore((s) => s.settings.ai);
+  const aiSettingsRef = useRef(aiSettings);
+  aiSettingsRef.current = aiSettings;
+
   const lastTopicIdRef = useRef<string | null>(null);
+  const aiRequestSeqRef = useRef(0);
   const prevBreakActiveRef = useRef(false);
   const rewardedThisBreakRef = useRef(false);
   const bubbleAutoHideRef = useRef<number | null>(null);
@@ -78,10 +98,26 @@ export function useCompanionDialogue({
   );
 
   const speakBubbleLine = useCallback(
-    (text: string, options: { sticky: boolean; autoHideMs: number; force?: boolean }) => {
+    (
+      text: string,
+      options: {
+        sticky: boolean;
+        autoHideMs: number;
+        force?: boolean;
+        emotion?: VoiceEmotion;
+      },
+    ) => {
       const vs = voiceSettingsRef.current;
       const shouldUseVoice =
         Boolean(options.force) || (vs.enabled && vs.autoSpeakBubbles && vs.provider !== 'off');
+      const resolvedEmotion: VoiceEmotion =
+        options.emotion ?? (packId === 'eri' ? 'cool' : 'warm');
+
+      pluginHost.emit('companion:speak', {
+        packId,
+        text,
+        emotion: resolvedEmotion,
+      });
 
       clearSpeakTimer();
 
@@ -96,12 +132,15 @@ export function useCompanionDialogue({
           bubbleAutoHideRef.current = window.setTimeout(() => {
             setActiveBubble(null);
             setReplyText(null);
+            onAiExpression?.(null);
           }, Math.max(options.autoHideMs, 14_000));
         }
 
         void voiceEngine
           .speak(text, effectiveSettings, {
             force: options.force,
+            packId,
+            emotion: resolvedEmotion,
             allowBrowserFallback: true,
             onStart: () => setSpeaking(true),
             onEnd: () => {
@@ -111,6 +150,7 @@ export function useCompanionDialogue({
                 bubbleAutoHideRef.current = window.setTimeout(() => {
                   setActiveBubble(null);
                   setReplyText(null);
+                  onAiExpression?.(null);
                 }, 2800);
               }
             },
@@ -129,37 +169,122 @@ export function useCompanionDialogue({
         bubbleAutoHideRef.current = window.setTimeout(() => {
           setActiveBubble(null);
           setReplyText(null);
+          onAiExpression?.(null);
         }, options.autoHideMs);
       }
     },
-    [clearAutoHide, clearSpeakTimer, pulseSpeaking],
+    [clearAutoHide, clearSpeakTimer, pulseSpeaking, packId, onAiExpression],
   );
 
   const showBubble = useCallback(
-    (dialogue: CompanionDialogue, sticky: boolean, autoHideMs = 6000) => {
+    (
+      dialogue: CompanionDialogue,
+      sticky: boolean,
+      autoHideMs = 6000,
+      emotion?: VoiceEmotion,
+    ) => {
       clearAutoHide();
       lastTopicIdRef.current = dialogue.id;
       setActiveBubble(dialogue);
       setReplyText(null);
       setBubbleSticky(sticky);
-      speakBubbleLine(dialogue.text, { sticky, autoHideMs });
+      speakBubbleLine(dialogue.text, { sticky, autoHideMs, emotion });
     },
     [clearAutoHide, speakBubbleLine],
+  );
+
+  const tryAiDialogue = useCallback(
+    async (
+      trigger: AiDialogueTrigger,
+      fallback: () => CompanionDialogue,
+      sticky: boolean,
+      autoHideMs: number,
+    ) => {
+      const ai = aiSettingsRef.current;
+      const shouldUseAi =
+        Boolean(ai?.enabled) &&
+        (trigger === 'chat' || (trigger === 'break' && ai?.autoTriggerOnBreak !== false));
+
+      if (!shouldUseAi) {
+        onAiExpression?.(null);
+        showBubble(fallback(), sticky, autoHideMs);
+        return;
+      }
+
+      const seq = ++aiRequestSeqRef.current;
+      const prod = useProductivityStore.getState();
+      const bond = useBondStore.getState().progress;
+      const activeTodoTitle = prod.activeTodoId
+        ? (prod.todos.find((t) => t.id === prod.activeTodoId)?.title ?? null)
+        : null;
+
+      const res = await aiDialogueEngine.generateDialogue(
+        {
+          packId,
+          trigger,
+          localHour: new Date().getHours(),
+          theme,
+          sceneId,
+          weatherLabel,
+          activeTodoTitle,
+          todayPomodoros: bond.completedPomodoros,
+          bondLevel: bond.bondLevel,
+        },
+        ai,
+      );
+
+      if (seq !== aiRequestSeqRef.current) return;
+
+      if (res.ok) {
+        onAiExpression?.(res.dialogue.expression);
+        onTriggerMotion(res.dialogue.motion);
+        const aiBubble: CompanionDialogue = {
+          id: `ai-${Date.now()}`,
+          tag: res.dialogue.tag || (trigger === 'break' ? '小憩随聊' : 'AI 伴学'),
+          text: res.dialogue.text,
+        };
+        showBubble(aiBubble, sticky, autoHideMs, res.dialogue.voiceEmotion);
+        return;
+      }
+
+      onAiExpression?.(null);
+      showBubble(fallback(), sticky, autoHideMs);
+    },
+    [packId, theme, sceneId, weatherLabel, onAiExpression, onTriggerMotion, showBubble],
   );
 
   // Immediately clear timers, stop voice, and reset bubble when companion becomes hidden
   useEffect(() => {
     if (!visible) {
+      aiRequestSeqRef.current += 1;
       clearAutoHide();
       clearSpeakTimer();
       voiceEngine.stop();
       setSpeaking(false);
       setActiveBubble(null);
       setReplyText(null);
+      onAiExpression?.(null);
       prevBreakActiveRef.current = false;
       rewardedThisBreakRef.current = false;
     }
-  }, [visible, clearAutoHide, clearSpeakTimer]);
+  }, [visible, clearAutoHide, clearSpeakTimer, onAiExpression]);
+
+  // Reset active bubble cleanly when switching companion persona
+  const prevPackRef = useRef<CompanionPackId>(packId);
+  useEffect(() => {
+    if (prevPackRef.current !== packId) {
+      prevPackRef.current = packId;
+      aiRequestSeqRef.current += 1;
+      clearAutoHide();
+      clearSpeakTimer();
+      voiceEngine.stop();
+      setSpeaking(false);
+      setActiveBubble(null);
+      setReplyText(null);
+      onAiExpression?.(null);
+      lastTopicIdRef.current = null;
+    }
+  }, [packId, clearAutoHide, clearSpeakTimer, onAiExpression]);
 
   // Automatically pop a warm break dialogue when entering Pomodoro break phase
   useEffect(() => {
@@ -169,23 +294,29 @@ export function useCompanionDialogue({
 
     if (!wasBreak && isBreakActive) {
       rewardedThisBreakRef.current = false;
-      const topic = pickBreakDialogue(lastTopicIdRef.current);
-      showBubble(topic, true);
+      void tryAiDialogue(
+        'break',
+        () => pickBreakDialogue(lastTopicIdRef.current, packId),
+        true,
+        12_000,
+      );
       onTriggerMotion('nod');
     } else if (wasBreak && !isBreakActive) {
       rewardedThisBreakRef.current = false;
       clearAutoHide();
       setActiveBubble(null);
       setReplyText(null);
+      onAiExpression?.(null);
     }
-  }, [visible, isBreakActive, showBubble, clearAutoHide, onTriggerMotion]);
+  }, [visible, isBreakActive, packId, tryAiDialogue, clearAutoHide, onTriggerMotion, onAiExpression]);
 
-  // Surface external whisper events (focus start / To-Do completed)
+  // Surface external whisper events (focus start / To-Do completed / prop click / schedule)
   useEffect(() => {
     if (!visible || !whisperEvent) return;
-    showBubble(whisperEvent, false, 4800);
+    onAiExpression?.(null);
+    showBubble(whisperEvent, false, 5200);
     onTriggerMotion('nod');
-  }, [visible, whisperEvent, showBubble, onTriggerMotion]);
+  }, [visible, whisperEvent, showBubble, onTriggerMotion, onAiExpression]);
 
   useEffect(() => {
     return () => {
@@ -197,19 +328,29 @@ export function useCompanionDialogue({
 
   const handleOpenChat = useCallback(() => {
     if (isBreakActive) {
-      const next = pickBreakDialogue(lastTopicIdRef.current);
-      showBubble(next, true);
+      void tryAiDialogue(
+        'break',
+        () => pickBreakDialogue(lastTopicIdRef.current, packId),
+        true,
+        12_000,
+      );
       return;
     }
-    const topic = pickContextualChat({
-      theme,
-      presetId,
-      sceneId,
-      musicPlaying,
-      excludeId: lastTopicIdRef.current,
-    });
-    showBubble(topic, false, 12_000);
-  }, [isBreakActive, theme, presetId, sceneId, musicPlaying, showBubble]);
+    void tryAiDialogue(
+      'chat',
+      () =>
+        pickContextualChat({
+          theme,
+          presetId,
+          sceneId,
+          musicPlaying,
+          packId,
+          excludeId: lastTopicIdRef.current,
+        }),
+      false,
+      12_000,
+    );
+  }, [isBreakActive, theme, presetId, sceneId, musicPlaying, packId, tryAiDialogue]);
 
   const handleChooseReply = useCallback(
     (choice: DialogueChoice) => {
@@ -245,12 +386,14 @@ export function useCompanionDialogue({
   }, [activeBubble, replyText, voiceRuntime.speaking, voiceRuntime.loading, speakBubbleLine, bubbleSticky]);
 
   const handleCloseBubble = useCallback(() => {
+    aiRequestSeqRef.current += 1;
     clearAutoHide();
     voiceEngine.stop();
     setSpeaking(false);
     setActiveBubble(null);
     setReplyText(null);
-  }, [clearAutoHide]);
+    onAiExpression?.(null);
+  }, [clearAutoHide, onAiExpression]);
 
   return {
     activeBubble,

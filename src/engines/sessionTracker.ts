@@ -116,10 +116,18 @@ export class SessionTracker {
   setActiveTimerRunning(running: boolean): void {
     this.isActiveTimerRunning = running;
     if (running) {
+      const now = Date.now();
       if (!this.current) {
         this.openNewSession();
+      } else if (
+        this.lastActivityAt > 0 &&
+        now - this.lastActivityAt >= SESSION_SLEEP_GUARD_MS
+      ) {
+        // Seal stale pre-sleep session before resuming so OS sleep never inflates focus hours
+        void this.sealAndFlush(this.lastActivityAt);
+        this.openNewSession();
       } else {
-        this.lastActivityAt = Date.now();
+        this.lastActivityAt = Math.max(this.lastActivityAt, now);
         this.resetSilenceTimer();
       }
     } else {
@@ -137,14 +145,13 @@ export class SessionTracker {
     }
 
     if (
-      !this.isActiveTimerRunning &&
       this.lastActivityAt > 0 &&
-      now - this.lastActivityAt >= SILENCE_SPLIT_MS
+      (now - this.lastActivityAt >= SESSION_SLEEP_GUARD_MS ||
+        (!this.isActiveTimerRunning && now - this.lastActivityAt >= SILENCE_SPLIT_MS))
     ) {
-      void this.sealAndFlush(this.lastActivityAt).then(() => {
-        this.openNewSession();
-        this.applyInteraction(Date.now());
-      });
+      void this.sealAndFlush(this.lastActivityAt);
+      this.openNewSession();
+      this.applyInteraction(now);
       return;
     }
 
@@ -178,18 +185,22 @@ export class SessionTracker {
       await this.sealAndFlush(this.lastActivityAt);
       return;
     }
-    if (this.isActiveTimerRunning) {
-      this.lastActivityAt = now;
+    const isBackwardsClockSkew = this.lastActivityAt > 0 && now < this.lastActivityAt;
+    if (!isBackwardsClockSkew) {
+      if (this.isActiveTimerRunning) {
+        this.lastActivityAt = now;
+      }
+      const effectiveEnd = Math.max(
+        this.current.startTime,
+        this.current.endTime,
+        this.isActiveTimerRunning ? now : Math.min(now, this.lastActivityAt + SILENCE_SPLIT_MS),
+      );
+      this.current.endTime = effectiveEnd;
+      this.current.durationSec = Math.max(
+        this.current.durationSec,
+        Math.round((this.current.endTime - this.current.startTime) / 1000),
+      );
     }
-    const effectiveEnd = Math.max(
-      this.current.startTime,
-      this.isActiveTimerRunning ? now : Math.min(now, this.lastActivityAt + SILENCE_SPLIT_MS),
-    );
-    this.current.endTime = effectiveEnd;
-    this.current.durationSec = Math.max(
-      0,
-      Math.round((this.current.endTime - this.current.startTime) / 1000),
-    );
 
     const snapshot: FocusSession = { ...this.current };
     this.dirty = false;
@@ -231,11 +242,16 @@ export class SessionTracker {
   private applyInteraction(now: number): void {
     if (!this.current) return;
 
+    if (this.lastActivityAt > 0 && now < this.lastActivityAt) {
+      this.resetSilenceTimer();
+      return;
+    }
+
     this.lastActivityAt = now;
-    this.current.endTime = now;
+    this.current.endTime = Math.max(this.current.endTime, now);
     this.current.durationSec = Math.max(
-      0,
-      Math.round((now - this.current.startTime) / 1000),
+      this.current.durationSec,
+      Math.round((this.current.endTime - this.current.startTime) / 1000),
     );
 
     this.dirty = true;
@@ -247,21 +263,28 @@ export class SessionTracker {
     this.stopTimers();
     if (!this.current) return;
 
+    const sessionToSeal: FocusSession = { ...this.current };
     const end = Math.max(
-      this.current.startTime,
+      sessionToSeal.startTime,
+      sessionToSeal.endTime,
       forcedEndTime ?? this.lastActivityAt ?? Date.now(),
     );
-    this.current.endTime = end;
-    this.current.durationSec = Math.max(0, Math.round((end - this.current.startTime) / 1000));
+    sessionToSeal.endTime = end;
+    sessionToSeal.durationSec = Math.max(
+      sessionToSeal.durationSec,
+      Math.round((end - sessionToSeal.startTime) / 1000),
+    );
 
-    if (this.current.durationSec >= 5 || this.current.completedGoal) {
-      await upsertSession({ ...this.current });
-      this.lastFlushedAt = Date.now();
-    }
-
+    // Clear active session synchronously before awaiting I/O so a newly opened session is never clobbered
     this.current = null;
     this.dirty = false;
     this.emit();
+
+    if (sessionToSeal.durationSec >= 5 || sessionToSeal.completedGoal) {
+      await upsertSession(sessionToSeal);
+      this.lastFlushedAt = Date.now();
+      this.emit();
+    }
   }
 
   private startTimers(): void {
@@ -317,12 +340,16 @@ export class SessionTracker {
         this.isHidden = false;
         if (this.current) {
           const now = Date.now();
-          if (!this.isActiveTimerRunning && now - this.lastActivityAt >= SILENCE_SPLIT_MS) {
-            void this.sealAndFlush(this.lastActivityAt).then(() => {
-              this.openNewSession();
-            });
+          const gapMs = now - this.lastActivityAt;
+          if (
+            this.lastActivityAt > 0 &&
+            (gapMs >= SESSION_SLEEP_GUARD_MS ||
+              (!this.isActiveTimerRunning && gapMs >= SILENCE_SPLIT_MS))
+          ) {
+            void this.sealAndFlush(this.lastActivityAt);
+            this.openNewSession();
           } else {
-            this.lastActivityAt = now;
+            this.lastActivityAt = Math.max(this.lastActivityAt, now);
             this.resetSilenceTimer();
           }
         }

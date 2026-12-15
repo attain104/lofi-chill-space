@@ -1,8 +1,91 @@
-import type { RigHairstyleId } from '../types';
+import type { BuiltinBackgroundId, RigHairstyleId } from '../types';
 
 export type { RigHairstyleId };
 export type RigPoseId = 'idle' | 'focus' | 'break' | 'doze';
-export type RigExpressionId = 'calm' | 'happy' | 'sleepy' | 'surprised' | 'blush';
+export type RigExpressionId =
+  | 'calm'
+  | 'happy'
+  | 'sleepy'
+  | 'surprised'
+  | 'blush'
+  | 'cool'
+  | 'think'
+  | 'smirk';
+export type RigMotionType =
+  | 'nod'
+  | 'tilt'
+  | 'hop'
+  | 'breeze'
+  | 'subtle_nod'
+  | 'glance_away'
+  | 'adjust_glasses';
+
+export interface RigMotionEnvelope {
+  maxHeadShiftX: number;
+  maxHeadShiftY: number;
+  /** Multiplier applied when headY < 0 (looking upward) to keep jaw seated on neck */
+  headPitchUpScale?: number;
+  maxHeadRotRad: number;
+  maxHeadSkewX: number;
+  maxBodyShiftX?: number;
+  maxBodyRotRad?: number;
+  /** Fraction of head shift carried by foreground doze palm to prevent chin clipping */
+  dozeHandHeadFollowX?: number;
+  dozeHandHeadFollowY?: number;
+}
+
+export interface RigBehaviorProfile {
+  archetype: 'warm' | 'cool-rational';
+  idleBlush: number;
+  speakingBlush: number;
+  happyBlush: number;
+  blushMax: number;
+  reactionBlushScale: number;
+  allowHop: boolean;
+  pointerHeadScale: number;
+  pointerTiltScale: number;
+  idleTiltScale: number;
+  musicSwayScale: number;
+  defaultChatExpression: RigExpressionId;
+  defaultReplyExpression: RigExpressionId;
+  defaultBreakExpression: RigExpressionId;
+  defaultOpenChatMotion: RigMotionType;
+  defaultReplyMotion: RigMotionType;
+  defaultCheerMotion: RigMotionType;
+}
+
+export interface DeskPropSpec {
+  id: string;
+  label: string;
+  description: string;
+  layer: 'behind-body' | 'front-desk';
+  hitRect: RigHitRect;
+  /** Optional draw bounding box on 1344x756 logical canvas (defaults to hitRect when omitted) */
+  drawRect?: RigHitRect;
+  defaultState: string;
+  stateOrder: string[];
+  /** Maps state key -> transparent RGBA WebP path (gracefully skipped if file not yet loaded) */
+  stateAssets: Record<string, string>;
+  stateLabels?: Record<string, string>;
+  /** Optional milestone ID required to unlock this interactive prop (undefined = unlocked by default) */
+  unlockMilestoneId?: string;
+  /** Optional reaction lines spoken/shown when switching into a state */
+  interactionLines?: Record<string, string[]>;
+  motionOnClick?: RigMotionType;
+  expressionOnClick?: RigExpressionId;
+  ambientEffect?: 'steam' | 'pulse-red' | 'candle-glow' | 'music-notes' | 'none';
+  effectPivot?: RigPoint;
+}
+
+export interface PetSpriteSet {
+  idle: string;
+  focus: string;
+  break: string;
+  alert: string;
+  sleep: string;
+  cheer?: string;
+  glasses?: string;
+}
 
 export interface RigPoint {
   x: number;
@@ -30,6 +113,8 @@ export interface RigForegroundArms {
   focusPenPivot?: RigPoint;
   /** Isolated raised palm/fingers rendered after head-base in doze pose so cheek never clips palm */
   dozeHand?: string;
+  /** Optional glasses-adjusting foreground hand overlay for cool/rational reaction */
+  adjustGlasses?: string;
 }
 
 export interface RigParams {
@@ -93,12 +178,12 @@ export interface HairStyleAssets {
   label: string;
   back: string;
   bangs: string;
-  sideLeft: string;
-  sideRight: string;
+  sideLeft?: string;
+  sideRight?: string;
   backPivot: RigPoint;
   bangsPivot: RigPoint;
-  sideLeftPivot: RigPoint;
-  sideRightPivot: RigPoint;
+  sideLeftPivot?: RigPoint;
+  sideRightPivot?: RigPoint;
   /** Spring stiffness / damping tuned per hairstyle (long hair is softer & slower) */
   springStiffness: number;
   springDamping: number;
@@ -113,6 +198,7 @@ export interface RigManifest {
   glassesLabel?: string;
   lampLabel?: string;
   recommendedEdgeVoice?: string;
+  recommendedScene?: BuiltinBackgroundId;
   width: number;
   height: number;
   /** Exact horizontal back-edge y of the wooden desk used to clip back hair cleanly behind the desk */
@@ -151,6 +237,14 @@ export interface RigManifest {
     focusBase?: string;
   };
   foregroundArms?: RigForegroundArms;
+  /** Character-specific safe bone transform envelope to prevent jaw/collar clipping */
+  motionEnvelope?: RigMotionEnvelope;
+  /** Character-specific autonomous motion, blush, and expression personality profile */
+  behaviorProfile?: RigBehaviorProfile;
+  /** Interactive desk props registered in 1344x756 logical canvas coordinates */
+  deskProps?: DeskPropSpec[];
+  /** Optional Q-version desktop pet sprite paths */
+  petSprites?: PetSpriteSet;
   head: {
     base: string;
     sclera: string;
@@ -159,10 +253,14 @@ export interface RigManifest {
     eyeHalf: string;
     eyeClosed: string;
     eyeHappy: string;
+    eyeCool?: string;
+    eyeThink?: string;
     mouthMid: string;
     mouthHappy: string;
     mouthTalk: string;
     mouthSurprised: string;
+    mouthSmirk?: string;
+    mouthFlat?: string;
   };
   hairstyles: Partial<Record<RigHairstyleId, HairStyleAssets>> & {
     bun: HairStyleAssets;

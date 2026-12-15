@@ -61,7 +61,8 @@ export class DeskAtmosphereRenderer {
       const glowScale = hasLitDesk ? 0.52 : 1;
       const lx = pivots.lampBulb.x;
       const ly = pivots.lampBulb.y;
-      const lampGrad = ctx.createRadialGradient(lx, ly, 8, lx + 45, ly + 85, 360);
+      const inwardX = lx < W * 0.5 ? 45 : -45;
+      const lampGrad = ctx.createRadialGradient(lx, ly, 8, lx + inwardX, ly + 85, 360);
       lampGrad.addColorStop(0, `rgba(255, 232, 168, ${0.34 * pulse * glowScale})`);
       lampGrad.addColorStop(0.38, `rgba(252, 198, 112, ${0.14 * pulse * glowScale})`);
       lampGrad.addColorStop(1, 'rgba(252, 198, 112, 0)');

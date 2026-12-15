@@ -1,11 +1,14 @@
-import { Copy, Eye, EyeOff, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Copy, Eye, EyeOff, Lock, RotateCcw, Sparkles, Unlock, X } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
+import { resolveDeskPropState } from '../engines/companionRigEngine';
 import type {
+  DeskPropSpec,
   RigDebugOverrides,
   RigExpressionId,
   RigHairstyleId,
   RigLayerVisibility,
   RigManifest,
+  RigMotionType,
   RigParams,
   RigPoseId,
 } from '../engines/companionRigTypes';
@@ -23,6 +26,12 @@ interface RigDebugPanelProps {
   lampLit: boolean;
   loadedHairstyles?: Set<RigHairstyleId>;
   loadedBodyPoses?: Set<RigPoseId>;
+  deskPropStates?: Record<string, string>;
+  unlockedPropIds?: ReadonlySet<string>;
+  loadedPropIds?: ReadonlySet<string>;
+  previewAllProps?: boolean;
+  onTogglePreviewAllProps?: () => void;
+  onInteractProp?: (prop: DeskPropSpec) => void;
   overrides: RigDebugOverrides;
   fps: number;
   onChangePose: (pose: RigPoseId) => void;
@@ -30,7 +39,7 @@ interface RigDebugPanelProps {
   onChangeHairstyle: (hair: RigHairstyleId) => void;
   onToggleGlasses: () => void;
   onToggleLamp: () => void;
-  onTriggerMotion: (motion: 'nod' | 'tilt' | 'hop' | 'breeze') => void;
+  onTriggerMotion: (motion: RigMotionType) => void;
   onUpdateOverrides: (next: RigDebugOverrides) => void;
   onClose: () => void;
 }
@@ -48,6 +57,9 @@ const EXPRESSIONS: Array<{ id: RigExpressionId; label: string }> = [
   { id: 'blush', label: '害羞' },
   { id: 'sleepy', label: '困倦' },
   { id: 'surprised', label: '微惊' },
+  { id: 'cool', label: '冷淡' },
+  { id: 'think', label: '思索' },
+  { id: 'smirk', label: '轻笑' },
 ];
 
 const HAIRSTYLES: Array<{ id: RigHairstyleId; label: string }> = [
@@ -55,9 +67,12 @@ const HAIRSTYLES: Array<{ id: RigHairstyleId; label: string }> = [
   { id: 'long', label: '披肩长发' },
 ];
 
-const MOTIONS: Array<{ id: 'nod' | 'tilt' | 'hop' | 'breeze'; label: string }> = [
+const MOTIONS: Array<{ id: RigMotionType; label: string }> = [
   { id: 'nod', label: '点头' },
+  { id: 'subtle_nod', label: '微颔首' },
   { id: 'tilt', label: '歪头' },
+  { id: 'glance_away', label: '移开视线' },
+  { id: 'adjust_glasses', label: '推眼镜' },
   { id: 'breeze', label: '微风' },
   { id: 'hop', label: '轻跳' },
 ];
@@ -123,6 +138,12 @@ export function RigDebugPanel({
   lampLit,
   loadedHairstyles,
   loadedBodyPoses,
+  deskPropStates,
+  unlockedPropIds,
+  loadedPropIds,
+  previewAllProps,
+  onTogglePreviewAllProps,
+  onInteractProp,
   overrides,
   fps,
   onChangePose,
@@ -354,19 +375,79 @@ export function RigDebugPanel({
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-4 gap-1.5 pt-1">
+          <div className="flex flex-wrap gap-1.5 pt-1">
             {MOTIONS.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => onTriggerMotion(m.id)}
-                className="px-1.5 py-1 rounded-lg text-[11px] bg-ink/5 border border-white/10 text-stone-200 hover:bg-amber-400/20 hover:border-amber-300/50 transition"
+                className="px-2 py-1 rounded-lg text-[11px] bg-ink/5 border border-white/10 text-stone-200 hover:bg-amber-400/20 hover:border-amber-300/50 transition"
               >
                 {m.label}
               </button>
             ))}
           </div>
         </section>
+
+        {/* Interactive Desk Props Preview & State Toggle */}
+        {manifest?.deskProps && manifest.deskProps.length > 0 && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                桌面互动摆件 (DESK PROPS)
+              </h3>
+              {onTogglePreviewAllProps && (
+                <button
+                  type="button"
+                  onClick={onTogglePreviewAllProps}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] border transition ${
+                    previewAllProps
+                      ? 'bg-emerald-400/20 border-emerald-300/60 text-emerald-100'
+                      : 'bg-ink/5 border-white/10 text-stone-300 hover:bg-hover'
+                  }`}
+                  title="预览当前角色全部桌面摆件（忽略里程碑解锁限制）"
+                >
+                  {previewAllProps ? (
+                    <Unlock className="w-2.5 h-2.5" />
+                  ) : (
+                    <Lock className="w-2.5 h-2.5" />
+                  )}
+                  {previewAllProps ? '全部预览中' : '预览全部'}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {manifest.deskProps.map((prop) => {
+                const isUnlocked = unlockedPropIds
+                  ? unlockedPropIds.has(prop.id)
+                  : !prop.unlockMilestoneId;
+                const hasArt = !loadedPropIds || loadedPropIds.has(prop.id);
+                const stateKey = resolveDeskPropState(prop, manifest.id, deskPropStates);
+                const stateLabel = prop.stateLabels?.[stateKey];
+                return (
+                  <button
+                    key={prop.id}
+                    type="button"
+                    onClick={() => onInteractProp?.(prop)}
+                    title={`${prop.label} · ${prop.description}${
+                      prop.unlockMilestoneId ? ` (${prop.unlockMilestoneId})` : ''
+                    }`}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] border transition flex items-center justify-between gap-1 text-left ${
+                      isUnlocked
+                        ? 'bg-ink/5 border-white/10 text-stone-200 hover:bg-amber-400/20 hover:border-amber-300/50'
+                        : 'bg-ink/[0.02] border-white/5 text-stone-500 hover:bg-hover'
+                    }`}
+                  >
+                    <span className="truncate">{prop.label}</span>
+                    <span className="shrink-0 text-[9px] px-1 rounded bg-ink/10 text-stone-300">
+                      {stateLabel ?? (!hasArt ? '待补图' : isUnlocked ? '互动' : prop.unlockMilestoneId)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <section className="space-y-2">
           <h3 className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
@@ -570,6 +651,14 @@ export function RigDebugPanel({
           </h3>
           {LAYER_META.map((layer) => {
             const on = overrides.visibility[layer.key];
+            const dynamicLabel =
+              layer.key === 'glasses' && manifest?.glassesLabel
+                ? manifest.glassesLabel
+                : layer.key === 'lamp' && manifest?.lampLabel
+                  ? `${manifest.lampLabel} (亮/灭)`
+                  : layer.key === 'hairBack' && manifest && !manifest.hairstyles.long
+                    ? `后发 / ${manifest.hairstyles.bun.label}`
+                    : layer.label;
             return (
               <button
                 key={layer.key}
@@ -585,7 +674,7 @@ export function RigDebugPanel({
                   ) : (
                     <EyeOff className="w-3 h-3 text-stone-500" />
                   )}
-                  {layer.label}
+                  {dynamicLabel}
                 </span>
                 <span className="font-mono text-[10px] text-stone-400">Z={layer.z}</span>
               </button>

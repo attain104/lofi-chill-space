@@ -1,9 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Award, BookOpenText, CalendarDays, Lock, X } from 'lucide-react';
+import { Award, BookOpenText, CalendarDays, Clock3, Lock, Sparkles, X } from 'lucide-react';
 import { DIARY_MOOD_META } from '../config/diaryMeta';
+import {
+  describeMilestoneRewards,
+  formatRemainingCountdown,
+  getNextMilestoneProgress,
+  HIDDEN_MILESTONES,
+  MILESTONE_TRACK,
+} from '../config/milestones';
 import type { ThemePalette } from '../config/themes';
 import type { EvaluatedAchievement } from '../engines/achievementEngine';
-import type { FocusAnalytics } from '../engines/analyticsEngine';
+import {
+  formatCountHuman,
+  formatDurationHuman,
+  type FocusAnalytics,
+} from '../engines/analyticsEngine';
+import { useBondStore, useProductivityStore, useTimerStore } from '../store';
 import type { DiaryEntry } from '../types';
 import { toLocalDateKey } from '../utils/date';
 import { renderBadgeIcon } from './AchievementToast';
@@ -19,22 +31,18 @@ interface InsightsModalProps {
   onClose: () => void;
 }
 
-function formatDurationHuman(totalSec: number): string {
-  if (totalSec < 60) return `${totalSec} 秒`;
-  const mins = Math.floor(totalSec / 60);
-  if (mins < 60) return `${mins} 分钟`;
-  const hrs = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  return remMins > 0 ? `${hrs} 小时 ${remMins} 分` : `${hrs} 小时`;
-}
-
 function formatAchievementProgress(item: EvaluatedAchievement): string {
   if (item.unitLabel === '秒') {
+    if (item.target >= 36_000) {
+      const curHrs = (item.progress / 3600).toFixed(1);
+      const tgtHrs = Math.round(item.target / 3600);
+      return `${curHrs} / ${tgtHrs} 小时`;
+    }
     const curMin = Math.floor(item.progress / 60);
     const tgtMin = Math.floor(item.target / 60);
-    return `${curMin} / ${tgtMin} 分钟`;
+    return `${formatCountHuman(curMin)} / ${formatCountHuman(tgtMin)} 分钟`;
   }
-  return `${item.progress} / ${item.target} ${item.unitLabel}`;
+  return `${formatCountHuman(item.progress)} / ${formatCountHuman(item.target)} ${item.unitLabel}`;
 }
 
 export function InsightsModal({
@@ -48,6 +56,35 @@ export function InsightsModal({
   void palette;
   const [tab, setTab] = useState<'dashboard' | 'achievements'>('dashboard');
   const [selectedDate, setSelectedDate] = useState<string>(() => toLocalDateKey());
+
+  const bondProgress = useBondStore((s) => s.progress);
+  const focusLogs = useProductivityStore((s) => s.focusLogs);
+  const pomodoroMinutes = useTimerStore((s) => s.settings.pomodoroMinutes);
+
+  const effectiveFocusSec = Math.max(
+    analytics.totalDurationSec,
+    bondProgress.verifiedFocusSec ?? 0,
+  );
+  const unlockedMilestoneSet = useMemo(
+    () => new Set(bondProgress.unlockedMilestones ?? ['m-00h']),
+    [bondProgress.unlockedMilestones],
+  );
+  const unlockedMainCount = useMemo(
+    () =>
+      MILESTONE_TRACK.filter(
+        (m) => unlockedMilestoneSet.has(m.id) || effectiveFocusSec >= m.thresholdSec,
+      ).length,
+    [unlockedMilestoneSet, effectiveFocusSec],
+  );
+  const unlockedHiddenCount = useMemo(
+    () => HIDDEN_MILESTONES.filter((h) => unlockedMilestoneSet.has(h.id)).length,
+    [unlockedMilestoneSet],
+  );
+  const milestoneNext = useMemo(
+    () => getNextMilestoneProgress(effectiveFocusSec, unlockedMilestoneSet, pomodoroMinutes),
+    [effectiveFocusSec, unlockedMilestoneSet, pomodoroMinutes],
+  );
+  const overall100hRatio = Math.min(1, effectiveFocusSec / 360_000);
 
   const diaryMap = useMemo(() => {
     const m = new Map<string, DiaryEntry>();
@@ -63,6 +100,7 @@ export function InsightsModal({
     analytics.dailySeries[analytics.dailySeries.length - 1]?.completedGoals ?? 0;
   const selectedCell = analytics.monthCells.find((c) => c.date === selectedDate) ?? null;
   const selectedDiary = diaryMap.get(selectedDate) ?? null;
+  const recentFocusLogs = useMemo(() => focusLogs.slice(0, 6), [focusLogs]);
 
   const tabOptions = useMemo(
     () => [
@@ -119,15 +157,15 @@ export function InsightsModal({
                 <KpiCard
                   label={`${analytics.monthLabel}陪伴`}
                   value={`${analytics.monthlyActiveDays} / ${analytics.monthlyDaysInMonth} 天`}
-                  sub={`累计点亮 ${analytics.activeDaysAllTime} 天 · 日记 ${diaries.length} 篇`}
+                  sub={`累计点亮 ${formatCountHuman(analytics.activeDaysAllTime)} 天 · 日记 ${formatCountHuman(diaries.length)} 篇`}
                 />
-                <div className="rounded-card border border-edge bg-bg/75 p-3.5">
+                <div className="rounded-card border border-edge bg-bg/75 p-3.5 min-w-0">
                   <div className="flex items-center justify-between text-[11px] text-muted">
                     <span>番茄收获篮</span>
                     <WatercolorTomatoIcon state="ripe" size={14} />
                   </div>
-                  <div className="text-lg font-medium font-mono tabular-nums mt-1 text-ink">
-                    {analytics.completedGoalsCount} 颗
+                  <div className="text-lg font-medium font-mono tabular-nums mt-1 truncate text-ink">
+                    {formatCountHuman(analytics.completedGoalsCount)} 颗
                   </div>
                   <div className="mt-1 flex items-center gap-1.5">
                     <TomatoHarvestRow
@@ -143,9 +181,57 @@ export function InsightsModal({
                 <KpiCard
                   label="已解锁成就"
                   value={`${unlockedCount} / ${achievements.length}`}
-                  sub="专注时长驱动里程碑"
+                  sub={`里程碑 ${unlockedMainCount}/${MILESTONE_TRACK.length} · 隐藏 ${unlockedHiddenCount}/${HIDDEN_MILESTONES.length}`}
                 />
               </div>
+
+              {/* 0h -> 100h Milestone Progression Overview */}
+              <section className="rounded-card border border-edge bg-bg/75 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Sparkles className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+                    <span className="font-medium text-ink">100h 里程碑进度总览</span>
+                    <span className="rounded-full px-2 py-0.5 text-[10px] bg-selected text-accent-ink font-mono tabular-nums">
+                      有效专注 {formatDurationHuman(effectiveFocusSec)}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-muted">
+                    {milestoneNext.next
+                      ? `下一目标 ${milestoneNext.next.hoursLabel}「${milestoneNext.next.title}」· 还差 ${formatRemainingCountdown(milestoneNext.remainingSec)}`
+                      : '已达成 100h 全部主线里程碑'}
+                  </span>
+                </div>
+
+                <div className="h-2 rounded-full overflow-hidden bg-line/65">
+                  <div
+                    className="h-full rounded-full transition-all duration-500 bg-accent"
+                    // keep: dynamic — 0h to 100h cumulative progress width
+                    style={{ width: `${Math.max(2, Math.round(overall100hRatio * 100))}%` }}
+                  />
+                </div>
+
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {MILESTONE_TRACK.map((m) => {
+                    const reached =
+                      unlockedMilestoneSet.has(m.id) || effectiveFocusSec >= m.thresholdSec;
+                    const summary = describeMilestoneRewards(m.rewards).join(' / ');
+                    return (
+                      <div
+                        key={m.id}
+                        className={cn(
+                          'shrink-0 min-w-[3.4rem] rounded-ctl border px-2 py-1 text-center text-[10px]',
+                          reached
+                            ? 'border-accent/70 bg-selected text-ink font-medium'
+                            : 'border-edge bg-transparent text-muted opacity-65',
+                        )}
+                        title={`${m.hoursLabel} ${m.title}${summary ? `：${summary}` : ''}`}
+                      >
+                        <div className="font-mono tabular-nums">{m.hoursLabel}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <section className="rounded-card border border-edge bg-bg/75 p-4">
@@ -263,11 +349,51 @@ export function InsightsModal({
                       onClick={() => onOpenDiaryDate(selectedDate)}
                       className="shrink-0"
                     >
-                      {selectedDiary ? '查看日记' : '写日记'}
+                      {selectedDiary ? '查看记录' : '写记录'}
                     </Button>
                   </div>
                 </section>
               </div>
+
+              {/* Recent Focus Logs Summary */}
+              {recentFocusLogs.length > 0 && (
+                <section className="rounded-card border border-edge bg-bg/75 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                      <Clock3 className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+                      近期专注流水速记
+                    </span>
+                    <span className="text-[11px] text-muted">共 {formatCountHuman(focusLogs.length)} 条</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {recentFocusLogs.map((log) => (
+                      <button
+                        key={log.id}
+                        type="button"
+                        onClick={() => onOpenDiaryDate(log.date)}
+                        className="text-left rounded-ctl border border-edge bg-surface/75 px-3 py-2 hover:bg-hover transition-colors space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-muted">
+                          <span className="font-mono tabular-nums">{log.date}</span>
+                          {log.durationSec > 0 && (
+                            <span className="font-mono tabular-nums text-accent-ink">
+                              {formatDurationHuman(log.durationSec)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-ink truncate">
+                          {log.note || '完成一轮专注推进'}
+                        </p>
+                        {log.linkedTodoTitle && (
+                          <div className="text-[10px] truncate text-muted">
+                            #{log.linkedTodoTitle}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <section className="rounded-card border border-edge bg-bg/75 p-4">
                 <div className="text-xs font-medium mb-3 text-ink">各窗外风景陪伴时长</div>
@@ -284,7 +410,7 @@ export function InsightsModal({
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-ink">{sc.sceneLabel}</span>
                             <span className="font-mono text-[11px] text-muted">
-                              {formatDurationHuman(sc.totalSec)} · {sc.sessionsCount} 次
+                              {formatDurationHuman(sc.totalSec)} · {formatCountHuman(sc.sessionsCount)} 次
                             </span>
                           </div>
                           <div className="h-1.5 rounded-full overflow-hidden bg-line/65">
@@ -338,7 +464,7 @@ export function InsightsModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {achievements.map((item) => {
                 const isHiddenLocked = item.hidden && !item.unlocked;
-                const pct = Math.min(100, Math.round((item.progress / item.target) * 100));
+                const pct = Math.min(100, Math.round((item.progress / Math.max(1, item.target)) * 100));
 
                 return (
                   <div
@@ -418,10 +544,17 @@ function KpiCard({
   sub: string;
 }) {
   return (
-    <div className="rounded-card border border-edge bg-bg/75 p-3.5">
-      <div className="text-[11px] text-muted">{label}</div>
-      <div className="text-lg font-medium font-mono tabular-nums mt-1 text-ink">{value}</div>
-      <div className="text-[10px] mt-1 truncate text-muted">{sub}</div>
+    <div className="rounded-card border border-edge bg-bg/75 p-3.5 min-w-0">
+      <div className="text-[11px] truncate text-muted">{label}</div>
+      <div
+        className="text-base sm:text-lg font-medium font-mono tabular-nums mt-1 truncate text-ink"
+        title={value}
+      >
+        {value}
+      </div>
+      <div className="text-[10px] mt-1 truncate text-muted" title={sub}>
+        {sub}
+      </div>
     </div>
   );
 }

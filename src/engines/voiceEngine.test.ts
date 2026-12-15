@@ -27,9 +27,13 @@ vi.mock('../utils/desktopWindow', () => ({
 }));
 
 import {
+  applyVoiceVendorPreset,
   base64ToBlob,
   buildVoiceCacheKey,
   formatEdgeRate,
+  resolveEffectiveVoiceSettings,
+  splitIntoSentences,
+  VOICE_VENDOR_PRESETS,
   voiceEngine,
 } from './voiceEngine';
 
@@ -39,6 +43,7 @@ describe('voiceEngine utilities & orchestration', () => {
     playSpeechBlobMock.mockReset();
     stopSpeechMock.mockReset();
     setDuckingMock.mockReset();
+    voiceEngine.clearStaticMissCache();
     voiceEngine.stop();
     vi.restoreAllMocks();
   });
@@ -66,6 +71,83 @@ describe('voiceEngine utilities & orchestration', () => {
     const k2 = buildVoiceCacheKey('泡杯热茶', s2);
     expect(k1).toBe(k2);
     expect(k1).not.toContain('sk-secret');
+  });
+
+  it('differentiates cache keys across emotion styles and pitch offsets', () => {
+    const warmKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+      emotion: 'warm',
+      style: 'gentle',
+      pitch: '+0Hz',
+    });
+    const coolKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+      emotion: 'cool',
+      style: 'calm',
+      pitch: '-4Hz',
+    });
+    const whisperKey = buildVoiceCacheKey('晚安，早点休息。', DEFAULT_VOICE_SETTINGS, {
+      emotion: 'whisper',
+      style: 'whispering',
+      pitch: '+0Hz',
+    });
+    expect(warmKey).not.toBe(coolKey);
+    expect(warmKey).not.toBe(whisperKey);
+    expect(coolKey).not.toBe(whisperKey);
+  });
+
+  it('resolves per-character voice settings cleanly without mutating user settings', () => {
+    const snapshot = JSON.stringify(DEFAULT_VOICE_SETTINGS);
+
+    const xiaoyu = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'xiaoyu', 'warm');
+    expect(xiaoyu.settings.edgeVoice).toBe('zh-CN-XiaoyiNeural');
+    expect(xiaoyu.pitch).toBe('+0Hz');
+    expect(xiaoyu.edgeStyle).toBe('gentle');
+
+    const eri = resolveEffectiveVoiceSettings(DEFAULT_VOICE_SETTINGS, 'eri', 'cool');
+    expect(eri.settings.edgeVoice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(eri.pitch).toBe('-4Hz');
+    expect(eri.edgeStyle).toBe('calm');
+    expect(eri.instruct).toContain('冷静');
+
+    // Original settings object must remain completely unmutated
+    expect(JSON.stringify(DEFAULT_VOICE_SETTINGS)).toBe(snapshot);
+  });
+
+  it('exposes complete Route A/B/C vendor presets with ready templates', () => {
+    const ids = VOICE_VENDOR_PRESETS.map((p) => p.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'edge',
+        'siliconflow-cosyvoice2',
+        'doubao-seed',
+        'minimax-speech',
+        'fish-audio',
+        'gpt-sovits',
+        'cosyvoice-local',
+        'indextts-local',
+      ]),
+    );
+
+    const sovitsPatch = applyVoiceVendorPreset(DEFAULT_VOICE_SETTINGS, 'gpt-sovits');
+    expect(sovitsPatch.provider).toBe('custom-post');
+    expect(sovitsPatch.customBodyTemplate).toContain('{{text}}');
+    expect(sovitsPatch.customBodyTemplate).toContain('{{emotion}}');
+    expect(sovitsPatch.customBodyTemplate).toContain('{{ref_audio}}');
+    expect(sovitsPatch.customBodyTemplate).toContain('{{ref_text}}');
+
+    const sfPatch = applyVoiceVendorPreset(DEFAULT_VOICE_SETTINGS, 'siliconflow-cosyvoice2');
+    expect(sfPatch.provider).toBe('openai');
+    expect(sfPatch.customEndpoint).toContain('siliconflow.cn');
+  });
+
+  it('splits longer multi-sentence lines naturally while keeping short lines intact', () => {
+    expect(splitIntoSentences('嗨，今天也在窗边开工吗？')).toEqual(['嗨，今天也在窗边开工吗？']);
+
+    const longLine =
+      '高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。雨夜果然最适合戴上耳机写点东西，我们慢慢推进吧！';
+    const parts = splitIntoSentences(longLine);
+    expect(parts.length).toBe(2);
+    expect(parts[0]).toBe('高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。');
+    expect(parts[1]).toBe('雨夜果然最适合戴上耳机写点东西，我们慢慢推进吧！');
   });
 
   it('decodes base64 payloads into non-empty Blobs', () => {
@@ -105,6 +187,99 @@ describe('voiceEngine utilities & orchestration', () => {
     expect(second).toEqual({ ok: true, source: 'cache' });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(playSpeechBlobMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays Route D static story voice pack directly and negative-caches 404 misses with seamless fallback', async () => {
+    const staticAudioBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00]);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/audio/story/xiaoyu/ch1-rain-window/1.mp3') {
+        return new Response(staticAudioBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+      if (url === '/audio/story/xiaoyu/ch1-rain-window/99.mp3') {
+        return new Response('Not Found', { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: btoa('EDGE_FALLBACK_MP3') }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    playSpeechBlobMock.mockImplementation(async (_blob: Blob, onEnded?: () => void) => {
+      onEnded?.();
+    });
+
+    // Hit static pack directly
+    const hit = await voiceEngine.speak('雨声里的第一句台词', DEFAULT_VOICE_SETTINGS, {
+      packId: 'xiaoyu',
+      storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 1 },
+    });
+    expect(hit).toEqual({ ok: true, source: 'static' });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Miss static pack (404) -> falls through cleanly to Edge TTS
+    const missFirst = await voiceEngine.speak('不存在静态音轨的句子', DEFAULT_VOICE_SETTINGS, {
+      packId: 'xiaoyu',
+      storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
+    });
+    expect(missFirst).toEqual({ ok: true, source: 'edge' });
+    // 1 static 404 probe + 1 Edge proxy call = 3 total calls so far
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+    // Repeat missing clip -> negative cache skips static probe (0ms) and hits IndexedDB cache (0 fetch)
+    const missSecond = await voiceEngine.speak('不存在静态音轨的句子', DEFAULT_VOICE_SETTINGS, {
+      packId: 'xiaoyu',
+      storyClip: { packId: 'xiaoyu', chapterId: 'ch1-rain-window', lineIndex: 99 },
+    });
+    expect(missSecond).toEqual({ ok: true, source: 'cache' });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('streams multi-sentence lines with lookahead prefetching while chunk 1 plays', async () => {
+    const fetchOrder: string[] = [];
+    let finishFirstPlayback!: () => void;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
+      fetchOrder.push(parsed.text ?? '');
+      return new Response(
+        JSON.stringify({ mimeType: 'audio/mpeg', audioBase64: btoa(`MP3_CHUNK_${fetchOrder.length}`) }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    let playCallCount = 0;
+    playSpeechBlobMock.mockImplementation(async (_blob: Blob, onEnded?: () => void) => {
+      playCallCount += 1;
+      if (playCallCount === 1) {
+        finishFirstPlayback = () => onEnded?.();
+      } else {
+        onEnded?.();
+      }
+    });
+
+    const longText =
+      '高架桥上的末班电车刚滑过去，对面楼顶那块旧影院灯牌还亮着。雨夜果然最适合戴上耳机写点东西，我们慢慢推进吧！';
+
+    const speakPromise = voiceEngine.speak(longText, DEFAULT_VOICE_SETTINGS, {
+      packId: 'eri',
+      emotion: 'cool',
+    });
+
+    // Wait microtasks for chunk 1 playback to start and chunk 2 prefetch to kick off
+    await vi.waitFor(() => {
+      expect(playCallCount).toBe(1);
+      expect(fetchOrder).toHaveLength(2);
+    });
+
+    // Chunk 2 was already prefetched BEFORE chunk 1 finished playing!
+    finishFirstPlayback();
+    const res = await speakPromise;
+    expect(res).toEqual({ ok: true, source: 'edge' });
+    expect(playCallCount).toBe(2);
   });
 
   it('cancels stale in-flight synthesis when stop() or a newer speak() is invoked', async () => {

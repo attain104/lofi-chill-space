@@ -13,8 +13,9 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
 }
 
 export function formatFocusDuration(sec: number): string {
-  if (sec <= 0) return '0 分';
-  const totalMin = Math.floor(sec / 60);
+  if (!Number.isFinite(sec) || sec <= 0) return '0 分';
+  const safeSec = Math.floor(sec);
+  const totalMin = Math.floor(safeSec / 60);
   if (totalMin < 1) return '<1 分';
   const hours = Math.floor(totalMin / 60);
   const mins = totalMin % 60;
@@ -33,7 +34,16 @@ export function formatRelativeTime(ts: number): string {
 }
 
 export function formatCompactTimer(sec: number, prefix = ''): string {
-  const mins = Math.floor(sec / 60);
-  const rem = sec % 60;
+  if (!Number.isFinite(sec) || sec <= 0) return `${prefix}00:00`;
+  const safeSec = Math.floor(sec);
+  // Keep sub-100m readouts as MM:SS (e.g. 61:01), switch 100m+ to H:MM:SS so ultra-long sessions never overflow
+  if (safeSec >= 6000) {
+    const hours = Math.floor(safeSec / 3600);
+    const mins = Math.floor((safeSec % 3600) / 60);
+    const rem = safeSec % 60;
+    return `${prefix}${hours}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  const mins = Math.floor(safeSec / 60);
+  const rem = safeSec % 60;
   return `${prefix}${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }

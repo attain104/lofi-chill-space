@@ -2,13 +2,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   collectManifestUrls,
   CompanionRigEngine,
+  ERI_RIG_MANIFEST,
+  ERI_RIG_MOTION_ENVELOPE,
   getRigManifest,
+  isDeskPropUnlocked,
   listRigPacks,
+  resolveCompanionPackScene,
+  resolveDeskPropState,
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
 } from './companionRigEngine';
-import { DEFAULT_LAYER_VISIBILITY, DEFAULT_RIG_PARAMS } from './companionRigTypes';
+import {
+  DEFAULT_LAYER_VISIBILITY,
+  DEFAULT_RIG_PARAMS,
+  type RigHitRect,
+  type RigManifest,
+} from './companionRigTypes';
 import { DESK_BACK_EDGE_Y } from './rig/rigRenderer';
 
 type Matrix2D = [number, number, number, number, number, number];
@@ -134,12 +144,12 @@ function createMockAssets(): LoadedRigAssets {
     XIAOYU_RIG_MANIFEST.head.eyeRim,
     XIAOYU_RIG_MANIFEST.hairstyles.bun.back,
     XIAOYU_RIG_MANIFEST.hairstyles.bun.bangs,
-    XIAOYU_RIG_MANIFEST.hairstyles.bun.sideLeft,
-    XIAOYU_RIG_MANIFEST.hairstyles.bun.sideRight,
+    XIAOYU_RIG_MANIFEST.hairstyles.bun.sideLeft!,
+    XIAOYU_RIG_MANIFEST.hairstyles.bun.sideRight!,
     XIAOYU_RIG_MANIFEST.hairstyles.long.back,
     XIAOYU_RIG_MANIFEST.hairstyles.long.bangs,
-    XIAOYU_RIG_MANIFEST.hairstyles.long.sideLeft,
-    XIAOYU_RIG_MANIFEST.hairstyles.long.sideRight,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.sideLeft!,
+    XIAOYU_RIG_MANIFEST.hairstyles.long.sideRight!,
   ];
   const images = new Map<string, HTMLImageElement>();
   for (const url of urls) {
@@ -321,10 +331,11 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     expect(Math.abs(right.deskPt.x - left.deskPt.x)).toBeLessThan(0.001);
     expect(Math.abs(right.deskPt.y - left.deskPt.y)).toBeLessThan(0.001);
 
-    // True 2.5D depth parallax: bangs travel further forward than back hair moves backward
+    // Grounded 2.5D depth parallax: bangs sit subtly ahead of back hair without floating-wig detachment
     const leftDepthSep = left.bangsPt.x - left.backPt.x;
     const rightDepthSep = right.bangsPt.x - right.backPt.x;
-    expect(rightDepthSep - leftDepthSep).toBeGreaterThan(18);
+    expect(rightDepthSep - leftDepthSep).toBeGreaterThan(6);
+    expect(rightDepthSep - leftDepthSep).toBeLessThan(15);
   });
 
   it('stays naturally alive in idle without mouse input via organic glances & intermittent breeze', () => {
@@ -356,10 +367,11 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
         XIAOYU_RIG_MANIFEST.pivots.headCenter.x,
         XIAOYU_RIG_MANIFEST.pivots.headCenter.y,
       );
+      // Measure bangs tips (115px below top crown anchor) so root-anchored shear sway is captured
       const bangsPt = applyPoint(
         bangsDraw.matrix,
         XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.x,
-        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.y,
+        XIAOYU_RIG_MANIFEST.hairstyles.bun.bangsPivot.y + 115,
       );
       headXs.push(headPt.x);
       bangsRelativeXs.push(bangsPt.x - headPt.x);
@@ -367,7 +379,7 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
 
     const span = (vals: number[]) => Math.max(...vals) - Math.min(...vals);
     expect(span(headXs)).toBeGreaterThan(2.5);
-    expect(span(bangsRelativeXs)).toBeGreaterThan(2.0);
+    expect(span(bangsRelativeXs)).toBeGreaterThan(1.5);
   });
 
   it('never adds vertical bobblehead nodding or horizontal torso sliding from music in idle/break', () => {
@@ -560,5 +572,307 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     );
     expect(headIdx).toBeGreaterThan(-1);
     expect(dozeHandIdx).toBeGreaterThan(headIdx);
+  });
+
+  it('maps counterpart scenes cleanly when switching between Xiaoyu and Eri packs', () => {
+    expect(resolveCompanionPackScene('window-rain', 'eri')).toBe('urban-neon-rain');
+    expect(resolveCompanionPackScene('sakura-dusk', 'eri')).toBe('cinema-dusk-rooftop');
+    expect(resolveCompanionPackScene('misty-hills', 'eri')).toBe('dawn-metro-bay');
+    expect(resolveCompanionPackScene('starlit-horizon', 'eri')).toBe('midnight-snow-tower');
+    // Already urban or minimal solid background -> preserve choice
+    expect(resolveCompanionPackScene('cinema-dusk-rooftop', 'eri')).toBeNull();
+    expect(resolveCompanionPackScene('none', 'eri')).toBeNull();
+
+    // Switching back to Xiaoyu respects unlocked pastoral scenes
+    expect(resolveCompanionPackScene('urban-neon-rain', 'xiaoyu')).toBe('window-rain');
+    expect(resolveCompanionPackScene('cinema-dusk-rooftop', 'xiaoyu', ['window-rain'])).toBe(
+      'misty-hills',
+    );
+    expect(
+      resolveCompanionPackScene('cinema-dusk-rooftop', 'xiaoyu', ['window-rain', 'sakura-dusk']),
+    ).toBe('sakura-dusk');
+    expect(resolveCompanionPackScene('midnight-snow-tower', 'xiaoyu', ['starlit-horizon'])).toBe(
+      'starlit-horizon',
+    );
+    expect(resolveCompanionPackScene('window-rain', 'xiaoyu')).toBeNull();
+
+    // Right-side Eri mushroom lamp radiates inward toward desk center
+    const gradCalls: number[][] = [];
+    const { ctx } = createTrackingContext();
+    (ctx as unknown as { createRadialGradient: (...args: number[]) => unknown }).createRadialGradient =
+      (...args: number[]) => {
+        gradCalls.push(args);
+        return { addColorStop: () => {} };
+      };
+    const eriAssets: LoadedRigAssets = { images: new Map(), ready: true };
+    const eriEngine = new CompanionRigEngine(ERI_RIG_MANIFEST);
+    eriEngine.stepAndRender(ctx, eriAssets, baseState({ pose: 'idle', lampLit: true }), 0.025);
+    const lampCall = gradCalls.find((args) => args[0] === ERI_RIG_MANIFEST.pivots.lampBulb.x);
+    expect(lampCall).toBeDefined();
+    expect(lampCall![3]).toBeLessThan(lampCall![0]!);
+  });
+
+  it('enforces Eri safe jaw/collar motionEnvelope across extreme angles and couples dozeHand to head', () => {
+    const createFullManifestAssets = (manifest: RigManifest): LoadedRigAssets => {
+      const images = new Map<string, HTMLImageElement>();
+      for (const url of collectManifestUrls(manifest)) {
+        images.set(url, { __url: url } as unknown as HTMLImageElement);
+      }
+      return { images, ready: true };
+    };
+
+    const eriAssets = createFullManifestAssets(ERI_RIG_MANIFEST);
+    const { ctx, draws, resetDraws } = createTrackingContext();
+    const neck = ERI_RIG_MANIFEST.pivots.neck;
+
+    // 1) Sweep extreme manual head/body sliders and verify strict envelope bounds + zero NaN
+    for (const hx of [-1, 0, 1]) {
+      for (const hy of [-1, 0, 1]) {
+        for (const hz of [-1, 0, 1]) {
+          const engine = new CompanionRigEngine(ERI_RIG_MANIFEST);
+          for (let i = 0; i < 45; i++) {
+            resetDraws();
+            engine.stepAndRender(
+              ctx,
+              eriAssets,
+              baseState({
+                pose: 'idle',
+                debug: {
+                  enabled: true,
+                  autoBlink: false,
+                  autoBreath: false,
+                  mouseTracking: false,
+                  autoTalk: false,
+                  params: {
+                    ...DEFAULT_RIG_PARAMS,
+                    headX: hx,
+                    headY: hy,
+                    headZ: hz,
+                    bodyX: 0,
+                    bodyZ: 0,
+                    breath: 0.5,
+                  },
+                  visibility: { ...DEFAULT_LAYER_VISIBILITY },
+                },
+              }),
+              0.025,
+            );
+          }
+
+          for (const d of draws) {
+            expect(d.matrix.every((v) => Number.isFinite(v))).toBe(true);
+          }
+          const headDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.sclera)!;
+          expect(headDraw).toBeDefined();
+          const movedNeck = applyPoint(headDraw.matrix, neck.x, neck.y);
+          const dx = movedNeck.x - neck.x;
+          const dy = movedNeck.y - neck.y;
+          const rotRad = Math.atan2(headDraw.matrix[1], headDraw.matrix[0]);
+
+          expect(Math.abs(dx)).toBeLessThanOrEqual(ERI_RIG_MOTION_ENVELOPE.maxHeadShiftX + 0.05);
+          if (hy < 0) {
+            // Looking up must barely lift the jaw so Eri's baked chin line / collar never exposes a gap
+            expect(dy).toBeGreaterThanOrEqual(
+              -(
+                ERI_RIG_MOTION_ENVELOPE.maxHeadShiftY *
+                (ERI_RIG_MOTION_ENVELOPE.headPitchUpScale ?? 1)
+              ) - 0.05,
+            );
+            expect(Math.abs(dy)).toBeLessThan(1.0);
+          } else {
+            expect(Math.abs(dy)).toBeLessThanOrEqual(ERI_RIG_MOTION_ENVELOPE.maxHeadShiftY + 0.05);
+          }
+          expect(Math.abs(rotRad)).toBeLessThanOrEqual(ERI_RIG_MOTION_ENVELOPE.maxHeadRotRad + 0.005);
+        }
+      }
+    }
+
+    // 2) Doze pose: foreground dozeHand follows head shift via dozeHandHeadFollowX/Y after head sclera
+    const dozeEngine = new CompanionRigEngine(ERI_RIG_MANIFEST);
+    for (let i = 0; i < 45; i++) {
+      resetDraws();
+      dozeEngine.stepAndRender(
+        ctx,
+        eriAssets,
+        baseState({
+          pose: 'doze',
+          debug: {
+            enabled: true,
+            autoBlink: false,
+            autoBreath: false,
+            mouseTracking: false,
+            autoTalk: false,
+            params: { ...DEFAULT_RIG_PARAMS, headX: 1, headY: 1, headZ: 0, breath: 0.5 },
+            visibility: { ...DEFAULT_LAYER_VISIBILITY },
+          },
+        }),
+        0.025,
+      );
+    }
+    const headIdx = draws.findIndex((d) => d.url === ERI_RIG_MANIFEST.head.sclera);
+    const handIdx = draws.findIndex((d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.dozeHand);
+    expect(headIdx).toBeGreaterThan(-1);
+    expect(handIdx).toBeGreaterThan(headIdx);
+
+    const handDraw = draws[handIdx]!;
+    expect(handDraw.matrix[4]).toBeCloseTo(
+      ERI_RIG_MOTION_ENVELOPE.maxHeadShiftX * ERI_RIG_MOTION_ENVELOPE.dozeHandHeadFollowX!,
+      1,
+    );
+    expect(handDraw.matrix[5]).toBeCloseTo(
+      ERI_RIG_MOTION_ENVELOPE.maxHeadShiftY * ERI_RIG_MOTION_ENVELOPE.dozeHandHeadFollowY!,
+      1,
+    );
+  });
+
+  it('renders 0px cool/think/smirk expression patches and foreground adjustGlasses arm cleanly', () => {
+    const eriImages = new Map<string, HTMLImageElement>();
+    for (const url of collectManifestUrls(ERI_RIG_MANIFEST)) {
+      eriImages.set(url, { __url: url } as unknown as HTMLImageElement);
+    }
+    const eriAssets: LoadedRigAssets = { images: eriImages, ready: true };
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    // Verify cool / think / smirk expression patches register at exact 0px relative to head-sclera
+    const engine = new CompanionRigEngine(ERI_RIG_MANIFEST);
+    for (const [expression, expectedUrls] of [
+      ['cool', [ERI_RIG_MANIFEST.head.eyeCool!]],
+      ['think', [ERI_RIG_MANIFEST.head.eyeThink!, ERI_RIG_MANIFEST.head.mouthFlat!]],
+      ['smirk', [ERI_RIG_MANIFEST.head.eyeCool!, ERI_RIG_MANIFEST.head.mouthSmirk!]],
+    ] as const) {
+      resetDraws();
+      engine.stepAndRender(
+        ctx,
+        eriAssets,
+        baseState({ pose: 'idle', expression, speaking: false }),
+        0.025,
+      );
+      const sclera = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.sclera)!;
+      expect(sclera).toBeDefined();
+      for (const patchUrl of expectedUrls) {
+        const patch = draws.find((d) => d.url === patchUrl);
+        expect(patch).toBeDefined();
+        expect(patch!.matrix).toEqual(sclera.matrix);
+      }
+    }
+
+    // Fallback: when eyeCool is missing, cool expression falls back subtly to eyeHalf
+    const noCoolImages = new Map(eriImages);
+    noCoolImages.delete(ERI_RIG_MANIFEST.head.eyeCool!);
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      { images: noCoolImages, ready: true },
+      baseState({ pose: 'idle', expression: 'cool', speaking: false }),
+      0.025,
+    );
+    const halfFallback = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.eyeHalf);
+    expect(halfFallback).toBeDefined();
+    expect(halfFallback!.alpha).toBeCloseTo(0.32, 2);
+
+    // adjust_glasses motion renders foregroundArms.adjustGlasses AFTER glasses with alpha > 0.8
+    engine.triggerMotion('adjust_glasses');
+    let maxArmAlpha = 0;
+    let armAfterGlasses = false;
+    for (let i = 0; i < 40; i++) {
+      resetDraws();
+      engine.stepAndRender(
+        ctx,
+        eriAssets,
+        baseState({ pose: 'idle', expression: 'cool', glassesOn: true }),
+        0.025,
+      );
+      const glassesIdx = draws.findIndex((d) => d.url === ERI_RIG_MANIFEST.accessories.glasses);
+      const armIdx = draws.findIndex(
+        (d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.adjustGlasses,
+      );
+      if (armIdx > -1) {
+        maxArmAlpha = Math.max(maxArmAlpha, draws[armIdx]!.alpha);
+        if (armIdx > glassesIdx && glassesIdx > -1) armAfterGlasses = true;
+      }
+    }
+    expect(maxArmAlpha).toBeGreaterThan(0.8);
+    expect(armAfterGlasses).toBe(true);
+  });
+
+  it('registers 16 non-overlapping desk props, filters by milestone unlocks, and cycles prop states on render', () => {
+    const rectsOverlap = (a: RigHitRect, b: RigHitRect) =>
+      a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+
+    for (const manifest of [XIAOYU_RIG_MANIFEST, ERI_RIG_MANIFEST]) {
+      const props = manifest.deskProps ?? [];
+      expect(props).toHaveLength(8);
+      const urls = collectManifestUrls(manifest);
+
+      const coreRects = Object.values(manifest.hitRegions!);
+      for (let i = 0; i < props.length; i += 1) {
+        const p = props[i]!;
+        for (const assetUrl of Object.values(p.stateAssets)) {
+          expect(urls).toContain(assetUrl);
+        }
+        // Must not overlap lamp / companion / notebook / mug
+        for (const core of coreRects) {
+          expect(rectsOverlap(p.hitRect, core)).toBe(false);
+        }
+        // Must not overlap any sibling desk prop
+        for (let j = i + 1; j < props.length; j += 1) {
+          expect(rectsOverlap(p.hitRect, props[j]!.hitRect)).toBe(false);
+        }
+      }
+    }
+
+    // Unlock gating check
+    const candle = XIAOYU_RIG_MANIFEST.deskProps!.find((p) => p.id === 'candle')!;
+    const calendar = XIAOYU_RIG_MANIFEST.deskProps!.find((p) => p.id === 'calendar')!;
+    expect(isDeskPropUnlocked(calendar, 'xiaoyu', [], [])).toBe(true);
+    expect(isDeskPropUnlocked(candle, 'xiaoyu', [], [])).toBe(false);
+    expect(isDeskPropUnlocked(candle, 'xiaoyu', ['m-01h'], [])).toBe(true);
+    expect(isDeskPropUnlocked(candle, 'xiaoyu', [], ['xiaoyu:candle'])).toBe(true);
+    expect(isDeskPropUnlocked(candle, 'xiaoyu', [], [], true)).toBe(true);
+
+    // State resolution & cycling check
+    expect(resolveDeskPropState(candle, 'xiaoyu', {})).toBe('on');
+    expect(resolveDeskPropState(candle, 'xiaoyu', { 'xiaoyu:candle': 'off' })).toBe('off');
+    expect(resolveDeskPropState(candle, 'xiaoyu', { 'xiaoyu:candle': 'invalid' })).toBe('on');
+
+    // Layer z-order & state asset switching inside renderRigHierarchy
+    const images = new Map<string, HTMLImageElement>();
+    for (const url of collectManifestUrls(XIAOYU_RIG_MANIFEST)) {
+      images.set(url, { __url: url } as unknown as HTMLImageElement);
+    }
+    const assets: LoadedRigAssets = { images, ready: true };
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const { ctx, draws, resetDraws } = createTrackingContext();
+
+    // Only default props unlocked -> calendar (behind-body) draws before body; candle does not draw
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      assets,
+      baseState({ pose: 'idle', unlockedDeskPropIds: new Set(['calendar', 'cat']) }),
+      0.025,
+    );
+    const calIdx = draws.findIndex((d) => d.url === '/art/props/xiaoyu/calendar.webp');
+    const bodyIdx = draws.findIndex((d) => d.url === XIAOYU_RIG_MANIFEST.bodies.idle);
+    expect(calIdx).toBeGreaterThan(-1);
+    expect(calIdx).toBeLessThan(bodyIdx);
+    expect(draws.find((d) => d.url === '/art/props/xiaoyu/candle-on.webp')).toBeUndefined();
+
+    // Unlock candle and toggle between on/off -> front-desk prop draws AFTER body
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      assets,
+      baseState({
+        pose: 'idle',
+        unlockedDeskPropIds: new Set(['calendar', 'candle']),
+        deskPropStates: { 'xiaoyu:candle': 'off' },
+      }),
+      0.025,
+    );
+    const bodyIdx2 = draws.findIndex((d) => d.url === XIAOYU_RIG_MANIFEST.bodies.idle);
+    const candleOffIdx = draws.findIndex((d) => d.url === '/art/props/xiaoyu/candle-off.webp');
+    expect(candleOffIdx).toBeGreaterThan(bodyIdx2);
+    expect(draws.find((d) => d.url === '/art/props/xiaoyu/candle-on.webp')).toBeUndefined();
   });
 });

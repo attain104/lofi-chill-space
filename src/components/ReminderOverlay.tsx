@@ -1,6 +1,14 @@
-import { AlertCircle, Coffee, Play, Square, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, Coffee, NotebookPen, Play, Square, X } from 'lucide-react';
 import type { ThemePalette } from '../config/themes';
-import { useTimerStore, type AwayCheckAction } from '../store';
+import {
+  FOCUS_LOG_NOTE_MAX,
+  useAmbienceStore,
+  useProductivityStore,
+  useSpaceStore,
+  useTimerStore,
+  type AwayCheckAction,
+} from '../store';
 import { WatercolorTomatoIcon } from './TomatoIcons';
 import { Button, IconButton, Surface, ToastHost } from './ui';
 
@@ -23,10 +31,62 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
   const reminder = useTimerStore((s) => s.activeReminder);
   const awayCheck = useTimerStore((s) => s.awayCheck);
   const mode = useTimerStore((s) => s.settings.mode);
+  const pomodoroMinutes = useTimerStore((s) => s.settings.pomodoroMinutes);
   const startBreak = useTimerStore((s) => s.startBreak);
   const startNextFocus = useTimerStore((s) => s.startNextFocus);
   const dismissReminder = useTimerStore((s) => s.dismissReminder);
   const resolveAwayCheckStore = useTimerStore((s) => s.resolveAwayCheck);
+
+  const addFocusLog = useProductivityStore((s) => s.addFocusLog);
+  const activeTodoId = useProductivityStore((s) => s.activeTodoId);
+  const activeTodoTitle = useProductivityStore((s) =>
+    s.activeTodoId ? (s.todos.find((t) => t.id === s.activeTodoId)?.title ?? undefined) : undefined,
+  );
+  const activeSceneId = useAmbienceStore((s) => s.settings.builtinImageId);
+  const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+
+  const [quickNote, setQuickNote] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
+  const savedLockRef = useRef(false);
+
+  const reminderKey = reminder ? `${reminder.style}-${reminder.phase}-${reminder.title}` : null;
+
+  useEffect(() => {
+    setQuickNote('');
+    setNoteSaved(false);
+    savedLockRef.current = false;
+  }, [reminderKey]);
+
+  const persistQuickNoteIfNeeded = () => {
+    const trimmed = quickNote.trim();
+    if (!trimmed || savedLockRef.current) return;
+    savedLockRef.current = true;
+    setNoteSaved(true);
+    void addFocusLog({
+      durationSec: Math.max(60, pomodoroMinutes * 60),
+      mode: 'pomodoro',
+      note: trimmed,
+      linkedTodoId: activeTodoId ?? undefined,
+      linkedTodoTitle: activeTodoTitle,
+      sceneId: activeSceneId,
+      companionPack,
+    });
+  };
+
+  const handleStartBreak = () => {
+    persistQuickNoteIfNeeded();
+    startBreak();
+  };
+
+  const handleStartNextFocus = () => {
+    persistQuickNoteIfNeeded();
+    startNextFocus();
+  };
+
+  const handleDismissReminder = () => {
+    persistQuickNoteIfNeeded();
+    dismissReminder();
+  };
 
   const handleResolveAway = (action: AwayCheckAction) => {
     if (onResolveAwayCheck) {
@@ -133,49 +193,88 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
             level="capsule"
             role="status"
             aria-live="polite"
-            className="cs-toast-enter pointer-events-auto flex items-center gap-2.5 h-11 [[data-compact='true']_&]:h-9 px-3.5 text-xs border-accent/45"
+            className="cs-toast-enter pointer-events-auto flex flex-col gap-2 px-3.5 py-2.5 text-xs border-accent/45 max-w-[min(92vw,30rem)]"
           >
-            {isPomodoroHarvest ? (
-              <WatercolorTomatoIcon state="ripe" size={20} className="shrink-0" />
-            ) : (
-              <span className="w-2 h-2 rounded-full shrink-0 animate-pulse bg-accent" />
-            )}
-            <div className="truncate max-w-[210px] sm:max-w-[320px]">
-              <span className="font-serif font-medium text-ink">{reminder.title}</span>
-              <span className="hidden sm:inline ml-2 text-muted">{reminder.subtitle}</span>
+            <div className="flex items-center gap-2.5">
+              {isPomodoroHarvest ? (
+                <WatercolorTomatoIcon state="ripe" size={20} className="shrink-0" />
+              ) : (
+                <span className="w-2 h-2 rounded-full shrink-0 animate-pulse bg-accent" />
+              )}
+              <div className="truncate flex-1 min-w-0">
+                <span className="font-serif font-medium text-ink">{reminder.title}</span>
+                <span className="hidden sm:inline ml-2 text-muted">{reminder.subtitle}</span>
+              </div>
+
+              {isPomodoroHarvest && (
+                <Button
+                  variant="primary"
+                  size="xs"
+                  leading={Coffee}
+                  onClick={handleStartBreak}
+                  className="shrink-0 rounded-full"
+                >
+                  小憩
+                </Button>
+              )}
+
+              {mode === 'pomodoro' && reminder.phase === 'break' && (
+                <Button
+                  variant="primary"
+                  size="xs"
+                  leading={Play}
+                  onClick={handleStartNextFocus}
+                  className="shrink-0 rounded-full"
+                >
+                  下一轮
+                </Button>
+              )}
+
+              <IconButton
+                icon={X}
+                label="收起提醒"
+                size="sm"
+                onClick={handleDismissReminder}
+                className="shrink-0"
+              />
             </div>
 
             {isPomodoroHarvest && (
-              <Button
-                variant="primary"
-                size="xs"
-                leading={Coffee}
-                onClick={startBreak}
-                className="shrink-0 rounded-full"
-              >
-                小憩
-              </Button>
+              <div className="flex items-center gap-2 rounded-ctl border border-edge bg-bg/75 px-2.5 py-1.5">
+                <NotebookPen className="w-3.5 h-3.5 shrink-0 text-accent-ink" strokeWidth={1.75} />
+                <input
+                  value={quickNote}
+                  maxLength={FOCUS_LOG_NOTE_MAX}
+                  disabled={noteSaved}
+                  onChange={(e) => setQuickNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      persistQuickNoteIfNeeded();
+                    }
+                  }}
+                  placeholder="这一轮推进了什么？（选填，回车或点击保存）"
+                  className="min-w-0 flex-1 bg-transparent text-[11.5px] text-ink outline-none placeholder:text-muted/70 disabled:opacity-70"
+                  aria-label="本轮番茄专注一句话小结"
+                />
+                {noteSaved ? (
+                  <span className="inline-flex items-center gap-0.5 text-[10.5px] text-accent-ink shrink-0">
+                    <Check className="w-3 h-3" strokeWidth={2} />
+                    已记录
+                  </span>
+                ) : (
+                  <Button
+                    variant="tonal"
+                    size="xs"
+                    disabled={!quickNote.trim()}
+                    onClick={persistQuickNoteIfNeeded}
+                    className="shrink-0"
+                  >
+                    保存
+                  </Button>
+                )}
+              </div>
             )}
-
-            {mode === 'pomodoro' && reminder.phase === 'break' && (
-              <Button
-                variant="primary"
-                size="xs"
-                leading={Play}
-                onClick={startNextFocus}
-                className="shrink-0 rounded-full"
-              >
-                下一轮
-              </Button>
-            )}
-
-            <IconButton
-              icon={X}
-              label="收起提醒"
-              size="sm"
-              onClick={dismissReminder}
-              className="shrink-0"
-            />
           </Surface>
         </ToastHost>
       </>
@@ -197,21 +296,65 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
           </span>
         </div>
         <h3 className="font-serif text-xl font-medium mb-2 text-ink">{reminder.title}</h3>
-        <p className="text-sm leading-relaxed mb-6 text-muted">{reminder.subtitle}</p>
+        <p className="text-sm leading-relaxed mb-4 text-muted">{reminder.subtitle}</p>
+
+        {isPomodoroHarvest && (
+          <div className="mb-5 space-y-1.5">
+            <div className="flex items-center gap-2 rounded-ctl border border-edge bg-bg/75 px-3 py-2">
+              <NotebookPen className="w-3.5 h-3.5 shrink-0 text-accent-ink" strokeWidth={1.75} />
+              <input
+                value={quickNote}
+                maxLength={FOCUS_LOG_NOTE_MAX}
+                disabled={noteSaved}
+                onChange={(e) => setQuickNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    persistQuickNoteIfNeeded();
+                  }
+                }}
+                placeholder="这一轮推进了什么？（选填，回车或点击保存）"
+                className="min-w-0 flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-muted/70 disabled:opacity-70"
+                aria-label="本轮番茄专注一句话小结"
+              />
+              {noteSaved ? (
+                <span className="inline-flex items-center gap-0.5 text-[11px] text-accent-ink shrink-0">
+                  <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                  已保存
+                </span>
+              ) : (
+                <Button
+                  variant="tonal"
+                  size="xs"
+                  disabled={!quickNote.trim()}
+                  onClick={persistQuickNoteIfNeeded}
+                  className="shrink-0"
+                >
+                  保存
+                </Button>
+              )}
+            </div>
+            <p className="text-[10.5px] text-muted">
+              {noteSaved
+                ? '已收录至「效率抽屉 → 记录 → 今日专注流水」。'
+                : '直接点击下方按钮也会自动保存已输入的文字。'}
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" size="md" onClick={dismissReminder}>
+          <Button variant="outline" size="md" onClick={handleDismissReminder}>
             留在窗前
           </Button>
 
           {isPomodoroHarvest && (
-            <Button variant="primary" size="md" leading={Coffee} onClick={startBreak}>
+            <Button variant="primary" size="md" leading={Coffee} onClick={handleStartBreak}>
               开始小憩
             </Button>
           )}
 
           {mode === 'pomodoro' && reminder.phase === 'break' && (
-            <Button variant="primary" size="md" leading={Play} onClick={startNextFocus}>
+            <Button variant="primary" size="md" leading={Play} onClick={handleStartNextFocus}>
               开始下一轮
             </Button>
           )}

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
-import type { RigHairstyleId, SpaceSettings, VoiceSettings } from '../types';
+import type { AiDialogueSettings, RigHairstyleId, SpaceSettings, VoiceSettings } from '../types';
 
 export const LEGACY_HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
 export const LEGACY_GLASSES_STORAGE_KEY = 'lofi-space-xiaoyu-glasses';
@@ -17,6 +17,27 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   customModel: 'FunAudioLLM/CosyVoice2-0.5B',
   customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
   customBodyTemplate: '',
+  presetVendor: 'edge',
+  pitch: '+0Hz',
+  perPackVoice: {
+    xiaoyu: { edgeVoice: 'zh-CN-XiaoyiNeural', rate: 0.98, pitch: '+0Hz', style: 'gentle' },
+    eri: { edgeVoice: 'zh-CN-XiaoxiaoNeural', rate: 0.96, pitch: '-4Hz', style: 'calm' },
+  },
+  enableEmotionStyle: true,
+  enableSentenceStreaming: true,
+  enableStaticStoryPack: true,
+};
+
+export const DEFAULT_AI_SETTINGS: AiDialogueSettings = {
+  enabled: false,
+  endpoint: 'https://api.siliconflow.cn/v1/chat/completions',
+  apiKey: '',
+  model: 'Qwen/Qwen2.5-7B-Instruct',
+  temperature: 0.78,
+  maxTokens: 220,
+  timeoutMs: 8000,
+  autoTriggerOnBreak: true,
+  autoTriggerOnFocusComplete: true,
 };
 
 export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
@@ -33,6 +54,10 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   companionGlasses: false,
   deskLampMode: 'auto',
   voice: DEFAULT_VOICE_SETTINGS,
+  closeBehavior: 'pet',
+  petSize: 'md',
+  deskPropStates: {},
+  ai: DEFAULT_AI_SETTINGS,
 };
 
 function readLegacyHairstyle(): RigHairstyleId {
@@ -65,6 +90,8 @@ interface SpaceStoreState {
   settings: SpaceSettings;
   updateSettings: (partial: Partial<SpaceSettings>) => void;
   updateVoiceSettings: (partial: Partial<VoiceSettings>) => void;
+  updateAiSettings: (partial: Partial<AiDialogueSettings>) => void;
+  setDeskPropState: (packId: string, propId: string, stateKey: string) => void;
   resetSettings: () => void;
 }
 
@@ -101,6 +128,14 @@ export const useSpaceStore = create<SpaceStoreState>()(
                     partial.voice.customApiKey || state.settings.voice.customApiKey,
                 }
               : state.settings.voice,
+            ai: partial.ai
+              ? {
+                  ...(state.settings.ai ?? DEFAULT_AI_SETTINGS),
+                  ...partial.ai,
+                  // Preserve existing local AI API key if an imported backup redacted it
+                  apiKey: partial.ai.apiKey || state.settings.ai?.apiKey || '',
+                }
+              : state.settings.ai,
           },
         }));
       },
@@ -109,6 +144,23 @@ export const useSpaceStore = create<SpaceStoreState>()(
           settings: {
             ...state.settings,
             voice: { ...state.settings.voice, ...partial },
+          },
+        })),
+      updateAiSettings: (partial) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            ai: { ...(state.settings.ai ?? DEFAULT_AI_SETTINGS), ...partial },
+          },
+        })),
+      setDeskPropState: (packId, propId, stateKey) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            deskPropStates: {
+              ...(state.settings.deskPropStates ?? {}),
+              [`${packId}:${propId}`]: stateKey,
+            },
           },
         })),
       resetSettings: () => set({ settings: DEFAULT_SPACE_SETTINGS }),
@@ -142,9 +194,22 @@ export const useSpaceStore = create<SpaceStoreState>()(
             companionPack: persistedSettings.companionPack ?? DEFAULT_SPACE_SETTINGS.companionPack,
             companionHairstyle: mergedHairstyle,
             companionGlasses: mergedGlasses,
+            closeBehavior: persistedSettings.closeBehavior ?? DEFAULT_SPACE_SETTINGS.closeBehavior,
+            petSize: persistedSettings.petSize ?? DEFAULT_SPACE_SETTINGS.petSize,
+            deskPropStates: {
+              ...(persistedSettings.deskPropStates ?? {}),
+            },
             voice: {
               ...DEFAULT_VOICE_SETTINGS,
               ...(persistedSettings.voice ?? {}),
+              perPackVoice: {
+                ...(DEFAULT_VOICE_SETTINGS.perPackVoice ?? {}),
+                ...(persistedSettings.voice?.perPackVoice ?? {}),
+              },
+            },
+            ai: {
+              ...DEFAULT_AI_SETTINGS,
+              ...(persistedSettings.ai ?? {}),
             },
           },
         };

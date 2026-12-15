@@ -1,6 +1,7 @@
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
+  CompanionPackId,
   SpaceTheme,
   WeatherCondition,
 } from '../types';
@@ -77,41 +78,51 @@ export function resolveAtmosphereByWeather(
   weather: Pick<WeatherSnapshot, 'condition' | 'isDay'>,
   unlockedScenes: string[],
   date = new Date(),
+  companionPack: CompanionPackId = 'xiaoyu',
 ): AutoAtmosphereRecommendation {
   const hour = date.getHours();
   const isDusk = hour >= 17 && hour < 20;
   const isNight = !weather.isDay || hour >= 20 || hour < 6;
   const unlocked = new Set(unlockedScenes);
+  const isUrbanPack = companionPack === 'eri';
 
   if (weather.condition === 'rain') {
     return {
       theme: isNight ? 'night' : isDusk ? 'dusk' : 'sage',
-      sceneId: 'window-rain',
+      sceneId: isUrbanPack ? 'urban-neon-rain' : 'window-rain',
       presetId: 'rain',
     };
   }
 
   if (weather.condition === 'snow') {
-    const snowScene: BuiltinBackgroundId = unlocked.has('hearth-cabin')
-      ? 'hearth-cabin'
-      : isNight
-        ? 'starlit-horizon'
-        : 'misty-hills';
+    const snowScene: BuiltinBackgroundId = isUrbanPack
+      ? 'midnight-snow-tower'
+      : unlocked.has('hearth-cabin')
+        ? 'hearth-cabin'
+        : isNight
+          ? 'starlit-horizon'
+          : 'misty-hills';
     return {
       theme: isNight ? 'night' : 'dusk',
       sceneId: snowScene,
-      presetId: 'fireplace',
+      presetId: isUrbanPack ? 'night-wind' : 'fireplace',
     };
   }
 
   if (weather.condition === 'fog' || weather.condition === 'cloudy') {
     return {
       theme: isNight ? 'night' : isDusk ? 'dusk' : 'sage',
-      sceneId: isNight
-        ? 'starlit-horizon'
-        : weather.condition === 'fog'
-          ? 'misty-hills'
-          : 'bamboo-courtyard',
+      sceneId: isUrbanPack
+        ? isNight
+          ? 'urban-neon-rain'
+          : isDusk
+            ? 'cinema-dusk-rooftop'
+            : 'dawn-metro-bay'
+        : isNight
+          ? 'starlit-horizon'
+          : weather.condition === 'fog'
+            ? 'misty-hills'
+            : 'bamboo-courtyard',
       presetId: isNight ? 'night-wind' : 'forest',
     };
   }
@@ -120,7 +131,7 @@ export function resolveAtmosphereByWeather(
   if (isNight) {
     return {
       theme: 'night',
-      sceneId: 'starlit-horizon',
+      sceneId: isUrbanPack ? 'midnight-snow-tower' : 'starlit-horizon',
       presetId: 'night-wind',
     };
   }
@@ -128,14 +139,18 @@ export function resolveAtmosphereByWeather(
   if (isDusk) {
     return {
       theme: 'dusk',
-      sceneId: unlocked.has('sakura-dusk') ? 'sakura-dusk' : 'misty-hills',
+      sceneId: isUrbanPack
+        ? 'cinema-dusk-rooftop'
+        : unlocked.has('sakura-dusk')
+          ? 'sakura-dusk'
+          : 'misty-hills',
       presetId: 'forest',
     };
   }
 
   return {
     theme: 'paper',
-    sceneId: 'misty-hills',
+    sceneId: isUrbanPack ? 'dawn-metro-bay' : 'misty-hills',
     presetId: 'forest',
   };
 }

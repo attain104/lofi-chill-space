@@ -73,6 +73,61 @@ describe('weatherThemeEngine', () => {
     });
   });
 
+  it('recommends Eri modern urban window scenes when companionPack is eri', () => {
+    const unlocked = [
+      'window-rain',
+      'misty-hills',
+      'urban-neon-rain',
+      'cinema-dusk-rooftop',
+      'dawn-metro-bay',
+      'midnight-snow-tower',
+    ];
+
+    expect(
+      resolveAtmosphereByWeather(
+        { condition: 'rain', isDay: false },
+        unlocked,
+        new Date(2026, 4, 15, 22, 0),
+        'eri',
+      ),
+    ).toEqual({
+      theme: 'night',
+      sceneId: 'urban-neon-rain',
+      presetId: 'rain',
+    });
+
+    expect(
+      resolveAtmosphereByWeather(
+        { condition: 'clear', isDay: true },
+        unlocked,
+        new Date(2026, 4, 15, 18, 0),
+        'eri',
+      ).sceneId,
+    ).toBe('cinema-dusk-rooftop');
+
+    expect(
+      resolveAtmosphereByWeather(
+        { condition: 'clear', isDay: true },
+        unlocked,
+        new Date(2026, 4, 15, 9, 0),
+        'eri',
+      ).sceneId,
+    ).toBe('dawn-metro-bay');
+
+    expect(
+      resolveAtmosphereByWeather(
+        { condition: 'snow', isDay: false },
+        unlocked,
+        new Date(2026, 11, 15, 23, 0),
+        'eri',
+      ),
+    ).toEqual({
+      theme: 'night',
+      sceneId: 'midnight-snow-tower',
+      presetId: 'night-wind',
+    });
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();

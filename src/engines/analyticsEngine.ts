@@ -55,6 +55,15 @@ const SCENE_LABELS: Record<BuiltinBackgroundId, string> = {
   'starlit-horizon': '暮夜星野',
   'sakura-dusk': '樱吹暮色',
   'hearth-cabin': '冬夜暖炉',
+  'urban-neon-rain': '霓虹雨夜',
+  'cinema-dusk-rooftop': '天台暮幕',
+  'dawn-metro-bay': '海湾晨轨',
+  'midnight-snow-tower': '雪夜都会',
+  'summer-fireworks-town': '夏夜花火',
+  'autumn-maple-rain': '初秋枫雨',
+  'blue-hour-harbor': '蓝调港湾',
+  'midnight-film-skyline': '午夜影院',
+  'dawn-cloud-sea': '黎明云海',
 };
 
 function toLocalDateStr(d: Date): string {
@@ -62,6 +71,39 @@ function toLocalDateStr(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function safeDurationSec(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.floor(raw);
+}
+
+/**
+ * Formats focus durations cleanly across arbitrary scales (0s -> 100h -> 1,000h -> 10,000h+)
+ * without NaN, overflow, or awkward multi-line wrapping in compact KPI cards.
+ */
+export function formatDurationHuman(totalSec: number): string {
+  const safe = safeDurationSec(totalSec);
+  if (safe < 60) return `${safe} 秒`;
+  const mins = Math.floor(safe / 60);
+  if (mins < 60) return `${mins} 分钟`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hrs >= 1000) {
+    return `${hrs.toLocaleString('en-US')} 小时`;
+  }
+  if (hrs >= 100) {
+    return remMins > 0 ? `${hrs} 小时 ${remMins} 分` : `${hrs} 小时`;
+  }
+  return remMins > 0 ? `${hrs} 小时 ${remMins} 分` : `${hrs} 小时`;
+}
+
+/**
+ * Formats compact KPI count numbers (e.g. 1200 -> "1,200") safely without NaN.
+ */
+export function formatCountHuman(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '0';
+  return Math.floor(count).toLocaleString('en-US');
 }
 
 export function computeFocusAnalytics(
@@ -77,9 +119,10 @@ export function computeFocusAnalytics(
   let completedGoalsCount = 0;
 
   for (const s of sessions) {
-    totalDurationSec += s.durationSec;
+    const dur = safeDurationSec(s.durationSec);
+    totalDurationSec += dur;
     if (s.date === todayStr) {
-      todayDurationSec += s.durationSec;
+      todayDurationSec += dur;
     }
     if (s.completedGoal) {
       completedGoalsCount += 1;
@@ -87,20 +130,20 @@ export function computeFocusAnalytics(
 
     const prevDay = dailyMap.get(s.date) ?? { totalSec: 0, completedGoals: 0 };
     dailyMap.set(s.date, {
-      totalSec: prevDay.totalSec + s.durationSec,
+      totalSec: prevDay.totalSec + dur,
       completedGoals: prevDay.completedGoals + (s.completedGoal ? 1 : 0),
     });
 
     const sceneKey: BuiltinBackgroundId = s.sceneId ?? 'window-rain';
     const prevScene = sceneMap.get(sceneKey) ?? {
       sceneId: sceneKey,
-      sceneLabel: SCENE_LABELS[sceneKey],
+      sceneLabel: SCENE_LABELS[sceneKey] ?? '窗前风景',
       totalSec: 0,
       sessionsCount: 0,
     };
     sceneMap.set(sceneKey, {
       ...prevScene,
-      totalSec: prevScene.totalSec + s.durationSec,
+      totalSec: prevScene.totalSec + dur,
       sessionsCount: prevScene.sessionsCount + 1,
     });
   }
@@ -149,11 +192,11 @@ export function computeFocusAnalytics(
         sessionId: s.sessionId,
         date: s.date,
         startTime: s.startTime,
-        durationSec: s.durationSec,
+        durationSec: safeDurationSec(s.durationSec),
         interruptions: s.interruptions,
         trackingMode: s.trackingMode,
         completedGoal: s.completedGoal,
-        sceneLabel: SCENE_LABELS[sceneKey],
+        sceneLabel: SCENE_LABELS[sceneKey] ?? '窗前风景',
       };
     });
 

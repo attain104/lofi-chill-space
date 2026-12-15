@@ -7,6 +7,12 @@ import {
   getUnlockedTracksForLevel,
   STORY_CHAPTERS,
 } from '../config/companionStory';
+import {
+  describeMilestoneRewards,
+  evaluateMilestones,
+  getUnlockedRewards,
+  MILESTONE_TRACK,
+} from '../config/milestones';
 import { db, getCompanionProgress, saveCompanionProgress } from '../db';
 import type { CompanionProgress, FocusSession } from '../types';
 
@@ -15,18 +21,47 @@ export interface BondLevelUpNotice {
   title: string;
   rewardLabel: string;
   unlockedChapterId?: string;
+  milestoneId?: string;
 }
+
+function dedupeStrings(items: Iterable<string>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+const INITIAL_MILESTONE_REWARDS = getUnlockedRewards(['m-00h']);
 
 const DEFAULT_PROGRESS: CompanionProgress = {
   id: 'default',
   bondExp: 0,
   bondLevel: 1,
   completedPomodoros: 0,
-  unlockedScenes: getUnlockedScenesForLevel(1),
-  unlockedChapters: getUnlockedChaptersForLevel(1),
-  unlockedTracks: getUnlockedTracksForLevel(1),
+  unlockedScenes: dedupeStrings([
+    ...getUnlockedScenesForLevel(1),
+    ...INITIAL_MILESTONE_REWARDS.scenes,
+  ]),
+  unlockedChapters: dedupeStrings([
+    ...getUnlockedChaptersForLevel(1),
+    ...INITIAL_MILESTONE_REWARDS.chapters,
+  ]),
+  unlockedTracks: dedupeStrings([
+    ...getUnlockedTracksForLevel(1),
+    ...INITIAL_MILESTONE_REWARDS.tracks.map((id) => `builtin:${id}`),
+  ]),
   readChapters: [],
   syncedFocusMinutes: 0,
+  verifiedFocusSec: 0,
+  unlockedMilestones: ['m-00h'],
+  unlockedProps: [...INITIAL_MILESTONE_REWARDS.props],
+  unlockedExpressions: [...INITIAL_MILESTONE_REWARDS.expressions],
+  unlockedHiddenChapters: [],
+  storyChoices: {},
   updatedAt: Date.now(),
 };
 
@@ -41,6 +76,12 @@ interface BondStoreState {
     options?: { isPomodoro?: boolean },
   ) => Promise<void>;
   syncFocusMinutes: (totalFocusSec: number) => Promise<void>;
+  evaluateProgressFromSessions: (sessions: FocusSession[]) => Promise<void>;
+  recordStoryChoice: (
+    chapterId: string,
+    lineIdx: number,
+    choiceIdx: number,
+  ) => Promise<void>;
   markChapterRead: (chapterId: string) => Promise<void>;
   dismissLevelUp: () => void;
 }
@@ -65,20 +106,76 @@ function buildLevelUpNotices(prevLevel: number, nextLevel: number): BondLevelUpN
 function normalizeProgress(raw: CompanionProgress): CompanionProgress {
   const levelSpec = computeBondLevel(raw.bondExp);
   const level = Math.max(1, levelSpec.level);
+  const verifiedFocusSec = Math.max(
+    0,
+    Number.isFinite(raw.verifiedFocusSec) ? Math.floor(raw.verifiedFocusSec!) : 0,
+  );
+
+  const reachedMainMilestones = MILESTONE_TRACK.filter(
+    (m) => verifiedFocusSec >= m.thresholdSec,
+  ).map((m) => m.id);
+
+  const unlockedMilestones = dedupeStrings([
+    'm-00h',
+    ...(raw.unlockedMilestones ?? []),
+    ...reachedMainMilestones,
+  ]);
+  const milestoneRewards = getUnlockedRewards(unlockedMilestones);
+
+  const unlockedHiddenChapters = dedupeStrings([
+    ...(raw.unlockedHiddenChapters ?? []),
+    ...milestoneRewards.hiddenChapters,
+  ]);
+
+  const unlockedScenes = dedupeStrings([
+    ...getUnlockedScenesForLevel(level),
+    ...milestoneRewards.scenes,
+    ...(raw.unlockedScenes ?? []),
+  ]);
+
+  const unlockedChapters = dedupeStrings([
+    ...getUnlockedChaptersForLevel(level),
+    ...milestoneRewards.chapters,
+    ...unlockedHiddenChapters,
+    ...(raw.unlockedChapters ?? []),
+  ]);
+
+  const unlockedTracks = dedupeStrings([
+    ...getUnlockedTracksForLevel(level),
+    ...milestoneRewards.tracks.map((id) => `builtin:${id}`),
+    ...(raw.unlockedTracks ?? []),
+  ]);
+
+  const unlockedProps = dedupeStrings([
+    ...milestoneRewards.props,
+    ...(raw.unlockedProps ?? []),
+  ]);
+
+  const unlockedExpressions = dedupeStrings([
+    ...milestoneRewards.expressions,
+    ...(raw.unlockedExpressions ?? []),
+  ]);
+
   return {
     ...raw,
     bondLevel: level,
-    unlockedScenes: getUnlockedScenesForLevel(level),
-    unlockedChapters: getUnlockedChaptersForLevel(level),
-    unlockedTracks: getUnlockedTracksForLevel(level),
+    unlockedScenes,
+    unlockedChapters,
+    unlockedTracks,
     readChapters: raw.readChapters ?? [],
     syncedFocusMinutes: raw.syncedFocusMinutes ?? 0,
+    verifiedFocusSec,
+    unlockedMilestones,
+    unlockedProps,
+    unlockedExpressions,
+    unlockedHiddenChapters,
+    storyChoices: raw.storyChoices ?? {},
   };
 }
 
 /**
  * Serializes read-modify-write updates against IndexedDB so concurrent calls
- * or background tabs cannot overwrite newer `bondExp` / `readChapters`.
+ * or background tabs cannot overwrite newer `bondExp`, `unlockedMilestones`, or `readChapters`.
  */
 async function updateCompanionInDb(
   mutator: (current: CompanionProgress) => CompanionProgress | null,
@@ -101,17 +198,57 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
   load: async (existingSessions = []) => {
     const stored = await getCompanionProgress();
     if (stored) {
-      const normalized = normalizeProgress(stored);
-      set({ progress: normalized, loaded: true });
+      const base = normalizeProgress(stored);
+      if (existingSessions.length > 0) {
+        const evalRes = evaluateMilestones({
+          sessions: existingSessions,
+          completedPomodoros: base.completedPomodoros,
+          existingVerifiedFocusSec: base.verifiedFocusSec,
+          previouslyUnlockedIds: base.unlockedMilestones,
+        });
+        const merged = normalizeProgress({
+          ...base,
+          verifiedFocusSec: evalRes.effectiveFocusSec,
+          unlockedMilestones: evalRes.unlockedIds,
+          unlockedProps: dedupeStrings([...(base.unlockedProps ?? []), ...evalRes.rewards.props]),
+          unlockedExpressions: dedupeStrings([
+            ...(base.unlockedExpressions ?? []),
+            ...evalRes.rewards.expressions,
+          ]),
+          unlockedHiddenChapters: dedupeStrings([
+            ...(base.unlockedHiddenChapters ?? []),
+            ...evalRes.rewards.hiddenChapters,
+          ]),
+        });
+        const changed =
+          merged.verifiedFocusSec !== base.verifiedFocusSec ||
+          (merged.unlockedMilestones?.length ?? 0) !== (base.unlockedMilestones?.length ?? 0) ||
+          merged.unlockedScenes.length !== base.unlockedScenes.length ||
+          merged.unlockedChapters.length !== base.unlockedChapters.length;
+        if (changed) {
+          await saveCompanionProgress({ ...merged, updatedAt: Date.now() });
+        }
+        set({ progress: merged, loaded: true });
+        return;
+      }
+      set({ progress: base, loaded: true });
       return;
     }
 
-    // First run after Milestone 4: backfill fair EXP from prior sessions
-    const totalSec = existingSessions.reduce((sum, s) => sum + s.durationSec, 0);
+    // First run: backfill fair EXP & 0h-100h milestones from prior sessions
+    const totalSec = existingSessions.reduce(
+      (sum, s) => sum + (Number.isFinite(s.durationSec) && s.durationSec > 0 ? s.durationSec : 0),
+      0,
+    );
     const totalMins = Math.floor(totalSec / 60);
     const completedGoals = existingSessions.filter((s) => s.completedGoal).length;
     const initialExp = totalMins + completedGoals * 25;
     const levelSpec = computeBondLevel(initialExp);
+
+    const evalRes = evaluateMilestones({
+      sessions: existingSessions,
+      completedPomodoros: completedGoals,
+    });
 
     const seeded: CompanionProgress = normalizeProgress({
       ...DEFAULT_PROGRESS,
@@ -119,6 +256,11 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       bondLevel: levelSpec.level,
       completedPomodoros: completedGoals,
       syncedFocusMinutes: totalMins,
+      verifiedFocusSec: evalRes.effectiveFocusSec,
+      unlockedMilestones: evalRes.unlockedIds,
+      unlockedProps: evalRes.rewards.props,
+      unlockedExpressions: evalRes.rewards.expressions,
+      unlockedHiddenChapters: evalRes.rewards.hiddenChapters,
       updatedAt: Date.now(),
     });
 
@@ -152,7 +294,8 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
 
   syncFocusMinutes: async (totalFocusSec) => {
     if (!get().loaded) return;
-    const totalMins = Math.floor(totalFocusSec / 60);
+    const safeSec = Number.isFinite(totalFocusSec) && totalFocusSec > 0 ? Math.floor(totalFocusSec) : 0;
+    const totalMins = Math.floor(safeSec / 60);
     let prevLevel = get().progress.bondLevel;
     let gained = false;
 
@@ -160,15 +303,20 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       prevLevel = latest.bondLevel;
       const synced = latest.syncedFocusMinutes ?? 0;
       const deltaMins = totalMins - synced;
-      if (deltaMins <= 0) return null;
-      gained = true;
-      const nextExp = latest.bondExp + deltaMins;
+      const nextVerifiedSec = Math.max(latest.verifiedFocusSec ?? 0, safeSec);
+      const secAdvanced = nextVerifiedSec > (latest.verifiedFocusSec ?? 0);
+
+      if (deltaMins <= 0 && !secAdvanced) return null;
+
+      if (deltaMins > 0) gained = true;
+      const nextExp = latest.bondExp + Math.max(0, deltaMins);
       const nextSpec = computeBondLevel(nextExp);
       return {
         ...latest,
         bondExp: nextExp,
         bondLevel: nextSpec.level,
-        syncedFocusMinutes: totalMins,
+        syncedFocusMinutes: Math.max(synced, totalMins),
+        verifiedFocusSec: nextVerifiedSec,
       };
     });
 
@@ -184,6 +332,92 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       levelUpQueue:
         newNotices.length > 0 ? [...s.levelUpQueue, ...newNotices] : s.levelUpQueue,
     }));
+  },
+
+  evaluateProgressFromSessions: async (sessions) => {
+    const milestoneNotices: BondLevelUpNotice[] = [];
+
+    const updated = await updateCompanionInDb((latest) => {
+      const evalRes = evaluateMilestones({
+        sessions,
+        completedPomodoros: latest.completedPomodoros,
+        existingVerifiedFocusSec: latest.verifiedFocusSec,
+        previouslyUnlockedIds: latest.unlockedMilestones,
+      });
+
+      for (const m of evalRes.newlyUnlockedMain) {
+        if (m.id === 'm-00h') continue;
+        milestoneNotices.push({
+          level: latest.bondLevel,
+          title: `${m.hoursLabel} · ${m.title}`,
+          rewardLabel: describeMilestoneRewards(m.rewards).join(' · ') || m.subtitle,
+          unlockedChapterId: m.rewards.chapters?.[0],
+          milestoneId: m.id,
+        });
+      }
+
+      for (const h of evalRes.newlyUnlockedHidden) {
+        milestoneNotices.push({
+          level: latest.bondLevel,
+          title: `隐藏解锁 · ${h.title}`,
+          rewardLabel: describeMilestoneRewards(h.rewards).join(' · ') || h.subtitle,
+          unlockedChapterId: h.rewards.chapters?.[0],
+          milestoneId: h.id,
+        });
+      }
+
+      const prevMilestones = latest.unlockedMilestones ?? [];
+      const changed =
+        evalRes.effectiveFocusSec !== (latest.verifiedFocusSec ?? 0) ||
+        evalRes.unlockedIds.length !== prevMilestones.length ||
+        evalRes.newlyUnlockedMain.length > 0 ||
+        evalRes.newlyUnlockedHidden.length > 0;
+
+      if (!changed) return null;
+
+      return {
+        ...latest,
+        verifiedFocusSec: evalRes.effectiveFocusSec,
+        unlockedMilestones: evalRes.unlockedIds,
+        unlockedProps: dedupeStrings([...(latest.unlockedProps ?? []), ...evalRes.rewards.props]),
+        unlockedExpressions: dedupeStrings([
+          ...(latest.unlockedExpressions ?? []),
+          ...evalRes.rewards.expressions,
+        ]),
+        unlockedHiddenChapters: dedupeStrings([
+          ...(latest.unlockedHiddenChapters ?? []),
+          ...evalRes.rewards.hiddenChapters,
+        ]),
+      };
+    });
+
+    set((s) => ({
+      progress: updated,
+      levelUpQueue:
+        milestoneNotices.length > 0
+          ? [...s.levelUpQueue, ...milestoneNotices]
+          : s.levelUpQueue,
+    }));
+  },
+
+  recordStoryChoice: async (chapterId, lineIdx, choiceIdx) => {
+    if (!chapterId || lineIdx < 0 || choiceIdx < 0) return;
+    const updated = await updateCompanionInDb((latest) => {
+      const prevChoices = latest.storyChoices ?? {};
+      const prevChapter = prevChoices[chapterId] ?? {};
+      if (prevChapter[lineIdx] === choiceIdx) return null;
+      return {
+        ...latest,
+        storyChoices: {
+          ...prevChoices,
+          [chapterId]: {
+            ...prevChapter,
+            [lineIdx]: choiceIdx,
+          },
+        },
+      };
+    });
+    set({ progress: updated });
   },
 
   markChapterRead: async (chapterId) => {

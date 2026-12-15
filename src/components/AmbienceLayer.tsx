@@ -21,6 +21,15 @@ const SCENE_ART_PATHS: Record<Exclude<BuiltinBackgroundId, 'none'>, string> = {
   'starlit-horizon': '/art/scenes/starlit-horizon.webp',
   'sakura-dusk': '/art/scenes/sakura-dusk.webp',
   'hearth-cabin': '/art/scenes/hearth-cabin.webp',
+  'urban-neon-rain': '/art/scenes/urban-neon-rain.webp',
+  'cinema-dusk-rooftop': '/art/scenes/cinema-dusk-rooftop.webp',
+  'dawn-metro-bay': '/art/scenes/dawn-metro-bay.webp',
+  'midnight-snow-tower': '/art/scenes/midnight-snow-tower.webp',
+  'summer-fireworks-town': '/art/scenes/summer-fireworks-town.webp',
+  'autumn-maple-rain': '/art/scenes/autumn-maple-rain.webp',
+  'blue-hour-harbor': '/art/scenes/blue-hour-harbor.webp',
+  'midnight-film-skyline': '/art/scenes/midnight-film-skyline.webp',
+  'dawn-cloud-sea': '/art/scenes/dawn-cloud-sea.webp',
 };
 
 const PRESET_GRADIENTS: Record<AmbiencePresetId, string | null> = {
@@ -209,6 +218,105 @@ export const AmbienceLayer = memo(function AmbienceLayer({
           style={{
             background:
               'radial-gradient(circle at 58% 58%, rgba(255, 182, 92, 0.16), transparent 20%), radial-gradient(ellipse at 50% 100%, rgba(242, 146, 68, 0.22), transparent 46%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'urban-neon-rain' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'radial-gradient(circle at 74% 66%, rgba(255, 206, 134, 0.2), transparent 22%), radial-gradient(circle at 36% 68%, rgba(124, 186, 242, 0.14), transparent 28%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'cinema-dusk-rooftop' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'radial-gradient(circle at 22% 64%, rgba(255, 224, 178, 0.2), transparent 26%), radial-gradient(circle at 76% 48%, rgba(255, 176, 128, 0.18), transparent 36%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'dawn-metro-bay' && (
+        <div
+          className="absolute inset-0 cs-sunbeam-sway"
+          style={{
+            background:
+              'linear-gradient(238deg, rgba(255, 244, 212, 0.22) 0%, rgba(214, 238, 255, 0.08) 32%, transparent 60%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'midnight-snow-tower' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'radial-gradient(circle at 68% 46%, rgba(255, 198, 138, 0.18), transparent 24%), radial-gradient(circle at 21% 82%, rgba(255, 232, 188, 0.14), transparent 22%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'summer-fireworks-town' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'radial-gradient(circle at 58% 26%, rgba(255, 210, 134, 0.2), transparent 28%), radial-gradient(circle at 34% 34%, rgba(255, 152, 128, 0.16), transparent 24%), radial-gradient(circle at 72% 72%, rgba(255, 228, 146, 0.14), transparent 26%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'autumn-maple-rain' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'radial-gradient(circle at 32% 42%, rgba(235, 128, 78, 0.18), transparent 32%), radial-gradient(circle at 74% 58%, rgba(255, 192, 118, 0.16), transparent 28%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'blue-hour-harbor' && (
+        <div
+          className="absolute inset-0 cs-sunbeam-sway"
+          style={{
+            background:
+              'linear-gradient(195deg, rgba(110, 162, 235, 0.18) 0%, rgba(76, 122, 196, 0.08) 42%, transparent 70%), radial-gradient(circle at 72% 68%, rgba(255, 196, 122, 0.16), transparent 26%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'midnight-film-skyline' && (
+        <div
+          className="absolute inset-0 cs-warm-shimmer"
+          style={{
+            background:
+              'linear-gradient(128deg, rgba(255, 218, 154, 0.2) 0%, rgba(242, 178, 112, 0.09) 34%, transparent 62%), radial-gradient(circle at 78% 54%, rgba(255, 194, 120, 0.16), transparent 28%)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+
+      {!customImageUrl && builtinId === 'dawn-cloud-sea' && (
+        <div
+          className="absolute inset-0 cs-sunbeam-sway"
+          style={{
+            background:
+              'linear-gradient(218deg, rgba(255, 224, 186, 0.24) 0%, rgba(246, 184, 176, 0.12) 34%, transparent 66%), radial-gradient(circle at 52% 48%, rgba(255, 238, 206, 0.18), transparent 38%)',
             mixBlendMode: 'screen',
           }}
         />

@@ -1,5 +1,13 @@
-import { DEFAULT_RIG_PARAMS, type RigParams } from '../companionRigTypes';
-import type { CompanionRuntimeState } from './manifest';
+import {
+  DEFAULT_RIG_PARAMS,
+  type RigBehaviorProfile,
+  type RigMotionType,
+  type RigParams,
+} from '../companionRigTypes';
+import {
+  DEFAULT_WARM_BEHAVIOR_PROFILE,
+  type CompanionRuntimeState,
+} from './manifest';
 import { clamp, lerp, naturalBreathWave, smoothstep } from './mathAndSpring';
 
 export type TalkVowel = 'closed' | 'mid' | 'e' | 'a' | 'o';
@@ -9,11 +17,14 @@ export interface BehaviorStepOutput {
   talkVowel: TalkVowel;
   hopOffsetY: number;
   extraBreeze: number;
+  adjustGlassesWeight: number;
 }
 
 export class RigBehaviorController {
+  private readonly profile: RigBehaviorProfile;
+
   // Smoothed active parameter values
-  private cur: RigParams = { ...DEFAULT_RIG_PARAMS };
+  private cur: RigParams;
 
   // Autonomous blink state machine
   private blinkTimer = 2.8;
@@ -50,16 +61,48 @@ export class RigBehaviorController {
   private audioLipHoldTimer = 0;
   private audioMidAlt = false;
 
-  // One-shot reaction impulses (nod, hop, head-tilt)
-  private motionType: 'none' | 'nod' | 'tilt' | 'hop' | 'breeze' = 'none';
+  // One-shot reaction impulses
+  private motionType: 'none' | RigMotionType = 'none';
   private motionAge = 0;
   private motionDuration = 0;
 
-  triggerMotion(type: 'nod' | 'tilt' | 'hop' | 'breeze') {
-    this.motionType = type;
+  constructor(profile: RigBehaviorProfile = DEFAULT_WARM_BEHAVIOR_PROFILE) {
+    this.profile = profile;
+    this.cur = {
+      ...DEFAULT_RIG_PARAMS,
+      blush: profile.idleBlush,
+    };
+  }
+
+  triggerMotion(type: RigMotionType) {
+    // Cool/rational personas suppress playful hops in favor of a calm subtle nod
+    const effectiveType: RigMotionType =
+      type === 'hop' && !this.profile.allowHop ? 'subtle_nod' : type;
+    this.motionType = effectiveType;
     this.motionAge = 0;
-    this.motionDuration =
-      type === 'nod' ? 0.95 : type === 'tilt' ? 1.4 : type === 'hop' ? 0.65 : 2.2;
+    switch (effectiveType) {
+      case 'nod':
+        this.motionDuration = 0.95;
+        break;
+      case 'subtle_nod':
+        this.motionDuration = 0.78;
+        break;
+      case 'tilt':
+        this.motionDuration = 1.4;
+        break;
+      case 'glance_away':
+        this.motionDuration = 1.55;
+        break;
+      case 'adjust_glasses':
+        this.motionDuration = 1.35;
+        break;
+      case 'hop':
+        this.motionDuration = 0.65;
+        break;
+      case 'breeze':
+        this.motionDuration = 2.2;
+        break;
+    }
   }
 
   getSnapshotParams(): RigParams {
@@ -315,42 +358,61 @@ export class RigBehaviorController {
         }
       }
 
+      const profile = this.profile;
       const px = state.pointerActive ? clamp(state.pointerX, -1, 1) : 0;
       const py = state.pointerActive ? clamp(state.pointerY, -1, 1) : 0;
       const follow = state.pointerActive ? 1 - smoothstep(2.8, 5.6, this.pointerIdleAge) : 0;
       const ptrW = follow * (state.reducedMotion ? 0.55 : 1);
       const idleW = (1 - follow * 0.85) * motionScale;
+      const ptrHeadScale = profile.pointerHeadScale;
+      const ptrTiltScale = profile.pointerTiltScale;
+      const idleTiltScale = profile.idleTiltScale;
+      const idleHeadScale = Math.min(1, 0.25 + ptrHeadScale * 0.75);
 
       const subtleWanderX =
-        Math.sin(time * 0.34) * 0.065 + Math.sin(time * 0.59 + 1.4) * 0.035;
-      const subtleWanderY = Math.cos(time * 0.28) * 0.045;
+        (Math.sin(time * 0.34) * 0.065 + Math.sin(time * 0.59 + 1.4) * 0.035) * idleHeadScale;
+      const subtleWanderY = Math.cos(time * 0.28) * 0.045 * idleHeadScale;
 
       if (state.pose === 'focus') {
         const glancingUp = this.focusGlanceRemaining > 0 || state.speaking;
         // Keep head & torso calm and rock-steady while writing; lift gently when glancing up or speaking
-        target.headX = glancingUp ? px * 0.48 * ptrW : -0.1;
-        target.headY = glancingUp ? -0.04 + py * 0.26 * ptrW : 0.34;
-        target.headZ = glancingUp ? px * 0.2 * ptrW + 0.08 : -0.08;
+        target.headX = glancingUp ? px * 0.48 * ptrW * ptrHeadScale : -0.1 * idleHeadScale;
+        target.headY = glancingUp ? -0.04 + py * 0.26 * ptrW * ptrHeadScale : 0.34;
+        target.headZ = glancingUp
+          ? px * 0.2 * ptrW * ptrTiltScale + 0.08 * idleTiltScale
+          : -0.08 * idleTiltScale;
         target.bodyX = 0;
-        target.bodyZ = glancingUp ? px * 0.08 * ptrW : 0;
+        target.bodyZ = glancingUp ? px * 0.08 * ptrW * ptrTiltScale : 0;
         target.gazeX = glancingUp ? px * 0.76 * ptrW : this.focusGazeX;
         target.gazeY = glancingUp ? py * 0.52 * ptrW : this.focusGazeY;
         target.breeze = 0.22 * motionScale;
         target.writingMotion = 0;
       } else if (state.pose === 'break') {
-        target.headX = clamp(px * 0.68 * ptrW + (this.idleHeadX * 0.9 + subtleWanderX) * idleW, -1, 1);
+        target.headX = clamp(
+          px * 0.68 * ptrW * ptrHeadScale +
+            (this.idleHeadX * 0.9 * idleHeadScale + subtleWanderX) * idleW,
+          -1,
+          1,
+        );
         target.headY = clamp(
-          -0.04 + py * 0.45 * ptrW + (this.idleHeadY * 0.85 + subtleWanderY) * idleW,
+          -0.04 +
+            py * 0.45 * ptrW * ptrHeadScale +
+            (this.idleHeadY * 0.85 * idleHeadScale + subtleWanderY) * idleW,
           -1,
           1,
         );
         target.headZ = clamp(
-          px * 0.32 * ptrW + (this.idleHeadZ + Math.sin(time * 0.36) * 0.055) * idleW,
+          px * 0.32 * ptrW * ptrTiltScale +
+            (this.idleHeadZ + Math.sin(time * 0.36) * 0.055) * idleTiltScale * idleW,
           -1,
           1,
         );
         target.bodyX = 0;
-        target.bodyZ = clamp(px * 0.14 * ptrW + this.idleHeadX * 0.07 * idleW, -0.3, 0.3);
+        target.bodyZ = clamp(
+          px * 0.14 * ptrW * ptrTiltScale + this.idleHeadX * 0.07 * idleTiltScale * idleW,
+          -0.3,
+          0.3,
+        );
         target.gazeX = clamp(px * 0.88 * ptrW + this.idleGazeX * idleW, -1, 1);
         target.gazeY = clamp(py * 0.72 * ptrW + this.idleGazeY * idleW, -1, 1);
         target.breeze = 0.32 * motionScale;
@@ -368,15 +430,30 @@ export class RigBehaviorController {
         target.writingMotion = 0;
       } else {
         // idle
-        target.headX = clamp(px * 0.74 * ptrW + (this.idleHeadX + subtleWanderX) * idleW, -1, 1);
-        target.headY = clamp(py * 0.5 * ptrW + (this.idleHeadY + subtleWanderY) * idleW, -1, 1);
+        target.headX = clamp(
+          px * 0.74 * ptrW * ptrHeadScale +
+            (this.idleHeadX * idleHeadScale + subtleWanderX) * idleW,
+          -1,
+          1,
+        );
+        target.headY = clamp(
+          py * 0.5 * ptrW * ptrHeadScale +
+            (this.idleHeadY * idleHeadScale + subtleWanderY) * idleW,
+          -1,
+          1,
+        );
         target.headZ = clamp(
-          px * 0.34 * ptrW + (this.idleHeadZ + Math.sin(time * 0.34) * 0.05) * idleW,
+          px * 0.34 * ptrW * ptrTiltScale +
+            (this.idleHeadZ + Math.sin(time * 0.34) * 0.05) * idleTiltScale * idleW,
           -1,
           1,
         );
         target.bodyX = 0;
-        target.bodyZ = clamp(px * 0.16 * ptrW + this.idleHeadX * 0.08 * idleW, -0.3, 0.3);
+        target.bodyZ = clamp(
+          px * 0.16 * ptrW * ptrTiltScale + this.idleHeadX * 0.08 * idleTiltScale * idleW,
+          -0.3,
+          0.3,
+        );
         target.gazeX = clamp(px * 0.92 * ptrW + this.idleGazeX * idleW, -1, 1);
         target.gazeY = clamp(py * 0.78 * ptrW + this.idleGazeY * idleW, -1, 1);
         target.breeze = 0.34 * motionScale;
@@ -388,22 +465,39 @@ export class RigBehaviorController {
       if (state.musicPlaying && (state.pose === 'idle' || state.pose === 'break')) {
         const moodEnvelope = 0.45 + 0.55 * Math.sin(time * 0.21);
         target.headZ = clamp(
-          target.headZ + Math.sin(time * 1.05) * 0.065 * moodEnvelope * motionScale,
+          target.headZ +
+            Math.sin(time * 1.05) *
+              0.065 *
+              moodEnvelope *
+              motionScale *
+              profile.musicSwayScale,
           -1,
           1,
         );
       }
 
-      // Expression tinting
-      target.blush =
-        state.expression === 'blush'
-          ? 0.85
-          : state.expression === 'happy'
-            ? 0.48
-            : state.speaking
-              ? 0.34
-              : 0.14;
-      target.blush = clamp(target.blush + state.reactionBoost * 0.5, 0, 1);
+      // Expression blush strictly driven by character behaviorProfile
+      let baseBlush: number;
+      if (state.expression === 'blush') {
+        baseBlush = Math.min(0.85, profile.blushMax);
+      } else if (state.expression === 'happy') {
+        baseBlush = profile.happyBlush;
+      } else if (
+        state.expression === 'cool' ||
+        state.expression === 'think' ||
+        state.expression === 'smirk'
+      ) {
+        baseBlush = 0;
+      } else if (state.speaking) {
+        baseBlush = profile.speakingBlush;
+      } else {
+        baseBlush = profile.idleBlush;
+      }
+      target.blush = clamp(
+        baseBlush + state.reactionBoost * profile.reactionBlushScale,
+        0,
+        profile.blushMax,
+      );
 
       // Real-time AI voice waveform lip-sync when audio plays; organic procedural cadence otherwise
       if (typeof state.speechLevel === 'number') {
@@ -428,9 +522,10 @@ export class RigBehaviorController {
       }
     }
 
-    // One-shot motion impulses (nod / tilt / hop / breeze)
+    // One-shot motion impulses
     let hopOffsetY = 0;
     let extraBreeze = 0;
+    let adjustGlassesWeight = 0;
     if (this.motionType !== 'none') {
       this.motionAge += dt;
       const u = clamp(this.motionAge / Math.max(0.01, this.motionDuration), 0, 1);
@@ -438,11 +533,26 @@ export class RigBehaviorController {
       if (this.motionType === 'nod') {
         target.headY = clamp(target.headY + Math.sin(u * Math.PI * 2.2) * 0.65 * env, -1, 1);
         target.headZ = clamp(target.headZ + 0.16 * env, -1, 1);
+      } else if (this.motionType === 'subtle_nod') {
+        // Understated downward-only acknowledgment (safe for crisp collars & cool personas)
+        target.headY = clamp(target.headY + env * 0.34, -1, 1);
+        target.headZ = clamp(target.headZ + 0.04 * env, -1, 1);
+        target.gazeY = clamp(target.gazeY + 0.12 * env, -1, 1);
       } else if (this.motionType === 'tilt') {
         target.headZ = clamp(target.headZ + 0.78 * env, -1, 1);
         target.headX = clamp(target.headX + 0.28 * env, -1, 1);
         target.bodyZ = clamp(target.bodyZ + 0.16 * env, -1, 1);
-      } else if (this.motionType === 'hop') {
+      } else if (this.motionType === 'glance_away') {
+        target.gazeX = clamp(target.gazeX + 0.78 * env, -1, 1);
+        target.gazeY = clamp(target.gazeY - 0.12 * env, -1, 1);
+        target.headX = clamp(target.headX + 0.36 * env, -1, 1);
+        target.headZ = clamp(target.headZ + 0.08 * env, -1, 1);
+      } else if (this.motionType === 'adjust_glasses') {
+        adjustGlassesWeight = smoothstep(0, 0.26, u) * (1 - smoothstep(0.68, 1, u));
+        target.headY = clamp(target.headY + 0.16 * adjustGlassesWeight, -1, 1);
+        target.headZ = clamp(target.headZ - 0.07 * adjustGlassesWeight, -1, 1);
+        target.gazeY = clamp(target.gazeY - 0.12 * adjustGlassesWeight, -1, 1);
+      } else if (this.motionType === 'hop' && this.profile.allowHop) {
         hopOffsetY = -Math.abs(Math.sin(u * Math.PI * 2)) * 12 * (1 - u * 0.35);
       } else if (this.motionType === 'breeze') {
         extraBreeze = env * 1.35;
@@ -479,6 +589,7 @@ export class RigBehaviorController {
       talkVowel: this.talkVowel,
       hopOffsetY,
       extraBreeze,
+      adjustGlassesWeight,
     };
   }
 }

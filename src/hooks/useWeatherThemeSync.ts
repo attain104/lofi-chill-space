@@ -58,7 +58,7 @@ export function useWeatherThemeSync(): WeatherThemeSyncResult {
 
         const curSpace = useSpaceStore.getState().settings;
         const unlocked = useBondStore.getState().progress.unlockedScenes;
-        const rec = resolveAtmosphereByWeather(snap, unlocked);
+        const rec = resolveAtmosphereByWeather(snap, unlocked, new Date(), curSpace.companionPack);
 
         if (curSpace.theme !== rec.theme) {
           updateSpaceSettings({ theme: rec.theme });

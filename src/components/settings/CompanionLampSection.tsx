@@ -1,7 +1,11 @@
 import { LampDesk, Lightbulb, LightbulbOff, Palette, Sparkles, UserRound } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
-import { getRigManifest, listRigPacks } from '../../engines/companionRigEngine';
-import { useSpaceStore } from '../../store';
+import {
+  getRigManifest,
+  listRigPacks,
+  resolveCompanionPackScene,
+} from '../../engines/companionRigEngine';
+import { useAmbienceStore, useBondStore, useSpaceStore } from '../../store';
 import type { DeskLampMode } from '../../types';
 import { SegmentedControl, TactileSwitch } from '../ui';
 
@@ -34,6 +38,18 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
         ? { voice: { ...voice, edgeVoice: nextPack.recommendedEdgeVoice! } }
         : {}),
     });
+    const amb = useAmbienceStore.getState();
+    if (!amb.settings.customImageAssetId) {
+      const unlocked = useBondStore.getState().progress.unlockedScenes;
+      const recommendedScene = resolveCompanionPackScene(
+        amb.settings.builtinImageId,
+        nextPackId,
+        unlocked,
+      );
+      if (recommendedScene) {
+        amb.updateSettings({ builtinImageId: recommendedScene });
+      }
+    }
   };
 
   return (

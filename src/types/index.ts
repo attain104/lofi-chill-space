@@ -11,7 +11,38 @@ export type SessionTrackingMode = 'passive' | 'pomodoro' | 'stopwatch';
 export type DeskLampMode = 'auto' | 'on' | 'off';
 export type CompanionPackId = 'xiaoyu' | (string & {});
 export type RigHairstyleId = 'bun' | 'long';
+export type CloseBehavior = 'pet' | 'tray' | 'exit';
+export type PetSizePreset = 'sm' | 'md' | 'lg';
 export type VoiceProvider = 'edge' | 'openai' | 'custom-get' | 'custom-post' | 'browser' | 'off';
+export type VoiceEmotion =
+  | 'neutral'
+  | 'warm'
+  | 'calm'
+  | 'happy'
+  | 'cool'
+  | 'whisper'
+  | 'encouraging';
+export type VoicePresetVendor =
+  | 'edge'
+  | 'siliconflow-cosyvoice2'
+  | 'doubao-seed'
+  | 'minimax-speech'
+  | 'fish-audio'
+  | 'gpt-sovits'
+  | 'cosyvoice-local'
+  | 'indextts-local'
+  | 'openai-custom'
+  | 'browser';
+
+export interface PerPackVoiceOverride {
+  edgeVoice?: string;
+  customVoice?: string;
+  rate?: number;
+  pitch?: string;
+  style?: string;
+  refAudioPath?: string;
+  refText?: string;
+}
 
 export interface VoiceSettings {
   enabled: boolean;
@@ -29,6 +60,47 @@ export interface VoiceSettings {
   customVoice: string;
   /** Optional JSON body template with {{text}} for custom-post (e.g. GPT-SoVITS) */
   customBodyTemplate: string;
+  /** Named quick preset vendor across ABCD routes */
+  presetVendor?: VoicePresetVendor;
+  /** Optional pitch offset for Edge/SSML (e.g. '+0Hz', '-3Hz') */
+  pitch?: string;
+  /** Per-character voice & emotion tuning overrides keyed by CompanionPackId */
+  perPackVoice?: Record<string, PerPackVoiceOverride>;
+  /** Enable emotion style injection (SSML style / instruct / vendor params) */
+  enableEmotionStyle?: boolean;
+  /** Split long lines into sentence chunks and prefetch next sentence */
+  enableSentenceStreaming?: boolean;
+  /** Prefer static pre-rendered story voice pack audio when present (Route D) */
+  enableStaticStoryPack?: boolean;
+}
+
+export interface CharacterCardSpec {
+  packId: string;
+  name: string;
+  archetype: string;
+  systemPrompt: string;
+  speakingStyle: string[];
+  taboos: string[];
+  sampleDialogues: Array<{ situation: string; reply: string }>;
+  allowedExpressions: string[];
+  allowedMotions: string[];
+  defaultVoiceEmotion: VoiceEmotion;
+}
+
+export interface AiDialogueSettings {
+  enabled: boolean;
+  /** OpenAI-compatible chat completions endpoint (e.g. https://api.siliconflow.cn/v1/chat/completions) */
+  endpoint: string;
+  /** Redacted on backup export, preserved locally on redacted import */
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  timeoutMs: number;
+  autoTriggerOnBreak: boolean;
+  autoTriggerOnFocusComplete: boolean;
+  /** Optional user-tuned character card overrides keyed by packId */
+  customCardOverrides?: Record<string, Partial<CharacterCardSpec>>;
 }
 
 export interface VoiceCacheEntry {
@@ -54,7 +126,16 @@ export type BuiltinBackgroundId =
   | 'bamboo-courtyard'
   | 'starlit-horizon'
   | 'sakura-dusk'
-  | 'hearth-cabin';
+  | 'hearth-cabin'
+  | 'urban-neon-rain'
+  | 'cinema-dusk-rooftop'
+  | 'dawn-metro-bay'
+  | 'midnight-snow-tower'
+  | 'summer-fireworks-town'
+  | 'autumn-maple-rain'
+  | 'blue-hour-harbor'
+  | 'midnight-film-skyline'
+  | 'dawn-cloud-sea';
 export type AmbienceAssetKind = 'image' | 'audio';
 
 export interface FocusSession {
@@ -87,6 +168,14 @@ export interface SpaceSettings {
   companionGlasses: boolean;
   deskLampMode: DeskLampMode;
   voice: VoiceSettings;
+  /** Desktop window close action: shrink to Q-pet, hide to tray, or exit process */
+  closeBehavior?: CloseBehavior;
+  /** Q-version desktop pet window scale */
+  petSize?: PetSizePreset;
+  /** Interactive desk prop state map keyed by `${packId}:${propId}` */
+  deskPropStates?: Record<string, string>;
+  /** Optional AI character-card dynamic dialogue settings */
+  ai?: AiDialogueSettings;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';
@@ -183,8 +272,43 @@ export interface DiaryEntry {
   updatedAt: number;
 }
 
+export type ScheduleRepeatRule = 'once' | 'daily' | 'weekdays';
+
+export interface ScheduleItem {
+  id: string;
+  title: string;
+  /** 24-hour local time in HH:mm format */
+  timeOfDay: string;
+  /** Local YYYY-MM-DD date string (required when repeat === 'once') */
+  date?: string;
+  repeat: ScheduleRepeatRule;
+  enabled: boolean;
+  completedDates?: string[];
+  remindWithVoice?: boolean;
+  linkedTodoId?: string;
+  /** Local YYYY-MM-DD when this schedule last fired to prevent duplicate alarms */
+  lastTriggeredDate?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FocusLogEntry {
+  id: string;
+  /** Local YYYY-MM-DD date string */
+  date: string;
+  createdAt: number;
+  durationSec: number;
+  mode: SessionTrackingMode;
+  /** Optional one-line summary written right after finishing a Pomodoro / focus block */
+  note: string;
+  linkedTodoId?: string;
+  linkedTodoTitle?: string;
+  sceneId?: BuiltinBackgroundId;
+  companionPack?: CompanionPackId;
+}
+
 /**
- * Companion Bond & Lo-Fi Story Progression
+ * Companion Bond & Lo-Fi Story Progression (0h -> 100h+ data-driven milestones)
  */
 export interface CompanionProgress {
   id: 'default';
@@ -197,5 +321,17 @@ export interface CompanionProgress {
   readChapters?: string[];
   /** Synced total focus minutes already converted to EXP (for idempotent backfill) */
   syncedFocusMinutes?: number;
+  /** Cumulative verified focus seconds across sessions (drives 0h-100h+ milestone ladder) */
+  verifiedFocusSec?: number;
+  /** Data-driven unlocked milestone IDs */
+  unlockedMilestones?: string[];
+  /** Unlocked interactive desk prop IDs (e.g. 'xiaoyu:cassette', 'eri:camcorder') */
+  unlockedProps?: string[];
+  /** Unlocked bonus expression IDs */
+  unlockedExpressions?: string[];
+  /** Unlocked condition-triggered hidden story chapter IDs */
+  unlockedHiddenChapters?: string[];
+  /** Remembered story branch choices keyed by chapterId -> lineIndex -> choiceIndex */
+  storyChoices?: Record<string, Record<number, number>>;
   updatedAt: number;
 }

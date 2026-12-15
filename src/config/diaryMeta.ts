@@ -16,4 +16,13 @@ export const SCENE_NAME_MAP: Record<BuiltinBackgroundId, string> = {
   'starlit-horizon': '暮夜星野',
   'sakura-dusk': '樱吹暮色',
   'hearth-cabin': '冬夜暖炉',
+  'urban-neon-rain': '霓虹雨夜',
+  'cinema-dusk-rooftop': '天台暮幕',
+  'dawn-metro-bay': '海湾晨轨',
+  'midnight-snow-tower': '雪夜都会',
+  'summer-fireworks-town': '夏夜花火',
+  'autumn-maple-rain': '初秋枫雨',
+  'blue-hour-harbor': '蓝调港湾',
+  'midnight-film-skyline': '午夜影院',
+  'dawn-cloud-sea': '黎明云海',
 };

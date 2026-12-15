@@ -1,10 +1,465 @@
+import type { BuiltinBackgroundId, CompanionPackId } from '../../types';
 import type {
+  DeskPropSpec,
+  RigBehaviorProfile,
   RigDebugOverrides,
   RigExpressionId,
   RigHairstyleId,
   RigManifest,
+  RigMotionEnvelope,
   RigPoseId,
 } from '../companionRigTypes';
+
+export const DEFAULT_WARM_BEHAVIOR_PROFILE: RigBehaviorProfile = {
+  archetype: 'warm',
+  idleBlush: 0.14,
+  speakingBlush: 0.34,
+  happyBlush: 0.48,
+  blushMax: 1.0,
+  reactionBlushScale: 0.5,
+  allowHop: true,
+  pointerHeadScale: 1.0,
+  pointerTiltScale: 1.0,
+  idleTiltScale: 1.0,
+  musicSwayScale: 1.0,
+  defaultChatExpression: 'blush',
+  defaultReplyExpression: 'happy',
+  defaultBreakExpression: 'happy',
+  defaultOpenChatMotion: 'nod',
+  defaultReplyMotion: 'nod',
+  defaultCheerMotion: 'hop',
+};
+
+export const ERI_COOL_BEHAVIOR_PROFILE: RigBehaviorProfile = {
+  archetype: 'cool-rational',
+  idleBlush: 0,
+  speakingBlush: 0,
+  happyBlush: 0.12,
+  blushMax: 0.25,
+  reactionBlushScale: 0.08,
+  allowHop: false,
+  pointerHeadScale: 0.56,
+  pointerTiltScale: 0.36,
+  idleTiltScale: 0.32,
+  musicSwayScale: 0.24,
+  defaultChatExpression: 'cool',
+  defaultReplyExpression: 'smirk',
+  defaultBreakExpression: 'calm',
+  defaultOpenChatMotion: 'subtle_nod',
+  defaultReplyMotion: 'subtle_nod',
+  defaultCheerMotion: 'subtle_nod',
+};
+
+export const DEFAULT_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
+  maxHeadShiftX: 8.5,
+  maxHeadShiftY: 7.8,
+  headPitchUpScale: 1.0,
+  maxHeadRotRad: 0.165,
+  maxHeadSkewX: 0.032,
+  maxBodyShiftX: 7.5,
+  maxBodyRotRad: 0.036,
+  dozeHandHeadFollowX: 0.45,
+  dozeHandHeadFollowY: 0.4,
+};
+
+/**
+ * Anatomically measured safe bone envelope for Eri:
+ * - head-base jaw tip terminates at (671, 334); body-* neck stub rises to y=295 with baked
+ *   dark chin contour y=312..334 and crisp shirt collar starting at y=328 (x=628..720).
+ * - Keeping upward pitch strongly damped (headPitchUpScale=0.22), lateral shift <= 3.6px,
+ *   and roll <= 0.078 rad prevents double-chin exposure or collar gap.
+ * - Coupling C5 dozeHand (0.72x/0.65y) keeps raised palm (x=554..631, y=235..339) snugly
+ *   seated against cheek overlap (x=585..601, y=241..271) without clipping.
+ */
+export const ERI_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
+  maxHeadShiftX: 3.6,
+  maxHeadShiftY: 3.8,
+  headPitchUpScale: 0.22,
+  maxHeadRotRad: 0.078,
+  maxHeadSkewX: 0.016,
+  maxBodyShiftX: 4.0,
+  maxBodyRotRad: 0.022,
+  dozeHandHeadFollowX: 0.72,
+  dozeHandHeadFollowY: 0.65,
+};
+
+const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
+  {
+    id: 'calendar',
+    label: '木质翻页台历',
+    description: '记录每天在窗前攒下的专注页数',
+    layer: 'behind-body',
+    hitRect: { minX: 372, maxX: 448, minY: 560, maxY: 638 },
+    drawRect: { minX: 368, maxX: 452, minY: 556, maxY: 642 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/calendar.webp' },
+    interactionLines: {
+      default: [
+        '今天也在日历上留了一页安静的专注记录呢。',
+        '时间一格一格往前走，我们在窗边慢慢来就好。',
+      ],
+    },
+    motionOnClick: 'nod',
+    expressionOnClick: 'calm',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'cat',
+    label: '窗台打盹小猫',
+    description: '爱在雨声和电钢和弦里打呼噜的监工',
+    layer: 'behind-body',
+    hitRect: { minX: 904, maxX: 1012, minY: 486, maxY: 572 },
+    drawRect: { minX: 896, maxX: 1020, minY: 478, maxY: 578 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/cat.webp' },
+    interactionLines: {
+      default: [
+        '它一听见雨声和电钢和弦，就缩成一团打呼噜了。',
+        '轻点摸它哦，窗边最会摸鱼的小监工正在值班。',
+      ],
+    },
+    motionOnClick: 'tilt',
+    expressionOnClick: 'happy',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'candle',
+    label: '琥珀香薰蜡烛',
+    description: '点击点亮或吹熄雪松柑橘香薰',
+    layer: 'front-desk',
+    hitRect: { minX: 842, maxX: 908, minY: 668, maxY: 746 },
+    drawRect: { minX: 836, maxX: 914, minY: 658, maxY: 748 },
+    defaultState: 'on',
+    stateOrder: ['on', 'off'],
+    stateAssets: {
+      on: '/art/props/xiaoyu/candle-on.webp',
+      off: '/art/props/xiaoyu/candle-off.webp',
+    },
+    stateLabels: { on: '已点亮', off: '已熄灭' },
+    unlockMilestoneId: 'm-01h',
+    interactionLines: {
+      on: ['点上雪松和柑橘香薰，整个桌面都暖起来了。'],
+      off: ['先把烛火吹熄，留一点淡淡的余香就好。'],
+    },
+    motionOnClick: 'nod',
+    expressionOnClick: 'happy',
+    ambientEffect: 'candle-glow',
+    effectPivot: { x: 875, y: 682 },
+  },
+  {
+    id: 'cassette',
+    label: '复古卡带机',
+    description: '点击切换慢板 Lo-Fi 磁带播放状态',
+    layer: 'front-desk',
+    hitRect: { minX: 1054, maxX: 1178, minY: 676, maxY: 748 },
+    drawRect: { minX: 1048, maxX: 1184, minY: 670, maxY: 750 },
+    defaultState: 'off',
+    stateOrder: ['off', 'on'],
+    stateAssets: {
+      off: '/art/props/xiaoyu/cassette-off.webp',
+      on: '/art/props/xiaoyu/cassette-on.webp',
+    },
+    stateLabels: { off: '暂停', on: '转动中' },
+    unlockMilestoneId: 'm-03h',
+    interactionLines: {
+      on: ['磁带轻轻转起来了，这一面录的是我最喜欢的慢板和弦。'],
+      off: ['咔哒一声按下暂停键，听一会儿窗外的自然声吧。'],
+    },
+    motionOnClick: 'tilt',
+    expressionOnClick: 'happy',
+    ambientEffect: 'music-notes',
+    effectPivot: { x: 1116, y: 690 },
+  },
+  {
+    id: 'polaroid',
+    label: '拍立得相片',
+    description: '夹在木座上的窗边晚霞留影',
+    layer: 'front-desk',
+    hitRect: { minX: 696, maxX: 794, minY: 676, maxY: 748 },
+    drawRect: { minX: 690, maxX: 800, minY: 672, maxY: 750 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/polaroid.webp' },
+    unlockMilestoneId: 'm-06h',
+    interactionLines: {
+      default: [
+        '这是上次雨停时在窗边随手拍的晚霞，显影颜色意外很温柔。',
+        '每次卡壳的时候看一眼照片，就会想起慢下来的感觉。',
+      ],
+    },
+    motionOnClick: 'nod',
+    expressionOnClick: 'blush',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'kettle',
+    label: '红铜手冲壶',
+    description: '细口温水手冲壶，袅袅冒着热气',
+    layer: 'front-desk',
+    hitRect: { minX: 1062, maxX: 1164, minY: 572, maxY: 666 },
+    drawRect: { minX: 1054, maxX: 1172, minY: 564, maxY: 670 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/kettle.webp' },
+    unlockMilestoneId: 'm-10h',
+    interactionLines: {
+      default: [
+        '水温刚好落在九十度左右，等这轮结束给你续一杯热的。',
+        '细细一圈水流冲下去，连空气里都是烘焙香气。',
+      ],
+    },
+    motionOnClick: 'breeze',
+    expressionOnClick: 'happy',
+    ambientEffect: 'steam',
+    effectPivot: { x: 1084, y: 586 },
+  },
+  {
+    id: 'vase',
+    label: '干花素陶瓶',
+    description: '窗台上的洋甘菊与尤加利干花',
+    layer: 'behind-body',
+    hitRect: { minX: 1030, maxX: 1112, minY: 468, maxY: 564 },
+    drawRect: { minX: 1024, maxX: 1118, minY: 458, maxY: 568 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/vase.webp' },
+    unlockMilestoneId: 'm-20h',
+    interactionLines: {
+      default: [
+        '洋甘菊和尤加利晒干以后，可以陪我们度过好几个季节。',
+        '风从窗缝吹进来时，花枝会跟着轻轻晃一下。',
+      ],
+    },
+    motionOnClick: 'tilt',
+    expressionOnClick: 'calm',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'globe',
+    label: '黄铜迷你地球仪',
+    description: '搁在旧书上的复古黄铜摆件',
+    layer: 'front-desk',
+    hitRect: { minX: 1184, maxX: 1294, minY: 546, maxY: 660 },
+    drawRect: { minX: 1176, maxX: 1302, minY: 538, maxY: 666 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/xiaoyu/globe.webp' },
+    unlockMilestoneId: 'm-35h',
+    interactionLines: {
+      default: [
+        '轻轻转一下地球仪，真想以后也去看看世界各地不同的雨天。',
+        '我们已经一起攒下好多专注小时了，下一站想去哪里？',
+      ],
+    },
+    motionOnClick: 'hop',
+    expressionOnClick: 'happy',
+    ambientEffect: 'none',
+  },
+];
+
+const ERI_DESK_PROPS: DeskPropSpec[] = [
+  {
+    id: 'clock',
+    label: '极简翻页钟',
+    description: '安静精准的工业风桌面时钟',
+    layer: 'behind-body',
+    hitRect: { minX: 318, maxX: 422, minY: 486, maxY: 566 },
+    drawRect: { minX: 312, maxX: 426, minY: 480, maxY: 570 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/clock.webp' },
+    interactionLines: {
+      default: [
+        '走时误差不到半秒。节奏稳下来，效率自然会跟上。',
+        '不用频繁看表，专注块结束时我会提醒你。',
+      ],
+    },
+    motionOnClick: 'subtle_nod',
+    expressionOnClick: 'cool',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'cat',
+    label: '窗台黑猫',
+    description: '点击切换黑猫清醒或眯眼小憩状态',
+    layer: 'behind-body',
+    hitRect: { minX: 916, maxX: 1032, minY: 472, maxY: 566 },
+    drawRect: { minX: 910, maxX: 1038, minY: 464, maxY: 572 },
+    defaultState: 'awake',
+    stateOrder: ['awake', 'sleep'],
+    stateAssets: {
+      awake: '/art/props/eri/cat-awake.webp',
+      sleep: '/art/props/eri/cat-sleep.webp',
+    },
+    stateLabels: { awake: '清醒', sleep: '眯眼' },
+    interactionLines: {
+      awake: ['它比我更擅长盯着霓虹车流发呆，但从不打断工作。'],
+      sleep: ['团起来睡着了……看来现在的白噪音频率很合适。'],
+    },
+    motionOnClick: 'glance_away',
+    expressionOnClick: 'smirk',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'cradle',
+    label: '金属牛顿摆',
+    description: '拉丝钢球节律摆件，理清思路用',
+    layer: 'behind-body',
+    hitRect: { minX: 204, maxX: 306, minY: 476, maxY: 566 },
+    drawRect: { minX: 198, maxX: 312, minY: 470, maxY: 570 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/cradle.webp' },
+    unlockMilestoneId: 'm-01h',
+    interactionLines: {
+      default: [
+        '动量守恒，清脆利落。思路卡住的时候听两声刚好醒神。',
+        '像写代码或剪辑一样，每一次推进都有因果可循。',
+      ],
+    },
+    motionOnClick: 'subtle_nod',
+    expressionOnClick: 'think',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'camera',
+    label: '迷你 DV 摄像机',
+    description: '点击切换窗外夜雨延时录制状态',
+    layer: 'front-desk',
+    hitRect: { minX: 50, maxX: 162, minY: 580, maxY: 656 },
+    drawRect: { minX: 46, maxX: 166, minY: 576, maxY: 658 },
+    defaultState: 'idle',
+    stateOrder: ['idle', 'active'],
+    stateAssets: {
+      idle: '/art/props/eri/camera-idle.webp',
+      active: '/art/props/eri/camera-active.webp',
+    },
+    stateLabels: { idle: '待机', active: '录制中' },
+    unlockMilestoneId: 'm-03h',
+    interactionLines: {
+      active: ['Tally 红灯亮了——顺手把今晚窗外的雨夜光轨记一卷。'],
+      idle: ['停录待机。素材够用了，把注意力收回到手头的任务吧。'],
+    },
+    motionOnClick: 'adjust_glasses',
+    expressionOnClick: 'cool',
+    ambientEffect: 'pulse-red',
+    effectPivot: { x: 138, y: 602 },
+  },
+  {
+    id: 'filmcan',
+    label: '35mm 胶片盒',
+    description: '装有 400 度黑白胶卷的金属片盒',
+    layer: 'front-desk',
+    hitRect: { minX: 284, maxX: 374, minY: 602, maxY: 658 },
+    drawRect: { minX: 280, maxX: 378, minY: 600, maxY: 660 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/filmcan.webp' },
+    unlockMilestoneId: 'm-06h',
+    interactionLines: {
+      default: [
+        '里面是 400 度黑白卷，暗部颗粒比数码传感器克制得多。',
+        '每一格曝光都有成本，所以按下快门前得先想清楚。',
+      ],
+    },
+    motionOnClick: 'subtle_nod',
+    expressionOnClick: 'think',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'handheld',
+    label: '复古掌机',
+    description: '休息时段限定的哑光黑掌机',
+    layer: 'front-desk',
+    hitRect: { minX: 1072, maxX: 1144, minY: 686, maxY: 750 },
+    drawRect: { minX: 1070, maxX: 1146, minY: 670, maxY: 752 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/handheld.webp' },
+    unlockMilestoneId: 'm-10h',
+    interactionLines: {
+      default: [
+        '仅限休息时段解禁。现在还在专注块里，先别碰十字键。',
+        '通关存档我还留着，等你今天收工再开一局。',
+      ],
+    },
+    motionOnClick: 'glance_away',
+    expressionOnClick: 'smirk',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'hourglass',
+    label: '极简金属沙漏',
+    description: '十五分钟拉丝铝框计时沙漏',
+    layer: 'front-desk',
+    hitRect: { minX: 866, maxX: 930, minY: 658, maxY: 746 },
+    drawRect: { minX: 862, maxX: 934, minY: 652, maxY: 748 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/hourglass.webp' },
+    unlockMilestoneId: 'm-20h',
+    interactionLines: {
+      default: [
+        '流完刚好十五分钟，比弹窗更能直观感知时间流逝。',
+        '翻过来就是新的一轮，先把最硬的那块骨头啃掉。',
+      ],
+    },
+    motionOnClick: 'subtle_nod',
+    expressionOnClick: 'cool',
+    ambientEffect: 'none',
+  },
+  {
+    id: 'turntable',
+    label: '桌面黑胶唱机',
+    description: '33⅓ 转私藏黑胶唱盘',
+    layer: 'behind-body',
+    hitRect: { minX: 68, maxX: 176, minY: 484, maxY: 566 },
+    drawRect: { minX: 62, maxX: 182, minY: 476, maxY: 570 },
+    defaultState: 'default',
+    stateOrder: ['default'],
+    stateAssets: { default: '/art/props/eri/turntable.webp' },
+    unlockMilestoneId: 'm-35h',
+    interactionLines: {
+      default: [
+        '33⅓ 转，底噪克制得恰到好处。这是陪你走到这里才拆封的私藏盘。',
+        '唱针落稳了。接下来的长程专注，交给这张唱片打底。',
+      ],
+    },
+    motionOnClick: 'adjust_glasses',
+    expressionOnClick: 'smirk',
+    ambientEffect: 'music-notes',
+    effectPivot: { x: 122, y: 496 },
+  },
+];
+
+export function isDeskPropUnlocked(
+  prop: DeskPropSpec,
+  packId: string,
+  unlockedMilestones?: readonly string[],
+  unlockedProps?: readonly string[],
+  unlockAllPreview = false,
+): boolean {
+  if (unlockAllPreview || !prop.unlockMilestoneId) return true;
+  if (unlockedMilestones?.includes(prop.unlockMilestoneId)) return true;
+  if (unlockedProps?.includes(prop.id) || unlockedProps?.includes(`${packId}:${prop.id}`)) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveDeskPropState(
+  prop: DeskPropSpec,
+  packId: string,
+  deskPropStates?: Record<string, string>,
+): string {
+  const raw = deskPropStates?.[`${packId}:${prop.id}`] ?? deskPropStates?.[prop.id];
+  if (raw && raw in prop.stateAssets) {
+    return raw;
+  }
+  return prop.defaultState;
+}
 
 export const XIAOYU_RIG_MANIFEST: RigManifest & {
   hairstyles: Record<RigHairstyleId, import('../companionRigTypes').HairStyleAssets>;
@@ -16,6 +471,7 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
   glassesLabel: '金丝眼镜',
   lampLabel: '黄铜台灯',
   recommendedEdgeVoice: 'zh-CN-XiaoyiNeural',
+  recommendedScene: 'window-rain',
   width: 1344,
   height: 756,
   deskBackEdgeY: 642,
@@ -63,6 +519,17 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
     focusPenPivot: { x: 515, y: 625 },
     dozeHand: '/art/rig/hand-doze-front.webp',
   },
+  motionEnvelope: DEFAULT_RIG_MOTION_ENVELOPE,
+  behaviorProfile: DEFAULT_WARM_BEHAVIOR_PROFILE,
+  deskProps: XIAOYU_DESK_PROPS,
+  petSprites: {
+    idle: '/art/pet/xiaoyu/idle.webp',
+    focus: '/art/pet/xiaoyu/focus.webp',
+    break: '/art/pet/xiaoyu/break.webp',
+    alert: '/art/pet/xiaoyu/alert.webp',
+    sleep: '/art/pet/xiaoyu/sleep.webp',
+    cheer: '/art/pet/xiaoyu/cheer.webp',
+  },
   head: {
     base: '/art/rig/head-base.webp',
     sclera: '/art/rig/head-sclera.webp',
@@ -71,10 +538,12 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
     eyeHalf: '/art/rig/patch-eye-half.webp',
     eyeClosed: '/art/rig/patch-eye-closed.webp',
     eyeHappy: '/art/rig/patch-eye-happy.webp',
+    eyeThink: '/art/rig/patch-eye-think.webp',
     mouthMid: '/art/rig/patch-mouth-mid.webp',
     mouthHappy: '/art/rig/patch-mouth-happy.webp',
     mouthTalk: '/art/rig/patch-mouth-talk.webp',
     mouthSurprised: '/art/rig/patch-mouth-surprised.webp',
+    mouthFlat: '/art/rig/patch-mouth-flat.webp',
   },
   hairstyles: {
     bun: {
@@ -84,10 +553,10 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
       bangs: '/art/rig/hair-bun-bangs.webp',
       sideLeft: '/art/rig/hair-bun-side-l.webp',
       sideRight: '/art/rig/hair-bun-side-r.webp',
-      backPivot: { x: 671, y: 156 },
-      bangsPivot: { x: 671, y: 158 },
-      sideLeftPivot: { x: 598, y: 222 },
-      sideRightPivot: { x: 744, y: 222 },
+      backPivot: { x: 671, y: 136 },
+      bangsPivot: { x: 671, y: 122 },
+      sideLeftPivot: { x: 598, y: 205 },
+      sideRightPivot: { x: 744, y: 205 },
       springStiffness: 68,
       springDamping: 8.8,
       swayScale: 1.0,
@@ -99,10 +568,10 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
       bangs: '/art/rig/hair-long-bangs.webp',
       sideLeft: '/art/rig/hair-long-side-l.webp',
       sideRight: '/art/rig/hair-long-side-r.webp',
-      backPivot: { x: 671, y: 185 },
-      bangsPivot: { x: 671, y: 158 },
-      sideLeftPivot: { x: 595, y: 224 },
-      sideRightPivot: { x: 747, y: 224 },
+      backPivot: { x: 671, y: 135 },
+      bangsPivot: { x: 671, y: 122 },
+      sideLeftPivot: { x: 595, y: 205 },
+      sideRightPivot: { x: 747, y: 205 },
       springStiffness: 40,
       springDamping: 6.2,
       swayScale: 1.35,
@@ -131,6 +600,12 @@ export interface CompanionRuntimeState {
   reactionBoost: number;
   /** True when OS/browser requests reduced motion (softens sway without freezing the rig) */
   reducedMotion?: boolean;
+  /** Persisted desk prop state map keyed by `${packId}:${propId}` or `propId` */
+  deskPropStates?: Record<string, string>;
+  /** Unlocked desk prop IDs for the active pack (omitted = unlocked-by-default props only) */
+  unlockedDeskPropIds?: ReadonlySet<string> | readonly string[];
+  /** Currently hovered desk prop ID for subtle highlight */
+  hoveredPropId?: string | null;
   debug: RigDebugOverrides | null;
 }
 
@@ -147,6 +622,7 @@ export const ERI_RIG_MANIFEST: RigManifest = {
   glassesLabel: '细框眼镜',
   lampLabel: '蘑菇台灯',
   recommendedEdgeVoice: 'zh-CN-XiaoxiaoNeural',
+  recommendedScene: 'urban-neon-rain',
   width: 1344,
   height: 756,
   deskBackEdgeY: 622,
@@ -158,11 +634,11 @@ export const ERI_RIG_MANIFEST: RigManifest = {
   },
   pivots: {
     torso: { x: 672, y: 630 },
-    neck: { x: 672, y: 332 },
-    headCenter: { x: 672, y: 236 },
+    neck: { x: 671, y: 334 },
+    headCenter: { x: 671, y: 236 },
     leftEye: { x: 635, y: 238 },
     rightEye: { x: 708, y: 238 },
-    mouth: { x: 672, y: 300 },
+    mouth: { x: 671, y: 300 },
     cheekLeft: { x: 622, y: 270 },
     cheekRight: { x: 722, y: 270 },
     lampBulb: { x: 1184, y: 558 },
@@ -193,6 +669,18 @@ export const ERI_RIG_MANIFEST: RigManifest = {
     focusPen: '/art/packs/eri/arm-focus-pen.webp',
     focusPenPivot: { x: 528, y: 638 },
     dozeHand: '/art/packs/eri/hand-doze-front.webp',
+    adjustGlasses: '/art/packs/eri/arm-adjust-glasses.webp',
+  },
+  motionEnvelope: ERI_RIG_MOTION_ENVELOPE,
+  behaviorProfile: ERI_COOL_BEHAVIOR_PROFILE,
+  deskProps: ERI_DESK_PROPS,
+  petSprites: {
+    idle: '/art/pet/eri/idle.webp',
+    focus: '/art/pet/eri/focus.webp',
+    break: '/art/pet/eri/break.webp',
+    alert: '/art/pet/eri/alert.webp',
+    sleep: '/art/pet/eri/sleep.webp',
+    glasses: '/art/pet/eri/glasses.webp',
   },
   head: {
     base: '/art/packs/eri/head-base.webp',
@@ -202,10 +690,14 @@ export const ERI_RIG_MANIFEST: RigManifest = {
     eyeHalf: '/art/packs/eri/patch-eye-half.webp',
     eyeClosed: '/art/packs/eri/patch-eye-closed.webp',
     eyeHappy: '/art/packs/eri/patch-eye-happy.webp',
+    eyeCool: '/art/packs/eri/patch-eye-cool.webp',
+    eyeThink: '/art/packs/eri/patch-eye-think.webp',
     mouthMid: '/art/packs/eri/patch-mouth-mid.webp',
     mouthHappy: '/art/packs/eri/patch-mouth-happy.webp',
     mouthTalk: '/art/packs/eri/patch-mouth-talk.webp',
     mouthSurprised: '/art/packs/eri/patch-mouth-surprised.webp',
+    mouthSmirk: '/art/packs/eri/patch-mouth-smirk.webp',
+    mouthFlat: '/art/packs/eri/patch-mouth-flat.webp',
   },
   hairstyles: {
     bun: {
@@ -213,15 +705,11 @@ export const ERI_RIG_MANIFEST: RigManifest = {
       label: '漫画碎短发',
       back: '/art/packs/eri/hair-short-back.webp',
       bangs: '/art/packs/eri/hair-short-bangs.webp',
-      sideLeft: '/art/packs/eri/hair-short-side-l.webp',
-      sideRight: '/art/packs/eri/hair-short-side-r.webp',
-      backPivot: { x: 672, y: 150 },
-      bangsPivot: { x: 672, y: 145 },
-      sideLeftPivot: { x: 598, y: 200 },
-      sideRightPivot: { x: 746, y: 200 },
+      backPivot: { x: 672, y: 118 },
+      bangsPivot: { x: 672, y: 102 },
       springStiffness: 72,
       springDamping: 9.2,
-      swayScale: 0.68,
+      swayScale: 0.72,
     },
   },
   accessories: {
@@ -243,6 +731,60 @@ export function getRigManifest(packId?: string): RigManifest {
     return RIG_PACKS[packId];
   }
   return XIAOYU_RIG_MANIFEST;
+}
+
+const URBAN_SCENES = new Set<BuiltinBackgroundId>([
+  'urban-neon-rain',
+  'cinema-dusk-rooftop',
+  'dawn-metro-bay',
+  'midnight-snow-tower',
+]);
+
+/**
+ * Recommends a mood-matched counterpart window scene when switching between
+ * pastoral (xiaoyu) and modern urban (eri) companion packs.
+ * Returns null if the user chose 'none' or is already on a matching scene family.
+ */
+export function resolveCompanionPackScene(
+  currentSceneId: BuiltinBackgroundId,
+  nextPackId: CompanionPackId,
+  unlockedScenes?: string[],
+): BuiltinBackgroundId | null {
+  if (currentSceneId === 'none') return null;
+  const isCurrentUrban = URBAN_SCENES.has(currentSceneId);
+  const unlocked = unlockedScenes ? new Set(unlockedScenes) : null;
+
+  if (nextPackId === 'eri') {
+    if (isCurrentUrban) return null;
+    switch (currentSceneId) {
+      case 'window-rain':
+        return 'urban-neon-rain';
+      case 'sakura-dusk':
+        return 'cinema-dusk-rooftop';
+      case 'misty-hills':
+      case 'bamboo-courtyard':
+        return 'dawn-metro-bay';
+      case 'starlit-horizon':
+      case 'hearth-cabin':
+        return 'midnight-snow-tower';
+      default:
+        return 'urban-neon-rain';
+    }
+  }
+
+  if (!isCurrentUrban) return null;
+  switch (currentSceneId) {
+    case 'urban-neon-rain':
+      return 'window-rain';
+    case 'cinema-dusk-rooftop':
+      return !unlocked || unlocked.has('sakura-dusk') ? 'sakura-dusk' : 'misty-hills';
+    case 'dawn-metro-bay':
+      return 'misty-hills';
+    case 'midnight-snow-tower':
+      return !unlocked || unlocked.has('hearth-cabin') ? 'hearth-cabin' : 'starlit-horizon';
+    default:
+      return 'window-rain';
+  }
 }
 
 export function collectManifestUrls(manifest: RigManifest): string[] {
@@ -269,6 +811,11 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
     manifest.accessories.glasses,
   ]);
 
+  if (manifest.head.eyeCool) urls.add(manifest.head.eyeCool);
+  if (manifest.head.eyeThink) urls.add(manifest.head.eyeThink);
+  if (manifest.head.mouthSmirk) urls.add(manifest.head.mouthSmirk);
+  if (manifest.head.mouthFlat) urls.add(manifest.head.mouthFlat);
+
   if (manifest.staticLayers.roomDeskLit) {
     urls.add(manifest.staticLayers.roomDeskLit);
   }
@@ -281,14 +828,26 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
   if (manifest.foregroundArms?.dozeHand) {
     urls.add(manifest.foregroundArms.dozeHand);
   }
+  if (manifest.foregroundArms?.adjustGlasses) {
+    urls.add(manifest.foregroundArms.adjustGlasses);
+  }
 
   for (const hair of Object.values(manifest.hairstyles)) {
     if (!hair) continue;
     urls.add(hair.back);
     urls.add(hair.bangs);
-    urls.add(hair.sideLeft);
-    urls.add(hair.sideRight);
+    if (hair.sideLeft) urls.add(hair.sideLeft);
+    if (hair.sideRight) urls.add(hair.sideRight);
   }
+
+  if (manifest.deskProps) {
+    for (const prop of manifest.deskProps) {
+      for (const assetUrl of Object.values(prop.stateAssets)) {
+        if (assetUrl) urls.add(assetUrl);
+      }
+    }
+  }
+
   return Array.from(urls);
 }
 

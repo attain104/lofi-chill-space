@@ -96,6 +96,8 @@ describe('local JSON backup & restore', () => {
       todosCount: 1,
       memosCount: 0,
       diariesCount: 1,
+      schedulesCount: 0,
+      focusLogsCount: 0,
       bondLevel: 3,
     });
     expect(dbTables.todos.getRows()).toHaveLength(1);

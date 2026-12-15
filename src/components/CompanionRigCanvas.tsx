@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
+  resolveDeskPropState,
   XIAOYU_RIG_MANIFEST,
   type LoadedRigAssets,
 } from '../engines/companionRigEngine';
 import type {
+  DeskPropSpec,
   RigDebugOverrides,
   RigExpressionId,
   RigHairstyleId,
   RigHitRect,
   RigManifest,
+  RigMotionType,
   RigPoseId,
 } from '../engines/companionRigTypes';
 
@@ -28,8 +31,11 @@ interface CompanionRigCanvasProps {
   speaking: boolean;
   filterCss: string;
   debugOverrides: RigDebugOverrides | null;
-  pendingMotion: { id: number; type: 'nod' | 'tilt' | 'hop' | 'breeze' } | null;
+  pendingMotion: { id: number; type: RigMotionType } | null;
+  deskPropStates?: Record<string, string>;
+  unlockedPropIds?: ReadonlySet<string>;
   onHitTarget: (target: RigHitTarget) => void;
+  onHitProp?: (prop: DeskPropSpec) => void;
   onHoverTargetChange?: (target: RigHitTarget) => void;
   onFpsUpdate?: (fps: number) => void;
 }
@@ -38,11 +44,39 @@ function inHitRect(rx: number, ry: number, rect: RigHitRect): boolean {
   return rx >= rect.minX && rx <= rect.maxX && ry >= rect.minY && ry <= rect.maxY;
 }
 
+function hitTestDeskPropLayer(
+  rx: number,
+  ry: number,
+  manifest: RigManifest,
+  assets: LoadedRigAssets,
+  layer: 'front-desk' | 'behind-body',
+  unlockedPropIds?: ReadonlySet<string>,
+  deskPropStates?: Record<string, string>,
+): DeskPropSpec | null {
+  const props = manifest.deskProps;
+  if (!props || props.length === 0) return null;
+  for (let i = props.length - 1; i >= 0; i -= 1) {
+    const prop = props[i];
+    if (!prop || prop.layer !== layer) continue;
+    const isUnlocked = unlockedPropIds
+      ? unlockedPropIds.has(prop.id)
+      : !prop.unlockMilestoneId;
+    if (!isUnlocked) continue;
+    const stateKey = resolveDeskPropState(prop, manifest.id, deskPropStates);
+    const assetUrl = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
+    if (!assetUrl || !assets.images.has(assetUrl)) continue;
+    if (inHitRect(rx, ry, prop.hitRect)) {
+      return prop;
+    }
+  }
+  return null;
+}
+
 /**
  * Resolve exact logical hit regions from the active manifest so clicks on the lamp,
  * companion, notebook, or mug remain pixel-accurate across theme packs and aspect ratios.
  */
-function hitTestRigCoords(
+function hitTestCoreRigCoords(
   rx: number,
   ry: number,
   pose: RigPoseId,
@@ -64,6 +98,43 @@ function hitTestRigCoords(
   return 'none';
 }
 
+function resolveHitAtCoords(
+  rx: number,
+  ry: number,
+  pose: RigPoseId,
+  manifest: RigManifest,
+  assets: LoadedRigAssets,
+  unlockedPropIds?: ReadonlySet<string>,
+  deskPropStates?: Record<string, string>,
+): { target: RigHitTarget; prop: DeskPropSpec | null } {
+  const frontProp = hitTestDeskPropLayer(
+    rx,
+    ry,
+    manifest,
+    assets,
+    'front-desk',
+    unlockedPropIds,
+    deskPropStates,
+  );
+  if (frontProp) return { target: 'none', prop: frontProp };
+
+  const coreTarget = hitTestCoreRigCoords(rx, ry, pose, manifest);
+  if (coreTarget !== 'none') return { target: coreTarget, prop: null };
+
+  const backProp = hitTestDeskPropLayer(
+    rx,
+    ry,
+    manifest,
+    assets,
+    'behind-body',
+    unlockedPropIds,
+    deskPropStates,
+  );
+  if (backProp) return { target: 'none', prop: backProp };
+
+  return { target: 'none', prop: null };
+}
+
 function buildHitTitles(manifest: RigManifest): Record<RigHitTarget, string | undefined> {
   const name = manifest.characterName || '伙伴';
   const lamp = manifest.lampLabel || '台灯';
@@ -74,6 +145,18 @@ function buildHitTitles(manifest: RigManifest): Record<RigHitTarget, string | un
     mug: '摸摸刚泡好的热饮',
     none: undefined,
   };
+}
+
+function buildPropTitle(
+  prop: DeskPropSpec,
+  packId: string,
+  deskPropStates?: Record<string, string>,
+): string {
+  const stateKey = resolveDeskPropState(prop, packId, deskPropStates);
+  const stateLabel = prop.stateLabels?.[stateKey];
+  return stateLabel
+    ? `${prop.label}（${stateLabel}）· ${prop.description}`
+    : `${prop.label} · ${prop.description}`;
 }
 
 export function CompanionRigCanvas({
@@ -89,17 +172,30 @@ export function CompanionRigCanvas({
   filterCss,
   debugOverrides,
   pendingMotion,
+  deskPropStates,
+  unlockedPropIds,
   onHitTarget,
+  onHitProp,
   onHoverTargetChange,
   onFpsUpdate,
 }: CompanionRigCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<{ packId: string; engine: CompanionRigEngine } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<RigHitTarget>('none');
+  const [hoveredProp, setHoveredProp] = useState<{
+    prop: DeskPropSpec;
+    screenX: number;
+    screenY: number;
+  } | null>(null);
 
   useEffect(() => {
     onHoverTargetChange?.(hoverTarget);
   }, [hoverTarget, onHoverTargetChange]);
+
+  useEffect(() => {
+    setHoverTarget('none');
+    setHoveredProp(null);
+  }, [manifest.id]);
 
   const stateRef = useRef({
     pose,
@@ -110,6 +206,9 @@ export function CompanionRigCanvas({
     musicPlaying,
     speaking,
     debugOverrides,
+    deskPropStates,
+    unlockedPropIds,
+    hoveredPropId: hoveredProp?.prop.id ?? null,
   });
   stateRef.current = {
     pose,
@@ -120,6 +219,9 @@ export function CompanionRigCanvas({
     musicPlaying,
     speaking,
     debugOverrides,
+    deskPropStates,
+    unlockedPropIds,
+    hoveredPropId: hoveredProp?.prop.id ?? null,
   };
 
   const pointerRef = useRef({ x: 0, y: 0, active: false });
@@ -133,7 +235,11 @@ export function CompanionRigCanvas({
     if (!pendingMotion || pendingMotion.id === lastMotionIdRef.current) return;
     lastMotionIdRef.current = pendingMotion.id;
     engineRef.current?.engine.triggerMotion(pendingMotion.type);
-    if (pendingMotion.type === 'nod' || pendingMotion.type === 'hop') {
+    if (
+      pendingMotion.type === 'nod' ||
+      pendingMotion.type === 'hop' ||
+      pendingMotion.type === 'subtle_nod'
+    ) {
       reactionRef.current = 1;
     }
   }, [pendingMotion]);
@@ -214,6 +320,9 @@ export function CompanionRigCanvas({
           pointerActive: pointerRef.current.active,
           reactionBoost: reactionRef.current,
           reducedMotion: prefersReducedMotion,
+          deskPropStates: s.deskPropStates,
+          unlockedDeskPropIds: s.unlockedPropIds,
+          hoveredPropId: s.hoveredPropId,
           debug: s.debugOverrides,
         },
         rawDt,
@@ -237,38 +346,82 @@ export function CompanionRigCanvas({
     };
   }, [assets, manifest]);
 
-  const toRigPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
+  const toRigPoint = (
+    clientX: number,
+    clientY: number,
+  ): { x: number; y: number; rect: DOMRect } | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const x = ((clientX - rect.left) / rect.width) * manifest.width;
     const y = ((clientY - rect.top) / rect.height) * manifest.height;
-    return { x, y };
+    return { x, y, rect };
   };
 
   const handleCanvasMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = toRigPoint(e.clientX, e.clientY);
     if (!pt) {
       setHoverTarget('none');
+      setHoveredProp(null);
       return;
     }
-    setHoverTarget(hitTestRigCoords(pt.x, pt.y, pose, manifest));
+    const { target, prop } = resolveHitAtCoords(
+      pt.x,
+      pt.y,
+      pose,
+      manifest,
+      assets,
+      unlockedPropIds,
+      deskPropStates,
+    );
+    setHoverTarget(target);
+    if (prop) {
+      const cx = ((prop.hitRect.minX + prop.hitRect.maxX) * 0.5 / manifest.width) * pt.rect.width + pt.rect.left;
+      const topY = (prop.hitRect.minY / manifest.height) * pt.rect.height + pt.rect.top;
+      setHoveredProp({ prop, screenX: cx, screenY: Math.max(44, topY - 8) });
+    } else {
+      setHoveredProp(null);
+    }
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const pt = toRigPoint(e.clientX, e.clientY);
     if (!pt) return;
-    const hit = hitTestRigCoords(pt.x, pt.y, pose, manifest);
-    if (hit === 'none') return;
-    if (hit === 'companion') {
+    const { target, prop } = resolveHitAtCoords(
+      pt.x,
+      pt.y,
+      pose,
+      manifest,
+      assets,
+      unlockedPropIds,
+      deskPropStates,
+    );
+    if (prop) {
+      onHitProp?.(prop);
+      return;
+    }
+    if (target === 'none') return;
+    if (target === 'companion') {
       reactionRef.current = 1;
-      engineRef.current?.engine.triggerMotion('nod');
-    } else if (hit === 'mug') {
+      engineRef.current?.engine.triggerMotion(
+        manifest.behaviorProfile?.defaultOpenChatMotion ?? 'nod',
+      );
+    } else if (target === 'mug') {
       engineRef.current?.engine.triggerMotion('breeze');
     }
-    onHitTarget(hit);
+    onHitTarget(target);
   };
+
+  const canvasTitle = hoveredProp
+    ? buildPropTitle(hoveredProp.prop, manifest.id, deskPropStates)
+    : buildHitTitles(manifest)[hoverTarget];
+
+  const hoveredPropStateLabel = hoveredProp
+    ? hoveredProp.prop.stateLabels?.[
+        resolveDeskPropState(hoveredProp.prop, manifest.id, deskPropStates)
+      ]
+    : undefined;
 
   return (
     <div
@@ -280,18 +433,35 @@ export function CompanionRigCanvas({
         ref={canvasRef}
         width={manifest.width}
         height={manifest.height}
-        title={buildHitTitles(manifest)[hoverTarget]}
+        title={canvasTitle}
         onPointerMove={handleCanvasMove}
-        onPointerLeave={() => setHoverTarget('none')}
+        onPointerLeave={() => {
+          setHoverTarget('none');
+          setHoveredProp(null);
+        }}
         onClick={handleCanvasClick}
         className={`pointer-events-auto select-none shrink-0 ${
-          hoverTarget !== 'none' ? 'cursor-pointer' : 'cursor-default'
+          hoverTarget !== 'none' || hoveredProp ? 'cursor-pointer' : 'cursor-default'
         }`}
         style={{
           width: 'max(100vw, calc(100vh * 16 / 9))',
           height: 'max(100vh, calc(100vw * 9 / 16))',
         }}
       />
+
+      {/* Subtle semantic-token hover tooltip above interactive desk props */}
+      {hoveredProp && (
+        <div
+          role="tooltip"
+          className="fixed z-[16] pointer-events-none -translate-x-1/2 -translate-y-full rounded-full border border-edge bg-surface/92 px-2.5 py-1 text-[11px] text-ink shadow-cs-1 backdrop-blur-md whitespace-nowrap"
+          style={{ left: `${hoveredProp.screenX}px`, top: `${hoveredProp.screenY}px` }}
+        >
+          <span className="font-medium">{hoveredProp.prop.label}</span>
+          {hoveredPropStateLabel && (
+            <span className="ml-1.5 text-muted">· {hoveredPropStateLabel}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

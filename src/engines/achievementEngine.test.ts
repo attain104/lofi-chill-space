@@ -106,4 +106,34 @@ describe('evaluateAndPersistAchievements', () => {
     expect(flow?.unlocked).toBe(false);
     expect(night?.unlocked).toBe(false);
   });
+
+  it('evaluates long-horizon achievements (10h, 35h, 100h, 21-day streak, 100 Pomodoros) idempotently', async () => {
+    const sessions: FocusSession[] = Array.from({ length: 100 }, (_, i) => {
+      const day = String((i % 25) + 1).padStart(2, '0');
+      return makeSession({
+        sessionId: `long-${i}`,
+        date: `2026-07-${day}`,
+        durationSec: 3600, // 100 * 1h = 100h
+        completedGoal: true,
+      });
+    });
+
+    const first = await evaluateAndPersistAchievements({ sessions });
+    const unlockedIds = first.newlyUnlocked.map((a) => a.id);
+
+    expect(unlockedIds).toEqual(
+      expect.arrayContaining([
+        'deep_focus_10h',
+        'deep_focus_35h',
+        'deep_focus_100h',
+        'steady_21_days',
+        'pomodoro_100',
+      ]),
+    );
+
+    dbMocks.upsertAchievementRecords.mockClear();
+    const second = await evaluateAndPersistAchievements({ sessions });
+    expect(second.newlyUnlocked).toHaveLength(0);
+    expect(dbMocks.upsertAchievementRecords).not.toHaveBeenCalled();
+  });
 });

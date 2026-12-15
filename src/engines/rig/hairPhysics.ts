@@ -92,35 +92,57 @@ export class HairPhysicsSimulator {
       -5.5,
       5.5,
     );
-    const bangsSwayRot = this.bangsSpringRot.step(
-      (-headVelZ * 0.036 - cur.headZ * 0.044 + gustA * 0.028) * physScale,
-      k * 1.05,
-      c * 0.96,
-      dt,
+    // In Canvas 2D (+y down), positive rotation swings hanging strands LEFT (-x)
+    // and negative rotation swings them RIGHT (+x) — keep rotation coherent with swayX & gravity.
+    const bangsSwayRot = clamp(
+      this.bangsSpringRot.step(
+        (headVelX * 0.022 - headVelZ * 0.032 - cur.headZ * 0.038 - gustA * 0.024) * physScale,
+        k * 1.05,
+        c * 0.96,
+        dt,
+      ),
+      -0.085,
+      0.085,
     );
-    const sideLRot = this.sideLSpringRot.step(
-      (-headVelX * 0.052 - headVelZ * 0.058 - cur.headZ * 0.072 + gustA * 0.068) * physScale,
-      k * 0.84,
-      c * 0.82,
-      dt,
+    const sideLRot = clamp(
+      this.sideLSpringRot.step(
+        (headVelX * 0.044 - headVelZ * 0.052 - cur.headZ * 0.064 - gustA * 0.058) * physScale,
+        k * 0.84,
+        c * 0.82,
+        dt,
+      ),
+      -0.14,
+      0.14,
     );
-    const sideRRot = this.sideRSpringRot.step(
-      (-headVelX * 0.052 - headVelZ * 0.058 - cur.headZ * 0.072 + gustB * 0.068) * physScale,
-      k * 0.8,
-      c * 0.8,
-      dt,
+    const sideRRot = clamp(
+      this.sideRSpringRot.step(
+        (headVelX * 0.044 - headVelZ * 0.052 - cur.headZ * 0.064 - gustB * 0.058) * physScale,
+        k * 0.8,
+        c * 0.8,
+        dt,
+      ),
+      -0.14,
+      0.14,
     );
-    const backHairX = this.backHairSpringX.step(
-      (-headVelX * 3.1 - bodyVelX * 1.6 + gustB * 4.8) * physScale,
-      k * 0.7,
-      c * 0.78,
-      dt,
+    const backHairX = clamp(
+      this.backHairSpringX.step(
+        (-headVelX * 3.1 - bodyVelX * 1.6 + gustB * 4.8) * physScale,
+        k * 0.7,
+        c * 0.78,
+        dt,
+      ),
+      -6.5,
+      6.5,
     );
-    const backHairRot = this.backHairSpringRot.step(
-      (-headVelZ * 0.04 - cur.headZ * 0.062 + gustB * 0.046) * physScale,
-      k * 0.68,
-      c * 0.76,
-      dt,
+    const backHairRot = clamp(
+      this.backHairSpringRot.step(
+        (headVelX * 0.024 - headVelZ * 0.036 - cur.headZ * 0.054 - gustB * 0.036) * physScale,
+        k * 0.68,
+        c * 0.76,
+        dt,
+      ),
+      -0.095,
+      0.095,
     );
 
     return {

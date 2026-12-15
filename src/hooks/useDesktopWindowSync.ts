@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSpaceStore } from '../store';
+import type { CloseBehavior, PetSizePreset } from '../types';
 import {
+  enterDesktopPetMode,
   getWindowAlwaysOnTop,
   isDesktopRuntime,
   setCompactWindowMode,
+  setDesktopCloseBehavior,
+  setDesktopPetSize,
   setWindowAlwaysOnTop,
   subscribeWindowAlwaysOnTop,
 } from '../utils/desktopWindow';
@@ -15,10 +20,16 @@ export interface DesktopWindowSyncResult {
   windowCompact: boolean;
   handleToggleWindowPin: () => void;
   handleToggleWindowCompact: () => void;
+  handleEnterPetMode: () => void;
+  syncCloseBehavior: (mode: CloseBehavior) => void;
+  syncPetSize: (preset: PetSizePreset) => void;
 }
 
 export function useDesktopWindowSync(): DesktopWindowSyncResult {
   const [windowPinned, setWindowPinned] = useState(false);
+
+  const closeBehavior = useSpaceStore((s) => s.settings.closeBehavior ?? 'pet');
+  const petSize = useSpaceStore((s) => s.settings.petSize ?? 'md');
 
   const isDesktop = useMemo(() => isDesktopRuntime(), []);
   // Single source of truth: derive compact layout directly from the actual viewport size
@@ -43,6 +54,17 @@ export function useDesktopWindowSync(): DesktopWindowSyncResult {
     };
   }, [isDesktop]);
 
+  // Keep Rust close-behavior & Q-pet size synchronized with persisted SpaceSettings
+  useEffect(() => {
+    if (!isDesktop) return;
+    void setDesktopCloseBehavior(closeBehavior);
+  }, [isDesktop, closeBehavior]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void setDesktopPetSize(petSize);
+  }, [isDesktop, petSize]);
+
   const handleToggleWindowPin = useCallback(() => {
     const next = !windowPinned;
     setWindowPinned(next);
@@ -55,6 +77,27 @@ export function useDesktopWindowSync(): DesktopWindowSyncResult {
     void setCompactWindowMode(!isCompactLayout);
   }, [isCompactLayout]);
 
+  const handleEnterPetMode = useCallback(() => {
+    if (!isDesktop) return;
+    void enterDesktopPetMode();
+  }, [isDesktop]);
+
+  const syncCloseBehavior = useCallback(
+    (mode: CloseBehavior) => {
+      if (!isDesktop) return;
+      void setDesktopCloseBehavior(mode);
+    },
+    [isDesktop],
+  );
+
+  const syncPetSize = useCallback(
+    (preset: PetSizePreset) => {
+      if (!isDesktop) return;
+      void setDesktopPetSize(preset);
+    },
+    [isDesktop],
+  );
+
   return {
     isDesktop,
     isCompactLayout,
@@ -62,5 +105,8 @@ export function useDesktopWindowSync(): DesktopWindowSyncResult {
     windowCompact,
     handleToggleWindowPin,
     handleToggleWindowCompact,
+    handleEnterPetMode,
+    syncCloseBehavior,
+    syncPetSize,
   };
 }

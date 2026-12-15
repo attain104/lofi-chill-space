@@ -279,6 +279,7 @@ export const useTimerStore = create<TimerStoreState>()(
       },
 
       tick: (now = Date.now()) => {
+        if (!Number.isFinite(now)) return 0;
         const state = get();
         if (state.status !== 'running') return 0;
 
@@ -298,7 +299,10 @@ export const useTimerStore = create<TimerStoreState>()(
         if (lastTickAt !== null) {
           const elapsedMs = now - lastTickAt;
           if (elapsedMs < 0) {
-            set({ lastTickAt: now });
+            set({
+              lastTickAt: now,
+              lastInteractionAt: Math.min(lastInteractionAt, now),
+            });
             return 0;
           }
           deltaSec = Math.floor(elapsedMs / 1000);

@@ -2,11 +2,70 @@ import { invoke } from '@tauri-apps/api/core';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import type { CloseBehavior, PetSizePreset } from '../types';
+import type {
+  PetCommandPayload,
+  PetStateSnapshot,
+  SchedulerAlarmPayload,
+} from '../types/ui';
 
 export const WINDOW_PIN_CHANGED_EVENT = 'window-pin-changed';
+export const PET_STATE_SYNC_EVENT = 'pet-state-sync';
+export const PET_COMMAND_EVENT = 'pet-command';
+export const SCHEDULER_ALARM_EVENT = 'scheduler-alarm';
+
+export interface DesktopScheduledItemSync {
+  id: string;
+  title: string;
+  timeOfDay: string;
+  date?: string | null;
+  repeat: 'once' | 'daily' | 'weekdays';
+  enabled: boolean;
+  remindWithVoice?: boolean;
+  lastTriggeredDate?: string | null;
+}
+
+export interface DesktopSchedulerSyncPayload {
+  timerTargetEpochMs: number | null;
+  timerPhase: 'focus' | 'break' | null;
+  timerTitle: string | null;
+  schedules: DesktopScheduledItemSync[];
+}
 
 export function isDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+function subscribeDesktopEvent<T>(
+  eventName: string,
+  handler: (payload: T) => void,
+): () => void {
+  if (!isDesktopRuntime()) return () => {};
+
+  let disposed = false;
+  let unlistenFn: (() => void) | null = null;
+
+  void listen<T>(eventName, (event) => {
+    if (!disposed) {
+      handler(event.payload);
+    }
+  })
+    .then((unlisten) => {
+      if (disposed) {
+        unlisten();
+      } else {
+        unlistenFn = unlisten;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (unlistenFn) {
+      unlistenFn();
+      unlistenFn = null;
+    }
+  };
 }
 
 export async function getWindowAlwaysOnTop(): Promise<boolean> {
@@ -40,32 +99,9 @@ export async function setWindowAlwaysOnTop(pinned: boolean): Promise<boolean> {
 export function subscribeWindowAlwaysOnTop(
   listener: (pinned: boolean) => void,
 ): () => void {
-  if (!isDesktopRuntime()) return () => {};
-
-  let disposed = false;
-  let unlistenFn: (() => void) | null = null;
-
-  void listen<boolean>(WINDOW_PIN_CHANGED_EVENT, (event) => {
-    if (!disposed) {
-      listener(Boolean(event.payload));
-    }
-  })
-    .then((unlisten) => {
-      if (disposed) {
-        unlisten();
-      } else {
-        unlistenFn = unlisten;
-      }
-    })
-    .catch(() => {});
-
-  return () => {
-    disposed = true;
-    if (unlistenFn) {
-      unlistenFn();
-      unlistenFn = null;
-    }
-  };
+  return subscribeDesktopEvent<boolean>(WINDOW_PIN_CHANGED_EVENT, (payload) => {
+    listener(Boolean(payload));
+  });
 }
 
 export const COMPACT_WINDOW_SIZE = { width: 480, height: 360 } as const;
@@ -92,4 +128,117 @@ export async function setCompactWindowMode(compact: boolean): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function getDesktopCloseBehavior(): Promise<CloseBehavior> {
+  if (!isDesktopRuntime()) return 'pet';
+  try {
+    const value = await invoke<string>('get_close_behavior');
+    if (value === 'pet' || value === 'tray' || value === 'exit') {
+      return value;
+    }
+    return 'pet';
+  } catch {
+    return 'pet';
+  }
+}
+
+export async function setDesktopCloseBehavior(mode: CloseBehavior): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<string>('set_close_behavior', { mode });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function enterDesktopPetMode(): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('enter_pet_mode');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function exitDesktopPetMode(): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('exit_pet_mode');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setDesktopPetSize(preset: PetSizePreset): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<string>('set_pet_size', { preset });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function broadcastPetSnapshot(snapshot: PetStateSnapshot): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('broadcast_pet_snapshot', { snapshot });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function emitPetCommand(command: PetCommandPayload): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('emit_pet_command', { command });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncDesktopScheduler(
+  payload: DesktopSchedulerSyncPayload,
+): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await invoke<void>('sync_scheduler_state', { payload });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function startCurrentWindowDragging(): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    await getCurrentWindow().startDragging();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribePetStateSync(
+  handler: (snapshot: PetStateSnapshot) => void,
+): () => void {
+  return subscribeDesktopEvent<PetStateSnapshot>(PET_STATE_SYNC_EVENT, handler);
+}
+
+export function subscribePetCommands(
+  handler: (command: PetCommandPayload) => void,
+): () => void {
+  return subscribeDesktopEvent<PetCommandPayload>(PET_COMMAND_EVENT, handler);
+}
+
+export function subscribeSchedulerAlarms(
+  handler: (alarm: SchedulerAlarmPayload) => void,
+): () => void {
+  return subscribeDesktopEvent<SchedulerAlarmPayload>(SCHEDULER_ALARM_EVENT, handler);
 }

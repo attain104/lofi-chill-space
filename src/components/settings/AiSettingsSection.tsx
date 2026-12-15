@@ -1,0 +1,436 @@
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  MessageSquare,
+  RotateCcw,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import {
+  AI_LLM_PRESETS,
+  exportCharacterCardJson,
+  getDefaultCharacterCard,
+  getEffectiveCharacterCard,
+  parseCharacterCardJson,
+} from '../../config/characterCards';
+import type { ThemePalette } from '../../config/themes';
+import { aiDialogueEngine, type AiDialogueOutput } from '../../engines/aiDialogueEngine';
+import { DEFAULT_AI_SETTINGS, useSpaceStore } from '../../store/useSpaceStore';
+import type { CharacterCardSpec } from '../../types';
+import { AnalogSlider, Button, cn, TactileSwitch } from '../ui';
+
+export interface AiSettingsSectionProps {
+  palette?: ThemePalette;
+}
+
+function splitLines(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export function AiSettingsSection({ palette }: AiSettingsSectionProps) {
+  void palette;
+  const ai = useSpaceStore((s) => s.settings.ai ?? DEFAULT_AI_SETTINGS);
+  const updateAiSettings = useSpaceStore((s) => s.updateAiSettings);
+  const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+  const theme = useSpaceStore((s) => s.settings.theme);
+
+  const [testing, setTesting] = useState(false);
+  const [cardEditorOpen, setCardEditorOpen] = useState(false);
+  const [previewBubble, setPreviewBubble] = useState<{
+    dialogue: AiDialogueOutput;
+    latencyMs: number;
+    model?: string;
+  } | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeCard = getEffectiveCharacterCard(companionPack, ai.customCardOverrides);
+  const defaultCard = getDefaultCharacterCard(companionPack);
+  const hasCustomOverride = Boolean(ai.customCardOverrides?.[companionPack]);
+
+  const updateActiveCardOverride = (patch: Partial<CharacterCardSpec>) => {
+    const existing = ai.customCardOverrides?.[companionPack] ?? {};
+    updateAiSettings({
+      customCardOverrides: {
+        ...(ai.customCardOverrides ?? {}),
+        [companionPack]: {
+          ...existing,
+          ...patch,
+        },
+      },
+    });
+  };
+
+  const handleResetActiveCard = () => {
+    const nextOverrides = { ...(ai.customCardOverrides ?? {}) };
+    delete nextOverrides[companionPack];
+    updateAiSettings({ customCardOverrides: nextOverrides });
+    setNotice({ kind: 'ok', text: `已恢复「${defaultCard.name}」默认角色卡人设` });
+  };
+
+  const handleExportCard = () => {
+    try {
+      const json = exportCharacterCardJson(activeCard);
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const filename = `character-card-${activeCard.packId}.json`;
+
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      setNotice({ kind: 'ok', text: `已导出角色卡 ${filename}` });
+    } catch (err) {
+      setNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '导出角色卡失败',
+      });
+    }
+  };
+
+  const handleImportCard = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const raw = await file.text();
+      const imported = parseCharacterCardJson(raw, companionPack);
+      updateActiveCardOverride({
+        name: imported.name,
+        archetype: imported.archetype,
+        systemPrompt: imported.systemPrompt,
+        speakingStyle: imported.speakingStyle,
+        taboos: imported.taboos,
+        sampleDialogues: imported.sampleDialogues,
+        allowedExpressions: imported.allowedExpressions,
+        allowedMotions: imported.allowedMotions,
+        defaultVoiceEmotion: imported.defaultVoiceEmotion,
+      });
+      setNotice({ kind: 'ok', text: `已导入角色卡「${imported.name}」到当前伙伴` });
+    } catch (err) {
+      setNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '导入角色卡失败',
+      });
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    setNotice(null);
+    setPreviewBubble(null);
+    try {
+      const res = await aiDialogueEngine.generateDialogue(
+        {
+          packId: companionPack,
+          trigger: 'chat',
+          localHour: new Date().getHours(),
+          theme,
+          userMessage: '刚刚点开设置测试连线，打个简短招呼吧。',
+        },
+        ai,
+        { force: true, recordHistory: false },
+      );
+
+      if (res.ok) {
+        setPreviewBubble({
+          dialogue: res.dialogue,
+          latencyMs: res.latencyMs,
+          model: res.model,
+        });
+        setNotice({
+          kind: 'ok',
+          text: `连线成功（${res.latencyMs}ms · ${res.model ?? ai.model}）`,
+        });
+      } else {
+        setNotice({ kind: 'err', text: res.fallbackReason });
+      }
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const activePreset = AI_LLM_PRESETS.find(
+    (p) => p.endpoint === ai.endpoint.trim() && p.model === ai.model.trim(),
+  );
+
+  return (
+    <div className="pt-3 border-t border-edge space-y-2.5">
+      <TactileSwitch
+        label="AI 角色卡动态对话"
+        description="开启后结合窗景、时段、待办实时生成人设台词；断网或超时自动回落本地台词"
+        icon={Sparkles}
+        size="sm"
+        checked={ai.enabled}
+        onChange={(nextEnabled) => {
+          setNotice(null);
+          updateAiSettings({ enabled: nextEnabled });
+        }}
+      />
+
+      {ai.enabled && (
+        <div className="rounded-ctl border border-edge bg-bg/75 p-3 space-y-2.5">
+          {/* Quick LLM provider presets */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-muted">
+              <span>快速填入 LLM 预设</span>
+              {activePreset && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-selected text-accent-ink">
+                  {activePreset.label}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {AI_LLM_PRESETS.map((preset) => {
+                const selected = ai.endpoint.trim() === preset.endpoint;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.hint}
+                    onClick={() => {
+                      setNotice(null);
+                      updateAiSettings({
+                        endpoint: preset.endpoint,
+                        model: preset.model,
+                      });
+                    }}
+                    className={cn(
+                      'cs-tactile-press rounded-ctl border px-2 py-1.5 text-left transition-colors',
+                      selected
+                        ? 'border-accent bg-selected text-ink'
+                        : 'border-edge bg-transparent text-muted hover:bg-hover hover:text-ink',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium truncate">{preset.label}</span>
+                      <span className="text-[9.5px] px-1 rounded bg-surface/80 text-accent-ink shrink-0">
+                        {preset.tag}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Endpoint / API Key / Model */}
+          <div className="space-y-1.5">
+            <input
+              value={ai.endpoint}
+              onChange={(e) => updateAiSettings({ endpoint: e.target.value })}
+              placeholder="OpenAI 兼容接口地址（如 https://api.siliconflow.cn/v1/chat/completions）"
+              aria-label="AI 对话接口地址"
+              className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
+            />
+            <input
+              type="password"
+              value={ai.apiKey}
+              onChange={(e) => updateAiSettings({ apiKey: e.target.value })}
+              placeholder="API Key（本地 Ollama 可留空；导出备份时自动脱敏）"
+              aria-label="AI API Key"
+              className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
+            />
+            <input
+              value={ai.model}
+              onChange={(e) => updateAiSettings({ model: e.target.value })}
+              placeholder="模型名（如 Qwen/Qwen2.5-7B-Instruct / deepseek-chat / qwen2.5:7b）"
+              aria-label="AI 模型名称"
+              className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
+            />
+          </div>
+
+          {/* Auto triggers */}
+          <div className="space-y-1.5 pt-0.5">
+            <TactileSwitch
+              label="进入番茄小憩时自动 AI 闲聊"
+              size="sm"
+              checked={ai.autoTriggerOnBreak}
+              onChange={(v) => updateAiSettings({ autoTriggerOnBreak: v })}
+            />
+            <TactileSwitch
+              label="完成专注目标时生成 AI 鼓励"
+              size="sm"
+              checked={ai.autoTriggerOnFocusComplete}
+              onChange={(v) => updateAiSettings({ autoTriggerOnFocusComplete: v })}
+            />
+          </div>
+
+          {/* Temperature & Timeout */}
+          <div className="space-y-2 pt-0.5">
+            <AnalogSlider
+              label="表达温度（创意度）"
+              min={0.2}
+              max={1.3}
+              step={0.05}
+              value={ai.temperature}
+              format={(v) => v.toFixed(2)}
+              onChange={(v) => updateAiSettings({ temperature: v })}
+            />
+            <AnalogSlider
+              label="响应超时上限"
+              min={2000}
+              max={20000}
+              step={1000}
+              value={ai.timeoutMs}
+              format={(v) => `${Math.round(v / 1000)}s`}
+              onChange={(v) => updateAiSettings({ timeoutMs: v })}
+            />
+          </div>
+
+          {/* Live Test Connection & Preview Bubble */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <Button
+              variant="tonal"
+              size="sm"
+              leading={MessageSquare}
+              loading={testing}
+              onClick={() => void handleTestConnection()}
+            >
+              {testing ? '测试连线中...' : `试聊测试「${activeCard.name}」`}
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              trailing={cardEditorOpen ? ChevronUp : ChevronDown}
+              onClick={() => setCardEditorOpen((open) => !open)}
+            >
+              角色卡{hasCustomOverride ? ' · 已自定' : ''}
+            </Button>
+          </div>
+
+          {previewBubble && (
+            <div className="rounded-ctl border border-accent/60 bg-surface/80 p-2.5 space-y-1">
+              <div className="flex items-center justify-between gap-1 text-[10px] text-muted">
+                <span className="font-medium text-accent-ink">
+                  {activeCard.name}
+                  {previewBubble.dialogue.tag ? ` · ${previewBubble.dialogue.tag}` : ''}
+                </span>
+                <span>
+                  {previewBubble.dialogue.expression} / {previewBubble.dialogue.motion} /{' '}
+                  {previewBubble.dialogue.voiceEmotion}
+                </span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-ink">
+                “{previewBubble.dialogue.text}”
+              </p>
+            </div>
+          )}
+
+          {/* Active Character Card Editor & JSON Import/Export */}
+          {cardEditorOpen && (
+            <div className="rounded-ctl border border-edge bg-surface/50 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-ink truncate">
+                    当前角色卡：{activeCard.name}
+                  </div>
+                  <div className="text-[10px] text-muted truncate">{activeCard.archetype}</div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  leading={RotateCcw}
+                  disabled={!hasCustomOverride}
+                  onClick={handleResetActiveCard}
+                  title="恢复当前角色的默认提示词与风格"
+                >
+                  重置
+                </Button>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-[10.5px] text-muted">核心人设提示词 (System Prompt)</span>
+                <textarea
+                  rows={4}
+                  value={activeCard.systemPrompt}
+                  onChange={(e) => updateActiveCardOverride({ systemPrompt: e.target.value })}
+                  aria-label="核心人设提示词"
+                  className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1.5 text-[10.5px] leading-relaxed text-ink outline-none resize-y placeholder:text-muted/70"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10.5px] text-muted">说话风格（每行一条）</span>
+                <textarea
+                  rows={2}
+                  value={activeCard.speakingStyle.join('\n')}
+                  onChange={(e) =>
+                    updateActiveCardOverride({ speakingStyle: splitLines(e.target.value) })
+                  }
+                  aria-label="说话风格"
+                  className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1.5 text-[10.5px] leading-relaxed text-ink outline-none resize-y"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10.5px] text-muted">角色禁忌（每行一条）</span>
+                <textarea
+                  rows={2}
+                  value={activeCard.taboos.join('\n')}
+                  onChange={(e) => updateActiveCardOverride({ taboos: splitLines(e.target.value) })}
+                  aria-label="角色禁忌"
+                  className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1.5 text-[10.5px] leading-relaxed text-ink outline-none resize-y"
+                />
+              </label>
+
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  void handleImportCard(e);
+                }}
+              />
+
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  block
+                  leading={Download}
+                  onClick={handleExportCard}
+                >
+                  导出角色卡 JSON
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  block
+                  leading={Upload}
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  导入角色卡 JSON
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {notice && (
+            <p
+              className={cn(
+                'rounded-ctl border px-2 py-1 text-[10.5px] leading-relaxed',
+                notice.kind === 'ok'
+                  ? 'border-accent/60 bg-selected text-ink'
+                  : 'border-danger/60 bg-danger/10 text-danger',
+              )}
+            >
+              {notice.text}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

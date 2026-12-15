@@ -19,6 +19,7 @@ interface Particle {
   spin: number;
   depth: number;
   tint: string;
+  kind?: 'default' | 'drizzle' | 'maple';
 }
 
 interface GlassDrop {
@@ -42,6 +43,17 @@ interface ShootingStar {
   length: number;
 }
 
+interface FireworkSpark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  tint: string;
+}
+
 interface MistBand {
   x: number;
   yRatio: number;
@@ -57,6 +69,7 @@ interface WaterRipple {
   width: number;
   phase: number;
   speed: number;
+  tint?: string;
 }
 
 interface BurstRipple {
@@ -101,34 +114,104 @@ export function AmbientParticlesCanvas({
     };
     resize();
 
+    const isRainScene = sceneId === 'window-rain' || sceneId === 'urban-neon-rain';
+    const isMapleRainScene = sceneId === 'autumn-maple-rain';
+    const hasGlassDrops = isRainScene || isMapleRainScene;
+    const isSnowScene = sceneId === 'hearth-cabin' || sceneId === 'midnight-snow-tower';
+    const isMistScene =
+      sceneId === 'misty-hills' || sceneId === 'dawn-metro-bay' || sceneId === 'dawn-cloud-sea';
+    const isWaterScene =
+      sceneId === 'starlit-horizon' ||
+      sceneId === 'dawn-metro-bay' ||
+      sceneId === 'blue-hour-harbor';
+    const isFireworksScene = sceneId === 'summer-fireworks-town';
+    const isFilmSkylineScene = sceneId === 'midnight-film-skyline';
+
     const count =
-      sceneId === 'window-rain'
-        ? 88
-        : sceneId === 'sakura-dusk'
-          ? 56
-          : sceneId === 'hearth-cabin'
-            ? 68
-            : sceneId === 'starlit-horizon'
-              ? 60
-              : 46;
+      sceneId === 'urban-neon-rain'
+        ? 94
+        : sceneId === 'window-rain'
+          ? 88
+          : isMapleRainScene
+            ? 84
+            : sceneId === 'sakura-dusk'
+              ? 56
+              : isSnowScene
+                ? 68
+                : sceneId === 'starlit-horizon'
+                  ? 60
+                  : isFireworksScene
+                    ? 40
+                    : isFilmSkylineScene
+                      ? 52
+                      : sceneId === 'dawn-cloud-sea'
+                        ? 48
+                        : sceneId === 'blue-hour-harbor'
+                          ? 34
+                          : sceneId === 'cinema-dusk-rooftop'
+                            ? 42
+                            : 46;
 
     const sakuraTints = ['#ffdbe4', '#f9becd', '#ffe9ee', '#f3a7bb'];
     const starTints = ['#eef4fc', '#ffe9c7', '#cadcff', '#ffffff'];
+    const urbanRainTints = ['#a8d4f0', '#b8d8f4', '#ffd79a', '#a8d4f0', '#e8b6dc'];
+    const duskCinemaTints = ['#ffe8bd', '#ffd1a3', '#fff4db', '#f7b999'];
+    const fireflyTints = ['#ffe89e', '#f5f2a6', '#ffd28e', '#fff5c8'];
+    const fireworkBurstTints = ['#ffd796', '#ffb49a', '#ffe8b8', '#a8e4ff', '#ffc4d6'];
+    const mapleTints = ['#d94d3a', '#e66e3d', '#c73a32', '#eba04d', '#d15a38'];
+    const harborMoteTints = ['#b8d8ff', '#ffe2b0', '#96c2f5', '#dcecff'];
+    const filmDustTints = ['#ffe6b8', '#f6cfa0', '#fff2d6', '#e6b882'];
+    const dawnCloudTints = ['#ffe4cf', '#ffd2c4', '#fff2dc', '#f7c4ba'];
 
     const particles: Particle[] = Array.from({ length: count }, (_, idx) => {
       const depth = 0.4 + Math.random() * 0.8;
-      if (sceneId === 'window-rain') {
+      if (isRainScene) {
+        const isUrban = sceneId === 'urban-neon-rain';
         return {
           x: Math.random() * (width + 180),
           y: Math.random() * height,
           vx: (-1.6 - Math.random() * 1.1) * depth,
           vy: (7.5 + Math.random() * 5.5) * depth,
           size: (16 + Math.random() * 24) * depth,
-          alpha: 0.14 + Math.random() * 0.24,
+          alpha: (isUrban ? 0.16 : 0.14) + Math.random() * 0.24,
           phase: Math.random() * Math.PI * 2,
           spin: 0,
           depth,
-          tint: '#b8d0e4',
+          tint: isUrban
+            ? (urbanRainTints[idx % urbanRainTints.length] ?? '#a8d4f0')
+            : '#b8d0e4',
+        };
+      }
+      if (isMapleRainScene) {
+        // Mix of fine autumn drizzle (56) and drifting crimson maple leaves (28)
+        const isMaple = idx < 28;
+        if (isMaple) {
+          return {
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: 0.35 + Math.random() * 0.5,
+            vy: 0.52 + Math.random() * 0.55,
+            size: 4.5 + Math.random() * 4.2,
+            alpha: 0.58 + Math.random() * 0.34,
+            phase: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 1.9,
+            depth,
+            tint: mapleTints[idx % mapleTints.length] ?? '#d94d3a',
+            kind: 'maple',
+          };
+        }
+        return {
+          x: Math.random() * (width + 160),
+          y: Math.random() * height,
+          vx: (-1.2 - Math.random() * 0.8) * depth,
+          vy: (6.2 + Math.random() * 4.5) * depth,
+          size: (13 + Math.random() * 18) * depth,
+          alpha: 0.12 + Math.random() * 0.18,
+          phase: Math.random() * Math.PI * 2,
+          spin: 0,
+          depth,
+          tint: idx % 5 === 0 ? '#f4cfa6' : '#c2d3e2',
+          kind: 'drizzle',
         };
       }
       if (sceneId === 'sakura-dusk') {
@@ -145,7 +228,7 @@ export function AmbientParticlesCanvas({
           tint: sakuraTints[idx % sakuraTints.length] ?? '#ffdbe4',
         };
       }
-      if (sceneId === 'hearth-cabin') {
+      if (isSnowScene) {
         const isForegroundBokeh = idx < 12;
         return {
           x: Math.random() * width,
@@ -157,7 +240,63 @@ export function AmbientParticlesCanvas({
           phase: Math.random() * Math.PI * 2,
           spin: 0,
           depth,
-          tint: '#f2f6fc',
+          tint: sceneId === 'midnight-snow-tower' ? '#e8f1ff' : '#f2f6fc',
+        };
+      }
+      if (isFireworksScene) {
+        return {
+          x: Math.random() * width,
+          y: height * (0.35 + Math.random() * 0.62),
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: -0.18 - Math.random() * 0.26,
+          size: 1.8 + Math.random() * 2.4,
+          alpha: 0.35 + Math.random() * 0.5,
+          phase: Math.random() * Math.PI * 2,
+          spin: 0,
+          depth,
+          tint: fireflyTints[idx % fireflyTints.length] ?? '#ffe89e',
+        };
+      }
+      if (isFilmSkylineScene) {
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: 0.08 + (Math.random() - 0.5) * 0.28,
+          vy: -0.06 - Math.random() * 0.16,
+          size: 1.3 + Math.random() * 2.4,
+          alpha: 0.22 + Math.random() * 0.42,
+          phase: Math.random() * Math.PI * 2,
+          spin: 0,
+          depth,
+          tint: filmDustTints[idx % filmDustTints.length] ?? '#ffe6b8',
+        };
+      }
+      if (sceneId === 'dawn-cloud-sea') {
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: 0.12 + (Math.random() - 0.5) * 0.25,
+          vy: -0.15 - Math.random() * 0.25,
+          size: 1.8 + Math.random() * 3.0,
+          alpha: 0.26 + Math.random() * 0.44,
+          phase: Math.random() * Math.PI * 2,
+          spin: 0,
+          depth,
+          tint: dawnCloudTints[idx % dawnCloudTints.length] ?? '#ffe4cf',
+        };
+      }
+      if (sceneId === 'blue-hour-harbor') {
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height * 0.72,
+          vx: 0.18 + (Math.random() - 0.5) * 0.25,
+          vy: -0.08 - Math.random() * 0.16,
+          size: 1.3 + Math.random() * 2.0,
+          alpha: 0.25 + Math.random() * 0.4,
+          phase: Math.random() * Math.PI * 2,
+          spin: 0,
+          depth,
+          tint: harborMoteTints[idx % harborMoteTints.length] ?? '#b8d8ff',
         };
       }
       return {
@@ -174,7 +313,9 @@ export function AmbientParticlesCanvas({
         size:
           sceneId === 'starlit-horizon'
             ? 1.1 + Math.random() * 2.1
-            : 2.2 + Math.random() * 3.4,
+            : sceneId === 'cinema-dusk-rooftop'
+              ? 1.6 + Math.random() * 2.5
+              : 2.2 + Math.random() * 3.4,
         alpha: 0.28 + Math.random() * 0.48,
         phase: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 1.6,
@@ -182,49 +323,81 @@ export function AmbientParticlesCanvas({
         tint:
           sceneId === 'starlit-horizon'
             ? (starTints[idx % starTints.length] ?? '#eef4fc')
-            : '#88b384',
+            : sceneId === 'cinema-dusk-rooftop'
+              ? (duskCinemaTints[idx % duskCinemaTints.length] ?? '#ffe8bd')
+              : sceneId === 'dawn-metro-bay'
+                ? '#e6f5ff'
+                : '#88b384',
       };
     });
 
-    // Windowpane glass droplets for window-rain
-    const glassDrops: GlassDrop[] =
-      sceneId === 'window-rain'
-        ? Array.from({ length: 22 }, () => ({
+    // Windowpane glass droplets for rain scenes (window-rain, urban-neon-rain, autumn-maple-rain)
+    const glassDrops: GlassDrop[] = hasGlassDrops
+      ? Array.from(
+          { length: sceneId === 'urban-neon-rain' ? 24 : isMapleRainScene ? 16 : 22 },
+          () => ({
             x: Math.random() * width,
             y: Math.random() * height,
-            r: 2 + Math.random() * 2.8,
+            r: 2 + Math.random() * 2.6,
             vy: 0,
             sliding: Math.random() < 0.35,
             waitTimer: 2 + Math.random() * 7,
             wobblePhase: Math.random() * Math.PI * 2,
             trail: [],
-          }))
-        : [];
+          }),
+        )
+      : [];
 
-    // Valley mist bands for misty-hills
-    const mistBands: MistBand[] =
-      sceneId === 'misty-hills'
+    // Valley / harbor / cloud-sea mist bands
+    const mistBands: MistBand[] = isMistScene
+      ? sceneId === 'dawn-cloud-sea'
         ? [
-            { x: width * 0.2, yRatio: 0.54, rx: 380, ry: 58, speed: 0.22, alpha: 0.16 },
-            { x: width * 0.72, yRatio: 0.62, rx: 440, ry: 68, speed: -0.17, alpha: 0.14 },
-            { x: width * 0.45, yRatio: 0.47, rx: 320, ry: 48, speed: 0.14, alpha: 0.12 },
+            { x: width * 0.18, yRatio: 0.66, rx: 480, ry: 72, speed: 0.24, alpha: 0.2 },
+            { x: width * 0.68, yRatio: 0.72, rx: 520, ry: 78, speed: -0.18, alpha: 0.17 },
+            { x: width * 0.42, yRatio: 0.58, rx: 380, ry: 56, speed: 0.15, alpha: 0.14 },
           ]
-        : [];
+        : sceneId === 'dawn-metro-bay'
+          ? [
+              { x: width * 0.25, yRatio: 0.62, rx: 420, ry: 46, speed: 0.2, alpha: 0.13 },
+              { x: width * 0.72, yRatio: 0.68, rx: 460, ry: 52, speed: -0.15, alpha: 0.11 },
+            ]
+          : [
+              { x: width * 0.2, yRatio: 0.54, rx: 380, ry: 58, speed: 0.22, alpha: 0.16 },
+              { x: width * 0.72, yRatio: 0.62, rx: 440, ry: 68, speed: -0.17, alpha: 0.14 },
+              { x: width * 0.45, yRatio: 0.47, rx: 320, ry: 48, speed: 0.14, alpha: 0.12 },
+            ]
+      : [];
 
-    // Moonlight lake water shimmers for starlit-horizon
-    const waterRipples: WaterRipple[] =
-      sceneId === 'starlit-horizon'
-        ? Array.from({ length: 26 }, () => ({
-            xRatio: 0.12 + Math.random() * 0.76,
-            yRatio: 0.63 + Math.random() * 0.26,
-            width: 14 + Math.random() * 36,
+    // Water shimmers (starlit-horizon, dawn-metro-bay, blue-hour-harbor)
+    const waterRipples: WaterRipple[] = isWaterScene
+      ? Array.from(
+          { length: sceneId === 'blue-hour-harbor' ? 34 : sceneId === 'dawn-metro-bay' ? 28 : 26 },
+          (_, idx) => ({
+            xRatio: 0.08 + Math.random() * 0.84,
+            yRatio:
+              sceneId === 'blue-hour-harbor'
+                ? 0.56 + Math.random() * 0.34
+                : sceneId === 'dawn-metro-bay'
+                  ? 0.58 + Math.random() * 0.26
+                  : 0.63 + Math.random() * 0.26,
+            width: 14 + Math.random() * 38,
             phase: Math.random() * Math.PI * 2,
-            speed: 1.1 + Math.random() * 1.4,
-          }))
-        : [];
+            speed: 1.0 + Math.random() * 1.4,
+            tint:
+              sceneId === 'blue-hour-harbor'
+                ? idx % 3 === 0
+                  ? '#ffd89e'
+                  : '#9dc6ff'
+                : undefined,
+          }),
+        )
+      : [];
 
     const shootingStars: ShootingStar[] = [];
     let nextMeteorTimer = 3.5 + Math.random() * 5;
+
+    const fireworkSparks: FireworkSpark[] = [];
+    let nextFireworkTimer = 1.4 + Math.random() * 2.2;
 
     const ripples: BurstRipple[] = [];
     const pointer = { x: -9999, y: -9999, active: false };
@@ -250,6 +423,7 @@ export function AmbientParticlesCanvas({
         alpha: 0.48,
       });
       for (const p of particles) {
+        if (p.kind === 'drizzle') continue;
         const dx = p.x - e.clientX;
         const dy = p.y - e.clientY;
         const dist = Math.hypot(dx, dy);
@@ -273,8 +447,10 @@ export function AmbientParticlesCanvas({
       tick += dt;
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Valley mist ribbons (misty-hills)
-      if (sceneId === 'misty-hills') {
+      // 1. Valley / harbor / dawn cloud-sea mist ribbons
+      if (isMistScene) {
+        const isBay = sceneId === 'dawn-metro-bay';
+        const isCloudSea = sceneId === 'dawn-cloud-sea';
         for (const mb of mistBands) {
           mb.x += mb.speed;
           if (mb.x - mb.rx > width) mb.x = -mb.rx;
@@ -284,8 +460,22 @@ export function AmbientParticlesCanvas({
           ctx.translate(mb.x, cy);
           ctx.scale(1, mb.ry / mb.rx);
           const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, mb.rx);
-          grad.addColorStop(0, `rgba(255, 252, 244, ${mb.alpha * opacity})`);
-          grad.addColorStop(0.55, `rgba(248, 245, 235, ${mb.alpha * 0.45 * opacity})`);
+          grad.addColorStop(
+            0,
+            isCloudSea
+              ? `rgba(255, 224, 204, ${mb.alpha * opacity})`
+              : isBay
+                ? `rgba(232, 246, 255, ${mb.alpha * opacity})`
+                : `rgba(255, 252, 244, ${mb.alpha * opacity})`,
+          );
+          grad.addColorStop(
+            0.55,
+            isCloudSea
+              ? `rgba(248, 198, 188, ${mb.alpha * 0.48 * opacity})`
+              : isBay
+                ? `rgba(224, 242, 255, ${mb.alpha * 0.45 * opacity})`
+                : `rgba(248, 245, 235, ${mb.alpha * 0.45 * opacity})`,
+          );
           grad.addColorStop(1, 'rgba(248, 245, 235, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -295,23 +485,29 @@ export function AmbientParticlesCanvas({
         }
       }
 
-      // 2. Moonlight lake shimmer + shooting stars (starlit-horizon)
-      if (sceneId === 'starlit-horizon') {
+      // 2. Water shimmers (starlit-horizon, dawn-metro-bay, blue-hour-harbor)
+      if (isWaterScene) {
         ctx.lineCap = 'round';
+        const defaultWaterTint = sceneId === 'dawn-metro-bay' ? '#fff4d6' : '#dce9fb';
         for (const wr of waterRipples) {
           const glow = 0.5 + 0.5 * Math.sin(tick * wr.speed + wr.phase);
           if (glow < 0.2) continue;
           const rx = width * wr.xRatio + Math.sin(tick * 0.6 + wr.phase) * 5;
           const ry = height * wr.yRatio;
-          ctx.globalAlpha = glow * 0.26 * opacity;
-          ctx.strokeStyle = '#dce9fb';
-          ctx.lineWidth = 1.2;
+          ctx.globalAlpha =
+            glow *
+            (sceneId === 'blue-hour-harbor' ? 0.34 : sceneId === 'dawn-metro-bay' ? 0.3 : 0.26) *
+            opacity;
+          ctx.strokeStyle = wr.tint ?? defaultWaterTint;
+          ctx.lineWidth = sceneId === 'blue-hour-harbor' ? 1.4 : 1.2;
           ctx.beginPath();
           ctx.moveTo(rx - wr.width * 0.5 * glow, ry);
           ctx.lineTo(rx + wr.width * 0.5 * glow, ry);
           ctx.stroke();
         }
+      }
 
+      if (sceneId === 'starlit-horizon') {
         nextMeteorTimer -= dt;
         if (nextMeteorTimer <= 0) {
           nextMeteorTimer = 7.5 + Math.random() * 8.5;
@@ -372,11 +568,90 @@ export function AmbientParticlesCanvas({
         }
       }
 
+      // 2a. Gentle distant firework blooms (summer-fireworks-town)
+      if (isFireworksScene) {
+        nextFireworkTimer -= dt;
+        if (nextFireworkTimer <= 0) {
+          nextFireworkTimer = 3.2 + Math.random() * 4.5;
+          const cx = width * (0.2 + Math.random() * 0.6);
+          const cy = height * (0.12 + Math.random() * 0.28);
+          const burstColor =
+            fireworkBurstTints[Math.floor(Math.random() * fireworkBurstTints.length)] ?? '#ffd796';
+          const rays = 16 + Math.floor(Math.random() * 8);
+          for (let r = 0; r < rays; r++) {
+            const angle = (Math.PI * 2 * r) / rays + (Math.random() - 0.5) * 0.2;
+            const speed = 0.65 + Math.random() * 1.15;
+            fireworkSparks.push({
+              x: cx,
+              y: cy,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              life: 0,
+              maxLife: 1.5 + Math.random() * 0.8,
+              size: 1.2 + Math.random() * 1.4,
+              tint: burstColor,
+            });
+          }
+        }
+
+        for (let i = fireworkSparks.length - 1; i >= 0; i--) {
+          const sp = fireworkSparks[i];
+          if (!sp) continue;
+          sp.life += dt;
+          if (sp.life >= sp.maxLife) {
+            fireworkSparks.splice(i, 1);
+            continue;
+          }
+          sp.vx *= 0.985;
+          sp.vy = sp.vy * 0.985 + 0.012;
+          sp.x += sp.vx;
+          sp.y += sp.vy;
+          const ratio = sp.life / sp.maxLife;
+          const fade = Math.sin(Math.min(1, ratio * 1.15) * Math.PI) * (1 - ratio * 0.35);
+          ctx.globalAlpha = Math.max(0, fade * 0.72 * opacity);
+          ctx.fillStyle = sp.tint;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 2b. Subtle aviation beacon pulses (midnight-snow-tower & midnight-film-skyline)
+      if (sceneId === 'midnight-snow-tower' || isFilmSkylineScene) {
+        const beacons =
+          isFilmSkylineScene
+            ? [
+                { x: width * 0.76, y: height * 0.19, speed: 1.9, phase: 0 },
+                { x: width * 0.24, y: height * 0.25, speed: 1.45, phase: 1.7 },
+              ]
+            : [{ x: width * 0.681, y: height * 0.145, speed: 2.2, phase: 0 }];
+
+        for (const b of beacons) {
+          const pulse = 0.32 + 0.68 * Math.pow(0.5 + 0.5 * Math.sin(tick * b.speed + b.phase), 2.4);
+          const halo = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 16);
+          halo.addColorStop(0, `rgba(255, 92, 82, ${0.72 * pulse * opacity})`);
+          halo.addColorStop(0.4, `rgba(255, 76, 68, ${0.28 * pulse * opacity})`);
+          halo.addColorStop(1, 'rgba(255, 76, 68, 0)');
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.globalAlpha = 0.9 * pulse * opacity;
+          ctx.fillStyle = '#ffd0cc';
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // 3. Main particles per scene
       const windGust = Math.sin(tick * 0.45) * 0.38;
 
       for (const p of particles) {
-        if (interactive && pointer.active && sceneId !== 'window-rain') {
+        const isRainParticle = isRainScene || p.kind === 'drizzle';
+        if (interactive && pointer.active && !isRainParticle) {
           const dx = p.x - pointer.x;
           const dy = p.y - pointer.y;
           const dist = Math.hypot(dx, dy);
@@ -387,7 +662,7 @@ export function AmbientParticlesCanvas({
           }
         }
 
-        if (sceneId === 'window-rain') {
+        if (isRainParticle) {
           p.x += p.vx;
           p.y += p.vy;
           if (p.y > height + 35) {
@@ -404,6 +679,40 @@ export function AmbientParticlesCanvas({
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(p.x + p.vx * 2.3, p.y + p.size);
           ctx.stroke();
+        } else if (p.kind === 'maple') {
+          p.vx = p.vx * 0.99 + (0.36 + windGust) * 0.014;
+          p.vy = Math.min(1.05, p.vy * 0.99 + 0.006);
+          p.x += p.vx + Math.sin(tick * 1.4 + p.phase) * 0.6;
+          p.y += p.vy + Math.cos(tick * 1.0 + p.phase) * 0.2;
+          if (p.y > height + 24) {
+            p.y = -20;
+            p.x = Math.random() * width;
+          }
+          if (p.x > width + 25) p.x = -20;
+
+          const flutter = 0.35 + 0.65 * Math.abs(Math.cos(tick * 1.6 + p.phase));
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(tick * p.spin + Math.sin(tick + p.phase) * 0.45);
+          ctx.scale(1, flutter);
+          ctx.globalAlpha = p.alpha * opacity;
+          ctx.fillStyle = p.tint;
+          const s = p.size;
+          // Stylized 3-point maple leaf silhouette
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.25);
+          ctx.lineTo(s * 0.38, -s * 0.32);
+          ctx.lineTo(s * 1.15, -s * 0.2);
+          ctx.lineTo(s * 0.48, s * 0.25);
+          ctx.lineTo(s * 0.65, s * 0.95);
+          ctx.lineTo(0, s * 0.55);
+          ctx.lineTo(-s * 0.65, s * 0.95);
+          ctx.lineTo(-s * 0.48, s * 0.25);
+          ctx.lineTo(-s * 1.15, -s * 0.2);
+          ctx.lineTo(-s * 0.38, -s * 0.32);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         } else if (sceneId === 'sakura-dusk') {
           p.vx = p.vx * 0.99 + (0.42 + windGust) * 0.012;
           p.vy = Math.min(0.95, p.vy * 0.99 + 0.006);
@@ -415,7 +724,6 @@ export function AmbientParticlesCanvas({
           }
           if (p.x > width + 25) p.x = -20;
 
-          // 3D tumbling sakura petal
           const flutter = 0.32 + 0.68 * Math.abs(Math.cos(tick * 1.9 + p.phase));
           ctx.save();
           ctx.translate(p.x, p.y);
@@ -449,7 +757,7 @@ export function AmbientParticlesCanvas({
           ctx.ellipse(0, 0, p.size * 2.1, p.size * 0.58, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
-        } else if (sceneId === 'hearth-cabin') {
+        } else if (isSnowScene) {
           p.vx *= 0.985;
           p.vy = Math.min(1.25, p.vy * 0.992 + 0.004);
           p.x += p.vx + Math.sin(tick * 0.95 + p.phase) * 0.38 + windGust * 0.25;
@@ -489,27 +797,64 @@ export function AmbientParticlesCanvas({
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
+        } else if (isFireworksScene) {
+          // Warm fireflies drifting gently across the summer evening
+          p.vx *= 0.985;
+          p.vy = Math.max(-0.4, Math.min(0.2, p.vy * 0.99 - 0.002));
+          p.x += p.vx + Math.sin(tick * 1.15 + p.phase) * 0.42;
+          p.y += p.vy + Math.cos(tick * 0.9 + p.phase) * 0.18;
+          if (p.y < height * 0.2) p.y = height + 12;
+          if (p.x > width + 15) p.x = -15;
+          if (p.x < -15) p.x = width + 15;
+
+          const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(tick * 2.3 + p.phase), 2);
+          const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 3.2);
+          halo.addColorStop(0, `rgba(255, 240, 168, ${p.alpha * pulse * opacity})`);
+          halo.addColorStop(1, 'rgba(255, 240, 168, 0)');
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 3.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.globalAlpha = p.alpha * pulse * opacity;
+          ctx.fillStyle = p.tint;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 0.65, 0, Math.PI * 2);
+          ctx.fill();
         } else {
-          // misty-hills warm pollen / sun motes
+          // misty-hills / cinema-dusk-rooftop / dawn-metro-bay / blue-hour-harbor / midnight-film-skyline / dawn-cloud-sea motes
           p.vx *= 0.985;
           p.vy = Math.max(-0.48, Math.min(0.25, p.vy * 0.99 - 0.003));
-          p.x += p.vx + Math.sin(tick * 0.9 + p.phase) * 0.28;
+          p.x +=
+            p.vx +
+            Math.sin(tick * 0.9 + p.phase) * 0.28 +
+            (sceneId === 'cinema-dusk-rooftop' || isFilmSkylineScene ? windGust * 0.22 : 0);
           p.y += p.vy;
           if (p.y < -15) {
             p.y = height + 15;
             p.x = Math.random() * width;
           }
+          if (p.x > width + 15) p.x = -15;
+          if (p.x < -15) p.x = width + 15;
           const pulse = 0.55 + 0.45 * Math.sin(tick * 1.7 + p.phase);
           ctx.globalAlpha = p.alpha * pulse * opacity;
-          ctx.fillStyle = '#fff2cc';
+          ctx.fillStyle =
+            sceneId === 'cinema-dusk-rooftop' ||
+            sceneId === 'dawn-metro-bay' ||
+            sceneId === 'blue-hour-harbor' ||
+            isFilmSkylineScene ||
+            sceneId === 'dawn-cloud-sea'
+              ? p.tint
+              : '#fff2cc';
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size * 0.85, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      // 4. Foreground windowpane water droplets (window-rain)
-      if (sceneId === 'window-rain') {
+      // 4. Foreground windowpane water droplets (window-rain, urban-neon-rain, autumn-maple-rain)
+      if (hasGlassDrops) {
         for (const d of glassDrops) {
           if (!d.sliding) {
             d.waitTimer -= dt;
@@ -542,7 +887,6 @@ export function AmbientParticlesCanvas({
             }
           }
 
-          // Draw fading micro-bead trail
           for (let ti = d.trail.length - 1; ti >= 0; ti--) {
             const tr = d.trail[ti];
             if (!tr) continue;
@@ -558,7 +902,6 @@ export function AmbientParticlesCanvas({
             ctx.fill();
           }
 
-          // Draw main glass droplet with subtle refraction rim & specular glint
           ctx.save();
           ctx.globalAlpha = 0.34 * opacity;
           ctx.fillStyle = 'rgba(195, 220, 240, 0.55)';

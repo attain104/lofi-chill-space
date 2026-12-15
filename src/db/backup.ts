@@ -3,8 +3,10 @@ import type {
   AchievementRecord,
   CompanionProgress,
   DiaryEntry,
+  FocusLogEntry,
   FocusSession,
   MemoNote,
+  ScheduleItem,
   SpaceSettings,
   TimerSettings,
   TodoItem,
@@ -24,6 +26,8 @@ export interface ChillSpaceBackupPayload {
     diaries: DiaryEntry[];
     achievements: AchievementRecord[];
     companion: CompanionProgress | null;
+    schedules?: ScheduleItem[];
+    focusLogs?: FocusLogEntry[];
   };
   preferences?: {
     spaceSettings?: Partial<SpaceSettings>;
@@ -36,6 +40,8 @@ export interface BackupImportSummary {
   todosCount: number;
   memosCount: number;
   diariesCount: number;
+  schedulesCount?: number;
+  focusLogsCount?: number;
   bondLevel: number | null;
 }
 
@@ -43,14 +49,17 @@ export async function exportLocalBackup(preferences?: {
   spaceSettings?: SpaceSettings;
   timerSettings?: TimerSettings;
 }): Promise<ChillSpaceBackupPayload> {
-  const [sessions, todos, memos, diaries, achievements, companion] = await Promise.all([
-    db.sessions.toArray(),
-    db.todos.toArray(),
-    db.memos.toArray(),
-    db.diaries.toArray(),
-    db.achievements.toArray(),
-    db.companion.get('default'),
-  ]);
+  const [sessions, todos, memos, diaries, achievements, companion, schedules, focusLogs] =
+    await Promise.all([
+      db.sessions.toArray(),
+      db.todos.toArray(),
+      db.memos.toArray(),
+      db.diaries.toArray(),
+      db.achievements.toArray(),
+      db.companion.get('default'),
+      db.schedules ? db.schedules.toArray() : Promise.resolve([]),
+      db.focusLogs ? db.focusLogs.toArray() : Promise.resolve([]),
+    ]);
 
   return {
     app: BACKUP_APP_ID,
@@ -63,15 +72,20 @@ export async function exportLocalBackup(preferences?: {
       diaries,
       achievements,
       companion: companion ?? null,
+      schedules,
+      focusLogs,
     },
     preferences: preferences
       ? {
           spaceSettings: preferences.spaceSettings
             ? {
                 ...preferences.spaceSettings,
-                // Never export private TTS API keys into plain-text backup JSON
+                // Never export private TTS or AI API keys into plain-text backup JSON
                 voice: preferences.spaceSettings.voice
                   ? { ...preferences.spaceSettings.voice, customApiKey: '' }
+                  : undefined,
+                ai: preferences.spaceSettings.ai
+                  ? { ...preferences.spaceSettings.ai, apiKey: '' }
                   : undefined,
               }
             : undefined,
@@ -108,6 +122,8 @@ export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload
   const memos = Array.isArray(data.memos) ? data.memos : [];
   const diaries = Array.isArray(data.diaries) ? data.diaries : [];
   const achievements = Array.isArray(data.achievements) ? data.achievements : [];
+  const schedules = Array.isArray(data.schedules) ? data.schedules : [];
+  const focusLogs = Array.isArray(data.focusLogs) ? data.focusLogs : [];
   const companion =
     data.companion && typeof data.companion === 'object' && data.companion.id === 'default'
       ? data.companion
@@ -124,6 +140,8 @@ export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload
       diaries,
       achievements,
       companion,
+      schedules,
+      focusLogs,
     },
     preferences: obj.preferences,
   };
@@ -136,35 +154,57 @@ export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload
 export async function importLocalBackup(
   payload: ChillSpaceBackupPayload,
 ): Promise<BackupImportSummary> {
-  const { sessions, todos, memos, diaries, achievements, companion } = payload.data;
+  const {
+    sessions,
+    todos,
+    memos,
+    diaries,
+    achievements,
+    companion,
+    schedules = [],
+    focusLogs = [],
+  } = payload.data;
 
-  await db.transaction(
-    'rw',
-    [db.sessions, db.todos, db.memos, db.diaries, db.achievements, db.companion],
-    async () => {
-      await Promise.all([
-        db.sessions.clear(),
-        db.todos.clear(),
-        db.memos.clear(),
-        db.diaries.clear(),
-        db.achievements.clear(),
-        db.companion.clear(),
-      ]);
+  const tables = [
+    db.sessions,
+    db.todos,
+    db.memos,
+    db.diaries,
+    db.achievements,
+    db.companion,
+    ...(db.schedules ? [db.schedules] : []),
+    ...(db.focusLogs ? [db.focusLogs] : []),
+  ];
 
-      if (sessions.length > 0) await db.sessions.bulkPut(sessions);
-      if (todos.length > 0) await db.todos.bulkPut(todos);
-      if (memos.length > 0) await db.memos.bulkPut(memos);
-      if (diaries.length > 0) await db.diaries.bulkPut(diaries);
-      if (achievements.length > 0) await db.achievements.bulkPut(achievements);
-      if (companion) await db.companion.put(companion);
-    },
-  );
+  await db.transaction('rw', tables, async () => {
+    await Promise.all([
+      db.sessions.clear(),
+      db.todos.clear(),
+      db.memos.clear(),
+      db.diaries.clear(),
+      db.achievements.clear(),
+      db.companion.clear(),
+      ...(db.schedules ? [db.schedules.clear()] : []),
+      ...(db.focusLogs ? [db.focusLogs.clear()] : []),
+    ]);
+
+    if (sessions.length > 0) await db.sessions.bulkPut(sessions);
+    if (todos.length > 0) await db.todos.bulkPut(todos);
+    if (memos.length > 0) await db.memos.bulkPut(memos);
+    if (diaries.length > 0) await db.diaries.bulkPut(diaries);
+    if (achievements.length > 0) await db.achievements.bulkPut(achievements);
+    if (companion) await db.companion.put(companion);
+    if (db.schedules && schedules.length > 0) await db.schedules.bulkPut(schedules);
+    if (db.focusLogs && focusLogs.length > 0) await db.focusLogs.bulkPut(focusLogs);
+  });
 
   return {
     sessionsCount: sessions.length,
     todosCount: todos.length,
     memosCount: memos.length,
     diariesCount: diaries.length,
+    schedulesCount: schedules.length,
+    focusLogsCount: focusLogs.length,
     bondLevel: companion?.bondLevel ?? null,
   };
 }

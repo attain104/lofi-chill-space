@@ -2,11 +2,17 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 // @ts-expect-error Dev-only pure-Node middleware script
 import { lofiTtsDevPlugin } from './scripts/viteTtsMiddleware.mjs';
+// @ts-expect-error Dev-only pure-Node middleware script
+import { lofiAiDevPlugin } from './scripts/viteAiMiddleware.mjs';
 
 export default defineConfig({
-  plugins: [react(), lofiTtsDevPlugin()],
+  plugins: [react(), lofiTtsDevPlugin(), lofiAiDevPlugin()],
   build: {
     rollupOptions: {
+      input: {
+        main: 'index.html',
+        pet: 'pet.html',
+      },
       output: {
         manualChunks(id) {
           const normalized = id.replace(/\\/g, '/');

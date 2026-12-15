@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   Crosshair,
+  Gift,
   Pause,
   Play,
   RotateCcw,
@@ -11,9 +12,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import {
+  FOCUS_PROGRESSION_CONFIG,
+  formatFocusHoursCompact,
+  formatRemainingCountdown,
+  getNextMilestoneProgress,
+} from '../config/milestones';
 import type { ThemePalette } from '../config/themes';
 import { sessionTracker, type SessionSnapshot } from '../engines/sessionTracker';
-import { useProductivityStore, useTimerStore } from '../store';
+import { useBondStore, useProductivityStore, useTimerStore } from '../store';
 import type { ReminderStyle, TimerMode } from '../types';
 import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 import { Button, IconButton, SegmentedControl, Select, Stepper, Surface } from './ui';
@@ -31,9 +38,9 @@ function formatMMSS(totalSec: number): string {
 }
 
 const MODE_OPTIONS: Array<{ value: TimerMode; label: string; desc: string }> = [
-  { value: 'pomodoro', label: '番茄钟', desc: '专注倒计时与柔和休息循环' },
-  { value: 'stopwatch', label: '正计时', desc: '自由正向计时与可选陪伴目标' },
-  { value: 'passive', label: '静默陪伴', desc: '仅后台 30s 心跳无感记录陪伴时长' },
+  { value: 'pomodoro', label: '番茄钟', desc: '专注倒计时与柔和休息循环（享 1.5× 里程碑加速）' },
+  { value: 'stopwatch', label: '正计时', desc: '自由正向计时与可选陪伴目标（达成享 1.25× 加速）' },
+  { value: 'passive', label: '静默陪伴', desc: '仅后台 30s 心跳无感记录陪伴时长（1.0× 基础累积）' },
 ];
 
 const REMINDER_OPTIONS: Array<{
@@ -65,11 +72,22 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
   const setActiveTodo = useProductivityStore((s) => s.setActiveTodo);
   const openTodos = useMemo(() => todos.filter((t) => !t.completed), [todos]);
 
+  const bondProgress = useBondStore((s) => s.progress);
+  const milestoneNext = useMemo(
+    () =>
+      getNextMilestoneProgress(
+        bondProgress.verifiedFocusSec ?? 0,
+        bondProgress.unlockedMilestones ?? [],
+        settings.pomodoroMinutes,
+      ),
+    [bondProgress.verifiedFocusSec, bondProgress.unlockedMilestones, settings.pomodoroMinutes],
+  );
+
   const todoOptions = useMemo(
     () => [
       {
         value: '',
-        label: openTodos.length > 0 ? '不绑定任务' : '暂无待办（在「待办与便签」中添加）',
+        label: openTodos.length > 0 ? '不绑定任务' : '暂无待办（在「效率抽屉」中添加）',
       },
       ...openTodos.map((t) => ({ value: t.id, label: t.title })),
     ],
@@ -94,7 +112,7 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
         level="dialog"
         role="dialog"
         aria-label="番茄钟与专注节律"
-        className="cs-panel-enter fixed bottom-20 right-4 sm:right-6 z-40 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-8rem)] overflow-y-auto p-5"
+        className="cs-panel-enter fixed bottom-20 right-4 sm:right-6 z-40 w-[21rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-8rem)] overflow-y-auto p-5"
       >
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -143,7 +161,7 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
         )}
 
         {settings.mode !== 'passive' && (
-          <div className="rounded-ctl border border-edge bg-bg/75 p-3.5 mb-4">
+          <div className="rounded-ctl border border-edge bg-bg/75 p-3.5 mb-3.5">
             <div className="flex items-center justify-between mb-3">
               <div>
                 <div className="text-[11px] text-muted">
@@ -248,6 +266,66 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
             </div>
           </div>
         )}
+
+        {/* Next Milestone Unlock Preview */}
+        <div className="rounded-ctl border border-edge bg-bg/75 p-3 mb-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+              <Gift className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+              下一解锁预告
+            </span>
+            <span className="font-mono text-[10.5px] tabular-nums text-accent-ink">
+              {milestoneNext.next
+                ? `${milestoneNext.next.hoursLabel} · ${milestoneNext.next.title}`
+                : '100h 全程达成'}
+            </span>
+          </div>
+
+          <div className="h-1.5 rounded-full overflow-hidden bg-line/65">
+            <div
+              className="h-full rounded-full transition-all duration-500 bg-accent"
+              // keep: dynamic — next milestone progress width
+              style={{ width: `${Math.max(4, Math.round(milestoneNext.ratio * 100))}%` }}
+            />
+          </div>
+
+          {milestoneNext.next ? (
+            <>
+              <div className="text-[11px] text-ink leading-snug">
+                距离解锁「{milestoneNext.next.title}」还差{' '}
+                <span className="font-mono font-medium tabular-nums text-accent-ink">
+                  {formatRemainingCountdown(milestoneNext.remainingSec)}
+                </span>
+                {' / 约 '}
+                <span className="font-mono font-medium tabular-nums text-accent-ink">
+                  {milestoneNext.remainingPomodoros} 颗番茄
+                </span>
+              </div>
+
+              {milestoneNext.rewardPreview.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {milestoneNext.rewardPreview.slice(0, 3).map((chip) => (
+                    <span
+                      key={chip}
+                      className="rounded-full border border-edge px-2 py-0.5 text-[10px] bg-surface/80 text-muted"
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-[10px] leading-relaxed text-muted">
+                完成完整番茄钟享 {FOCUS_PROGRESSION_CONFIG.pomodoroMultiplier}× 进度加速，比后台静默挂机更高效推进解锁。
+              </p>
+            </>
+          ) : (
+            <p className="text-[11px] text-muted">
+              已解锁 0h → 100h 全部主线里程碑（累计有效专注{' '}
+              {formatFocusHoursCompact(bondProgress.verifiedFocusSec ?? 0)}），欢迎探索隐藏短篇。
+            </p>
+          )}
+        </div>
 
         <div className="pt-3 border-t border-edge text-[11px] space-y-1.5">
           <div className="flex items-center justify-between">

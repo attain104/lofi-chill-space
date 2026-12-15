@@ -300,7 +300,41 @@ function buildMaskedWsFrame(opcode, payloadBuf) {
   return Buffer.concat([header, mask, masked]);
 }
 
-function runEdgeTtsOnce(text, voice, rate, pitch) {
+function normalizeEdgeStyle(style) {
+  const trimmed = String(style || '').trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower === 'general' || lower === 'neutral') return null;
+  return trimmed;
+}
+
+export function buildEdgeSsml(text, voice, rate, pitch, style = null, styleDegree = null) {
+  const safeVoice = escapeXml(formatEdgeVoice(voice));
+  const safeRate = escapeXml(String(rate || '+0%').trim() || '+0%');
+  const safePitch = escapeXml(String(pitch || '+0Hz').trim() || '+0Hz');
+  const prosody = `<prosody pitch='${safePitch}' rate='${safeRate}' volume='+0%'>${escapeXml(text)}</prosody>`;
+
+  const activeStyle = normalizeEdgeStyle(style);
+  if (activeStyle) {
+    const safeStyle = escapeXml(activeStyle);
+    const numDeg = Number(styleDegree);
+    const degreeAttr =
+      styleDegree !== null && styleDegree !== undefined && Number.isFinite(numDeg)
+        ? ` styledegree='${Math.min(2, Math.max(0.01, numDeg)).toFixed(2)}'`
+        : '';
+    return (
+      `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='https://www.w3.org/2001/mstts' xml:lang='en-US'>` +
+      `<voice name='${safeVoice}'><mstts:express-as style='${safeStyle}'${degreeAttr}>${prosody}</mstts:express-as></voice></speak>`
+    );
+  }
+
+  return (
+    `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>` +
+    `<voice name='${safeVoice}'>${prosody}</voice></speak>`
+  );
+}
+
+function runEdgeTtsOnce(text, voice, rate, pitch, style = null, styleDegree = null) {
   return new Promise((resolve, reject) => {
     const connId = crypto.randomBytes(16).toString('hex');
     const muid = crypto.randomBytes(16).toString('hex').toUpperCase();
@@ -390,12 +424,7 @@ function runEdgeTtsOnce(text, voice, rate, pitch) {
           `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`;
 
         const reqId = crypto.randomBytes(16).toString('hex');
-        const ssml =
-          `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>` +
-          `<voice name='${escapeXml(formatEdgeVoice(voice))}'>` +
-          `<prosody pitch='${escapeXml(pitch)}' rate='${escapeXml(rate)}' volume='+0%'>` +
-          `${escapeXml(text)}` +
-          `</prosody></voice></speak>`;
+        const ssml = buildEdgeSsml(text, voice, rate, pitch, style, styleDegree);
         const ssmlMsg =
           `X-RequestId:${reqId}\r\n` +
           `Content-Type:application/ssml+xml\r\n` +
@@ -480,24 +509,106 @@ function runEdgeTtsOnce(text, voice, rate, pitch) {
   });
 }
 
+async function runEdgeWithSkewRetry(text, voice, rate, pitch, style, styleDegree) {
+  try {
+    return await runEdgeTtsOnce(text, voice, rate, pitch, style, styleDegree);
+  } catch (err) {
+    if (typeof err?.skewOverride === 'number') {
+      clockSkewSecs = err.skewOverride;
+      return await runEdgeTtsOnce(text, voice, rate, pitch, style, styleDegree);
+    }
+    throw err;
+  }
+}
+
 async function synthesizeEdgeDev(body) {
   const text = String(body.text || '').trim();
   if (!text) throw new Error('待合成文本为空');
   const voice = String(body.voice || 'zh-CN-XiaoyiNeural');
   const rate = String(body.rate || '+0%');
   const pitch = String(body.pitch || '+0Hz');
+  const activeStyle = normalizeEdgeStyle(body.style);
+  const styleDegree = body.styleDegree ?? null;
 
+  let audio;
   try {
-    const audio = await runEdgeTtsOnce(text, voice, rate, pitch);
-    return { mimeType: 'audio/mpeg', audioBase64: audio.toString('base64') };
+    audio = await runEdgeWithSkewRetry(text, voice, rate, pitch, activeStyle, styleDegree);
   } catch (err) {
-    if (typeof err?.skewOverride === 'number') {
-      clockSkewSecs = err.skewOverride;
-      const retryAudio = await runEdgeTtsOnce(text, voice, rate, pitch);
-      return { mimeType: 'audio/mpeg', audioBase64: retryAudio.toString('base64') };
+    if (activeStyle) {
+      // Gracefully fall back to plain prosody if Edge rejects <mstts:express-as> for this voice
+      audio = await runEdgeWithSkewRetry(text, voice, rate, pitch, null, null);
+    } else {
+      throw err;
     }
-    throw err;
   }
+  return { mimeType: 'audio/mpeg', audioBase64: audio.toString('base64') };
+}
+
+function jsonEscapeInner(raw) {
+  return JSON.stringify(String(raw ?? '')).slice(1, -1);
+}
+
+function renderCustomPostTemplate(tmpl, body, text) {
+  const emotion = String(body.emotion || '').trim() || 'neutral';
+  const instruct = String(body.instruct || '').trim() || emotion;
+  const voice = String(body.voice || '').trim();
+  const model = String(body.model || '').trim();
+  const refAudio = String(body.refAudio || '').trim();
+  const refText = String(body.refText || '').trim();
+  const rawSpeed = Number(body.speed);
+  const speed = (Number.isFinite(rawSpeed) ? Math.min(2, Math.max(0.5, rawSpeed)) : 1).toFixed(2);
+
+  return tmpl
+    .replaceAll('{{text}}', jsonEscapeInner(text))
+    .replaceAll('{{emotion}}', jsonEscapeInner(emotion))
+    .replaceAll('{{instruct}}', jsonEscapeInner(instruct))
+    .replaceAll('{{voice}}', jsonEscapeInner(voice))
+    .replaceAll('{{model}}', jsonEscapeInner(model))
+    .replaceAll('{{ref_audio}}', jsonEscapeInner(refAudio))
+    .replaceAll('{{ref_text}}', jsonEscapeInner(refText))
+    .replaceAll('{{speed}}', speed);
+}
+
+function renderCustomGetUrl(endpoint, body, text) {
+  const emotion = String(body.emotion || '').trim() || 'neutral';
+  const instruct = String(body.instruct || '').trim() || emotion;
+  const voice = String(body.voice || '').trim();
+  const model = String(body.model || '').trim();
+  const refAudio = String(body.refAudio || '').trim();
+  const refText = String(body.refText || '').trim();
+  const rawSpeed = Number(body.speed);
+  const speed = (Number.isFinite(rawSpeed) ? Math.min(2, Math.max(0.5, rawSpeed)) : 1).toFixed(2);
+
+  const hasText = endpoint.includes('{{text}}');
+  const substituted = endpoint
+    .replaceAll('{{text}}', encodeURIComponent(text))
+    .replaceAll('{{emotion}}', encodeURIComponent(emotion))
+    .replaceAll('{{instruct}}', encodeURIComponent(instruct))
+    .replaceAll('{{voice}}', encodeURIComponent(voice))
+    .replaceAll('{{model}}', encodeURIComponent(model))
+    .replaceAll('{{ref_audio}}', encodeURIComponent(refAudio))
+    .replaceAll('{{ref_text}}', encodeURIComponent(refText))
+    .replaceAll('{{speed}}', encodeURIComponent(speed));
+
+  if (hasText) return substituted;
+  return `${substituted}${substituted.includes('?') ? '&' : '?'}text=${encodeURIComponent(text)}`;
+}
+
+function normalizeOpenAiTtsEndpoint(endpoint) {
+  const trimmed = endpoint.trim().replace(/\/+$/, '');
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.endsWith('/audio/speech') ||
+    lower.endsWith('/tts') ||
+    lower.endsWith('/t2a_v2') ||
+    lower.endsWith('/speech')
+  ) {
+    return trimmed;
+  }
+  if (lower.endsWith('/v1')) {
+    return `${trimmed}/audio/speech`;
+  }
+  return `${trimmed}/v1/audio/speech`;
 }
 
 async function synthesizeHttpDev(body) {
@@ -514,39 +625,63 @@ async function synthesizeHttpDev(body) {
 
   let res;
   if (mode === 'custom-get') {
-    const url = endpoint.includes('{{text}}')
-      ? endpoint.replaceAll('{{text}}', encodeURIComponent(text))
-      : `${endpoint}${endpoint.includes('?') ? '&' : '?'}text=${encodeURIComponent(text)}`;
+    const url = renderCustomGetUrl(endpoint, body, text);
     res = await fetch(url, { method: 'GET', headers });
   } else if (mode === 'custom-post') {
     headers['Content-Type'] = 'application/json';
     const tmpl = String(body.customBodyTemplate || '').trim();
+    const defaultPayload = {
+      text,
+      text_lang: 'zh',
+      voice: body.voice || '',
+      speed: body.speed ?? 1.0,
+    };
+    if (body.emotion && String(body.emotion).trim()) {
+      defaultPayload.emotion = String(body.emotion).trim();
+    }
+    if (body.instruct && String(body.instruct).trim()) {
+      defaultPayload.instruct = String(body.instruct).trim();
+    }
+    if (body.refAudio && String(body.refAudio).trim()) {
+      defaultPayload.ref_audio_path = String(body.refAudio).trim();
+    }
+    if (body.refText && String(body.refText).trim()) {
+      defaultPayload.prompt_text = String(body.refText).trim();
+    }
     const reqBody = tmpl
-      ? tmpl.replaceAll('{{text}}', JSON.stringify(text).slice(1, -1))
-      : JSON.stringify({
-          text,
-          text_lang: 'zh',
-          voice: body.voice || '',
-          speed: body.speed ?? 1.0,
-        });
+      ? renderCustomPostTemplate(tmpl, body, text)
+      : JSON.stringify(defaultPayload);
     res = await fetch(endpoint, { method: 'POST', headers, body: reqBody });
   } else {
     headers['Content-Type'] = 'application/json';
-    const finalUrl =
-      endpoint.endsWith('/audio/speech') || endpoint.endsWith('/tts')
-        ? endpoint
-        : `${endpoint.replace(/\/+$/, '')}/v1/audio/speech`;
-    res = await fetch(finalUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
+    const finalUrl = normalizeOpenAiTtsEndpoint(endpoint);
+    const instruct = typeof body.instruct === 'string' ? body.instruct.trim() : '';
+    const buildPayload = (includeInstruct) => {
+      const payload = {
         model: body.model || 'FunAudioLLM/CosyVoice2-0.5B',
         input: text,
         voice: body.voice || 'FunAudioLLM/CosyVoice2-0.5B:anna',
         response_format: 'mp3',
         speed: body.speed ?? 1.0,
-      }),
+      };
+      if (includeInstruct && instruct) {
+        payload.instructions = instruct;
+      }
+      return payload;
+    };
+
+    res = await fetch(finalUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(buildPayload(Boolean(instruct))),
     });
+    if (instruct && (res.status === 400 || res.status === 422)) {
+      res = await fetch(finalUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(buildPayload(false)),
+      });
+    }
   }
 
   if (!res.ok) {

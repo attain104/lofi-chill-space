@@ -1,6 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCachedVoiceClip, putCachedVoiceClip } from '../db';
-import type { VoiceProvider, VoiceSettings } from '../types';
+import type {
+  CompanionPackId,
+  PerPackVoiceOverride,
+  VoiceEmotion,
+  VoicePresetVendor,
+  VoiceProvider,
+  VoiceSettings,
+} from '../types';
 import { isDesktopRuntime } from '../utils/desktopWindow';
 import { audioEngine } from './audioEngine';
 
@@ -22,7 +29,7 @@ export const EDGE_VOICE_PRESETS: EdgeVoicePreset[] = [
     id: 'zh-CN-XiaoxiaoNeural',
     label: '晓晓 · 温暖知性',
     tag: '自然',
-    description: '吐字圆润细腻，适合较长的故事章节朗读',
+    description: '吐字圆润细腻，调低音高后也非常贴合绘里的冷静声线',
   },
   {
     id: 'zh-TW-HsiaoChenNeural',
@@ -38,6 +45,284 @@ export const EDGE_VOICE_PRESETS: EdgeVoicePreset[] = [
   },
 ];
 
+export const EDGE_PITCH_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '-6Hz', label: '-6Hz 沉静低音' },
+  { value: '-4Hz', label: '-4Hz 冷静微低（绘里推荐）' },
+  { value: '-2Hz', label: '-2Hz 柔和微沉' },
+  { value: '+0Hz', label: '+0Hz 自然原声（小屿推荐）' },
+  { value: '+2Hz', label: '+2Hz 轻盈微亮' },
+  { value: '+4Hz', label: '+4Hz 明亮清甜' },
+];
+
+export const EDGE_STYLE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'gentle', label: '轻柔温柔 (gentle)' },
+  { value: 'calm', label: '平静克制 (calm)' },
+  { value: 'cheerful', label: '明快愉悦 (cheerful)' },
+  { value: 'affectionate', label: '温暖鼓励 (affectionate)' },
+  { value: 'whispering', label: '轻声耳语 (whispering)' },
+  { value: 'general', label: '标准中性 (general)' },
+];
+
+export const DEFAULT_PER_PACK_VOICE: Record<'xiaoyu' | 'eri', PerPackVoiceOverride> = {
+  xiaoyu: {
+    edgeVoice: 'zh-CN-XiaoyiNeural',
+    rate: 0.98,
+    pitch: '+0Hz',
+    style: 'gentle',
+  },
+  eri: {
+    edgeVoice: 'zh-CN-XiaoxiaoNeural',
+    rate: 0.96,
+    pitch: '-4Hz',
+    style: 'calm',
+  },
+};
+
+export interface VoiceVendorPreset {
+  id: VoicePresetVendor;
+  route: 'A' | 'B' | 'C';
+  routeLabel: string;
+  label: string;
+  tag: string;
+  description: string;
+  provider: Exclude<VoiceProvider, 'off'>;
+  defaultEndpoint: string;
+  defaultModel: string;
+  defaultVoice: string;
+  defaultBodyTemplate: string;
+  requiresApiKey: boolean;
+  supportsEmotion: boolean;
+  recommendedPerPack?: Partial<Record<'xiaoyu' | 'eri', PerPackVoiceOverride>>;
+}
+
+export const VOICE_VENDOR_PRESETS: VoiceVendorPreset[] = [
+  // Route A: Zero-config Enhanced Edge Neural SSML
+  {
+    id: 'edge',
+    route: 'A',
+    routeLabel: '路线 A · 零配免费',
+    label: 'Edge 神经音 (增强 SSML)',
+    tag: '免费免 Key',
+    description: '微软高清中文神经音，支持情绪 SSML、音高微调与小屿/绘里分角色声线',
+    provider: 'edge',
+    defaultEndpoint: '',
+    defaultModel: '',
+    defaultVoice: 'zh-CN-XiaoyiNeural',
+    defaultBodyTemplate: '',
+    requiresApiKey: false,
+    supportsEmotion: true,
+    recommendedPerPack: DEFAULT_PER_PACK_VOICE,
+  },
+  // Route B: Cloud High-Expressiveness Neural TTS
+  {
+    id: 'siliconflow-cosyvoice2',
+    route: 'B',
+    routeLabel: '路线 B · 云端高表现',
+    label: '硅基流动 CosyVoice2',
+    tag: '高性价比',
+    description: '国内直连低延迟，自然气口与陪伴感极佳，支持 OpenAI 语音接口格式',
+    provider: 'openai',
+    defaultEndpoint: 'https://api.siliconflow.cn/v1/audio/speech',
+    defaultModel: 'FunAudioLLM/CosyVoice2-0.5B',
+    defaultVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+    defaultBodyTemplate: '',
+    requiresApiKey: true,
+    supportsEmotion: true,
+    recommendedPerPack: {
+      xiaoyu: { customVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna', rate: 0.98 },
+      eri: { customVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire', rate: 0.96 },
+    },
+  },
+  {
+    id: 'doubao-seed',
+    route: 'B',
+    routeLabel: '路线 B · 云端高表现',
+    label: '豆包 Seed-TTS',
+    tag: '拟人情绪',
+    description: '字节火山高拟真中文情绪语音（可填中转网关或自建代理地址）',
+    provider: 'custom-post',
+    defaultEndpoint: 'https://openspeech.bytedance.com/api/v1/tts',
+    defaultModel: 'seed-tts-2.0',
+    defaultVoice: 'zh_female_wanwanxiaohe_moon_bigtts',
+    defaultBodyTemplate:
+      '{"model":"{{model}}","text":"{{text}}","voice_type":"{{voice}}","emotion":"{{emotion}}","speed_ratio":{{speed}},"encoding":"mp3"}',
+    requiresApiKey: true,
+    supportsEmotion: true,
+    recommendedPerPack: {
+      xiaoyu: { customVoice: 'zh_female_wanwanxiaohe_moon_bigtts', rate: 0.98 },
+      eri: { customVoice: 'zh_female_shuangkuaisisi_moon_bigtts', rate: 0.96 },
+    },
+  },
+  {
+    id: 'minimax-speech',
+    route: 'B',
+    routeLabel: '路线 B · 云端高表现',
+    label: 'MiniMax Speech',
+    tag: '细腻情感',
+    description: 'MiniMax 高表现力中文人声，情绪细腻、对话停顿自然',
+    provider: 'custom-post',
+    defaultEndpoint: 'https://api.minimax.chat/v1/t2a_v2',
+    defaultModel: 'speech-02-hd',
+    defaultVoice: 'female-shaonv',
+    defaultBodyTemplate:
+      '{"model":"{{model}}","text":"{{text}}","voice_setting":{"voice_id":"{{voice}}","speed":{{speed}},"emotion":"{{emotion}}"},"audio_setting":{"format":"mp3"}}',
+    requiresApiKey: true,
+    supportsEmotion: true,
+    recommendedPerPack: {
+      xiaoyu: { customVoice: 'female-shaonv', rate: 0.98 },
+      eri: { customVoice: 'female-yujie', rate: 0.96 },
+    },
+  },
+  {
+    id: 'fish-audio',
+    route: 'B',
+    routeLabel: '路线 B · 云端高表现',
+    label: 'Fish Audio',
+    tag: '动漫声线',
+    description: 'Fish Speech 云端/社区定制二次元与轻语声线，支持自定义 reference_id',
+    provider: 'custom-post',
+    defaultEndpoint: 'https://api.fish.audio/v1/tts',
+    defaultModel: 'speech-1.6',
+    defaultVoice: '7f92f8afb8ec43bf81429cc1c9199cb1',
+    defaultBodyTemplate:
+      '{"text":"{{text}}","reference_id":"{{voice}}","format":"mp3","emotion":"{{emotion}}"}',
+    requiresApiKey: true,
+    supportsEmotion: true,
+  },
+  {
+    id: 'openai-custom',
+    route: 'B',
+    routeLabel: '路线 B · 云端高表现',
+    label: 'OpenAI / 兼容网关',
+    tag: '通用',
+    description: '支持 OpenAI gpt-4o-mini-tts（含语气 instructions）及各类兼容中转',
+    provider: 'openai',
+    defaultEndpoint: 'https://api.openai.com/v1/audio/speech',
+    defaultModel: 'gpt-4o-mini-tts',
+    defaultVoice: 'nova',
+    defaultBodyTemplate: '',
+    requiresApiKey: true,
+    supportsEmotion: true,
+  },
+  // Route C: Local High-Fidelity Open-Source TTS
+  {
+    id: 'gpt-sovits',
+    route: 'C',
+    routeLabel: '路线 C · 本地开源克隆',
+    label: 'GPT-SoVITS 本地',
+    tag: '声音克隆',
+    description: '本机私有推理，支持按角色配置参考音频 {{ref_audio}} 与参考文本 {{ref_text}}',
+    provider: 'custom-post',
+    defaultEndpoint: 'http://127.0.0.1:9880/tts',
+    defaultModel: 'gpt-sovits-v2',
+    defaultVoice: 'default',
+    defaultBodyTemplate:
+      '{"text":"{{text}}","text_lang":"zh","ref_audio_path":"{{ref_audio}}","prompt_text":"{{ref_text}}","prompt_lang":"zh","emotion":"{{emotion}}","speed_factor":{{speed}},"media_type":"mp3"}',
+    requiresApiKey: false,
+    supportsEmotion: true,
+  },
+  {
+    id: 'cosyvoice-local',
+    route: 'C',
+    routeLabel: '路线 C · 本地开源克隆',
+    label: 'CosyVoice2 本地',
+    tag: '指令控情',
+    description: '本机运行 CosyVoice2，支持自然语言情绪指令 {{instruct}} 与零样本音色复刻',
+    provider: 'custom-post',
+    defaultEndpoint: 'http://127.0.0.1:50000/inference_instruct2',
+    defaultModel: 'cosyvoice2-0.5b',
+    defaultVoice: 'xiaoyu',
+    defaultBodyTemplate:
+      '{"tts_text":"{{text}}","instruct_text":"{{instruct}}","spk_id":"{{voice}}","prompt_wav":"{{ref_audio}}","prompt_text":"{{ref_text}}"}',
+    requiresApiKey: false,
+    supportsEmotion: true,
+  },
+  {
+    id: 'indextts-local',
+    route: 'C',
+    routeLabel: '路线 C · 本地开源克隆',
+    label: 'IndexTTS 本地',
+    tag: '低幻觉',
+    description: 'B站开源 IndexTTS 本地 API，中文断句准确、情绪稳定',
+    provider: 'custom-post',
+    defaultEndpoint: 'http://127.0.0.1:7860/api/tts',
+    defaultModel: 'indextts-1.5',
+    defaultVoice: 'default',
+    defaultBodyTemplate:
+      '{"text":"{{text}}","emotion":"{{emotion}}","speaker":"{{voice}}","ref_audio":"{{ref_audio}}","ref_text":"{{ref_text}}","speed":{{speed}}}',
+    requiresApiKey: false,
+    supportsEmotion: true,
+  },
+  // System Offline Fallback
+  {
+    id: 'browser',
+    route: 'A',
+    routeLabel: '系统离线兜底',
+    label: '操作系统内置语音',
+    tag: '纯离线',
+    description: '不依赖网络或外部接口，直接调用系统内置语音朗读',
+    provider: 'browser',
+    defaultEndpoint: '',
+    defaultModel: '',
+    defaultVoice: '',
+    defaultBodyTemplate: '',
+    requiresApiKey: false,
+    supportsEmotion: false,
+  },
+];
+
+export function getVoiceVendorPreset(vendor?: VoicePresetVendor): VoiceVendorPreset {
+  return (
+    VOICE_VENDOR_PRESETS.find((p) => p.id === vendor) ?? VOICE_VENDOR_PRESETS[0]!
+  );
+}
+
+export function applyVoiceVendorPreset(
+  current: VoiceSettings,
+  vendor: VoicePresetVendor,
+): Partial<VoiceSettings> {
+  const preset = getVoiceVendorPreset(vendor);
+  const patch: Partial<VoiceSettings> = {
+    presetVendor: preset.id,
+    provider: preset.provider,
+  };
+
+  if (preset.provider === 'edge') {
+    patch.edgeVoice = current.edgeVoice || preset.defaultVoice;
+  } else if (preset.provider === 'openai' || preset.provider === 'custom-post') {
+    patch.customEndpoint = preset.defaultEndpoint;
+    patch.customModel = preset.defaultModel;
+    patch.customVoice = preset.defaultVoice;
+    patch.customBodyTemplate = preset.defaultBodyTemplate;
+  }
+
+  if (preset.recommendedPerPack) {
+    const mergedPerPack: Record<string, PerPackVoiceOverride> = {
+      ...(current.perPackVoice ?? {}),
+    };
+    for (const [packKey, rec] of Object.entries(preset.recommendedPerPack)) {
+      if (!rec) continue;
+      mergedPerPack[packKey] = {
+        ...mergedPerPack[packKey],
+        ...(preset.provider === 'edge'
+          ? {
+              edgeVoice: mergedPerPack[packKey]?.edgeVoice || rec.edgeVoice,
+              pitch: mergedPerPack[packKey]?.pitch || rec.pitch,
+              style: mergedPerPack[packKey]?.style || rec.style,
+              rate: mergedPerPack[packKey]?.rate ?? rec.rate,
+            }
+          : {
+              customVoice: rec.customVoice ?? mergedPerPack[packKey]?.customVoice,
+              rate: mergedPerPack[packKey]?.rate ?? rec.rate,
+            }),
+      };
+    }
+    patch.perPackVoice = mergedPerPack;
+  }
+
+  return patch;
+}
+
 export interface VoiceRuntimeState {
   speaking: boolean;
   loading: boolean;
@@ -45,9 +330,21 @@ export interface VoiceRuntimeState {
   lastError: string | null;
 }
 
+export interface StoryClipRef {
+  packId: string;
+  chapterId: string;
+  lineIndex: number;
+}
+
 export interface SpeakOptions {
   /** Bypass settings.enabled check (e.g. manual replay, preview button, or StoryModal toggle) */
   force?: boolean;
+  /** Active companion persona ID for per-character voice & pitch tuning */
+  packId?: CompanionPackId;
+  /** Target vocal emotion for SSML style / cloud instruct / local emotion prompt */
+  emotion?: VoiceEmotion;
+  /** Optional static pre-rendered story clip reference (Route D) */
+  storyClip?: StoryClipRef;
   /** Fall back to browser window.speechSynthesis if online neural synthesis fails */
   allowBrowserFallback?: boolean;
   onStart?: () => void;
@@ -57,13 +354,131 @@ export interface SpeakOptions {
 
 export interface SpeakResult {
   ok: boolean;
-  source: 'cache' | 'edge' | 'http' | 'browser' | 'skipped';
+  source: 'static' | 'cache' | 'edge' | 'http' | 'browser' | 'skipped';
   error?: string;
+}
+
+export interface ResolvedVoiceConfig {
+  settings: VoiceSettings;
+  packId?: CompanionPackId;
+  emotion: VoiceEmotion;
+  pitch: string;
+  edgeStyle?: string;
+  edgeStyleDegree?: number;
+  instruct?: string;
+  refAudioPath?: string;
+  refText?: string;
 }
 
 interface TtsAudioPayload {
   mimeType: string;
   audioBase64: string;
+}
+
+export function mapVoiceEmotionToEdgeStyle(
+  emotion: VoiceEmotion,
+): { style: string; styleDegree: number } {
+  switch (emotion) {
+    case 'warm':
+      return { style: 'gentle', styleDegree: 1.1 };
+    case 'calm':
+      return { style: 'calm', styleDegree: 1.0 };
+    case 'happy':
+      return { style: 'cheerful', styleDegree: 1.05 };
+    case 'cool':
+      return { style: 'calm', styleDegree: 0.9 };
+    case 'whisper':
+      return { style: 'whispering', styleDegree: 1.05 };
+    case 'encouraging':
+      return { style: 'affectionate', styleDegree: 1.05 };
+    case 'neutral':
+    default:
+      return { style: 'general', styleDegree: 1.0 };
+  }
+}
+
+export function mapVoiceEmotionToInstruct(emotion: VoiceEmotion): string | undefined {
+  switch (emotion) {
+    case 'warm':
+      return '用温柔、轻缓、有陪伴感的自然女声朗读';
+    case 'calm':
+      return '用平静、舒缓、放松的语气朗读';
+    case 'happy':
+      return '用轻快、带着笑意但不过度夸张的语气朗读';
+    case 'cool':
+      return '用冷静、克制、略带低沉和疏离感的自然语气朗读';
+    case 'whisper':
+      return '用轻柔低声、贴近耳边但不含糊的轻语方式朗读';
+    case 'encouraging':
+      return '用温和、真诚且笃定的鼓励口吻朗读';
+    case 'neutral':
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Resolves effective voice parameters by overlaying per-character pack settings
+ * and emotion style tuning without mutating the source VoiceSettings object.
+ */
+export function resolveEffectiveVoiceSettings(
+  settings: VoiceSettings,
+  packId?: CompanionPackId,
+  emotion?: VoiceEmotion,
+): ResolvedVoiceConfig {
+  const packOverride = packId ? settings.perPackVoice?.[packId] : undefined;
+  const resolvedPitch = (packOverride?.pitch || settings.pitch || '+0Hz').trim() || '+0Hz';
+  const resolvedRate =
+    typeof packOverride?.rate === 'number' && Number.isFinite(packOverride.rate)
+      ? packOverride.rate
+      : settings.rate;
+  const resolvedEdgeVoice =
+    (packOverride?.edgeVoice && packOverride.edgeVoice.trim()) ||
+    settings.edgeVoice ||
+    'zh-CN-XiaoyiNeural';
+  const resolvedCustomVoice =
+    (packOverride?.customVoice && packOverride.customVoice.trim()) || settings.customVoice;
+
+  const effectiveSettings: VoiceSettings = {
+    ...settings,
+    edgeVoice: resolvedEdgeVoice,
+    customVoice: resolvedCustomVoice,
+    rate: resolvedRate,
+    pitch: resolvedPitch,
+  };
+
+  const resolvedEmotion: VoiceEmotion = emotion ?? 'neutral';
+  const emotionEnabled = settings.enableEmotionStyle !== false;
+
+  let edgeStyle: string | undefined;
+  let edgeStyleDegree: number | undefined;
+  let instruct: string | undefined;
+
+  if (emotionEnabled) {
+    if (emotion && emotion !== 'neutral') {
+      const mapped = mapVoiceEmotionToEdgeStyle(emotion);
+      if (mapped.style !== 'general') {
+        edgeStyle = mapped.style;
+        edgeStyleDegree = mapped.styleDegree;
+      }
+      instruct = mapVoiceEmotionToInstruct(emotion);
+    } else if (packOverride?.style && packOverride.style.trim() && packOverride.style !== 'general') {
+      edgeStyle = packOverride.style.trim();
+      edgeStyleDegree = 1.0;
+    }
+  }
+
+  return {
+    settings: effectiveSettings,
+    packId,
+    emotion: resolvedEmotion,
+    pitch: resolvedPitch,
+    edgeStyle,
+    edgeStyleDegree,
+    instruct,
+    refAudioPath: packOverride?.refAudioPath?.trim() || undefined,
+    refText: packOverride?.refText?.trim() || undefined,
+  };
 }
 
 export function formatEdgeRate(rate: number): string {
@@ -72,16 +487,37 @@ export function formatEdgeRate(rate: number): string {
   return pct >= 0 ? `+${pct}%` : `${pct}%`;
 }
 
-export function buildVoiceCacheKey(text: string, settings: VoiceSettings): string {
+export interface VoiceCacheKeyExtras {
+  emotion?: VoiceEmotion;
+  style?: string;
+  pitch?: string;
+  refAudioPath?: string;
+}
+
+export function buildVoiceCacheKey(
+  text: string,
+  settings: VoiceSettings,
+  extras?: VoiceCacheKeyExtras,
+): string {
   const normalized = text.trim().replace(/\s+/g, ' ');
   const rateTag = Math.round((Number.isFinite(settings.rate) ? settings.rate : 1) * 100);
+  const pitchTag = (extras?.pitch || settings.pitch || '+0Hz').trim() || '+0Hz';
+  const styleTag = (extras?.style || '').trim();
+  const emotionTag = extras?.emotion && extras.emotion !== 'neutral' ? extras.emotion : '';
+  const refTag = (extras?.refAudioPath || '').trim();
+
   if (settings.provider === 'edge') {
-    return `v1|edge|${settings.edgeVoice}|${rateTag}|${normalized}`;
+    const suffix =
+      pitchTag !== '+0Hz' || styleTag || emotionTag
+        ? `|p=${pitchTag}|s=${styleTag}|e=${emotionTag}`
+        : '';
+    return `v1|edge|${settings.edgeVoice}|${rateTag}${suffix}|${normalized}`;
   }
   const ep = settings.customEndpoint.trim();
   const model = settings.customModel.trim();
   const voice = settings.customVoice.trim();
-  return `v1|${settings.provider}|${ep}|${model}|${voice}|${rateTag}|${normalized}`;
+  const extraPart = emotionTag || refTag ? `|e=${emotionTag}|r=${refTag}` : '';
+  return `v1|${settings.provider}|${ep}|${model}|${voice}|${rateTag}${extraPart}|${normalized}`;
 }
 
 export function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -101,12 +537,68 @@ function normalizeSpokenText(raw: string): string {
     .trim();
 }
 
-async function synthesizeViaEdge(text: string, settings: VoiceSettings): Promise<TtsAudioPayload> {
+/**
+ * Splits longer spoken utterances (> minLengthForSplit chars) along natural
+ * Chinese/English sentence boundaries (`。！？；\n`) so chunk 1 can play immediately
+ * while chunk 2 is synthesized in the background.
+ */
+export function splitIntoSentences(raw: string, minLengthForSplit = 38): string[] {
+  const cleanedRaw = raw.replace(/\r\n/g, '\n').trim();
+  if (!cleanedRaw) return [];
+
+  const flat = normalizeSpokenText(cleanedRaw);
+  if (flat.length <= minLengthForSplit) {
+    return [flat];
+  }
+
+  const chunks: string[] = [];
+  const lineParts = cleanedRaw
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (const line of lineParts) {
+    // Capture segments ending in Chinese/Western sentence terminators plus trailing closing quotes
+    const regex = /[^。！？；!?;]+(?:[。！？；!?;]+[”’」』"'）)]*)?/g;
+    const matched = line.match(regex);
+    if (!matched) {
+      chunks.push(line);
+      continue;
+    }
+    for (const part of matched) {
+      const trimmed = part.replace(/\s+/g, ' ').trim();
+      if (!trimmed) continue;
+      // Merge orphan punctuation or tiny trailing clauses into the previous sentence
+      if (chunks.length > 0 && (trimmed.length <= 6 || !/[\p{L}\p{N}]/u.test(trimmed))) {
+        chunks[chunks.length - 1] = `${chunks[chunks.length - 1]}${trimmed}`;
+      } else {
+        chunks.push(trimmed);
+      }
+    }
+  }
+
+  return chunks.length > 0 ? chunks : [flat];
+}
+
+export function buildStaticStoryClipUrl(clip: StoryClipRef): string {
+  return `/audio/story/${encodeURIComponent(clip.packId)}/${encodeURIComponent(clip.chapterId)}/${clip.lineIndex}.mp3`;
+}
+
+async function synthesizeViaEdge(
+  text: string,
+  resolved: ResolvedVoiceConfig,
+): Promise<TtsAudioPayload> {
   const payload = {
     text,
-    voice: settings.edgeVoice || 'zh-CN-XiaoyiNeural',
-    rate: formatEdgeRate(settings.rate),
-    pitch: '+0Hz',
+    voice: resolved.settings.edgeVoice || 'zh-CN-XiaoyiNeural',
+    rate: formatEdgeRate(resolved.settings.rate),
+    pitch: resolved.pitch || '+0Hz',
+    ...(resolved.edgeStyle
+      ? {
+          style: resolved.edgeStyle,
+          styleDegree: resolved.edgeStyleDegree ?? 1.0,
+        }
+      : {}),
   };
 
   if (isDesktopRuntime()) {
@@ -128,8 +620,9 @@ async function synthesizeViaEdge(text: string, settings: VoiceSettings): Promise
 async function synthesizeViaHttp(
   mode: Extract<VoiceProvider, 'openai' | 'custom-get' | 'custom-post'>,
   text: string,
-  settings: VoiceSettings,
+  resolved: ResolvedVoiceConfig,
 ): Promise<TtsAudioPayload> {
+  const { settings } = resolved;
   const endpoint = settings.customEndpoint.trim();
   if (!endpoint) {
     throw new Error('请先在设置中填写 TTS 接口地址');
@@ -143,6 +636,10 @@ async function synthesizeViaHttp(
     voice: settings.customVoice.trim() || undefined,
     text,
     speed: Math.min(2, Math.max(0.5, settings.rate || 1)),
+    emotion: resolved.emotion !== 'neutral' ? resolved.emotion : undefined,
+    instruct: resolved.instruct,
+    refAudio: resolved.refAudioPath,
+    refText: resolved.refText,
     customBodyTemplate: settings.customBodyTemplate.trim() || undefined,
   };
 
@@ -171,6 +668,9 @@ class VoiceEngine {
     lastError: null,
   };
   private listeners = new Set<(state: VoiceRuntimeState) => void>();
+  /** Route D fast in-memory 404 negative cache so missing static voice packs cost 0ms on repeat */
+  private missingStaticClips = new Set<string>();
+  private cancelPlaybackWait: (() => void) | null = null;
 
   getState(): VoiceRuntimeState {
     return { ...this.state };
@@ -184,6 +684,10 @@ class VoiceEngine {
     };
   }
 
+  clearStaticMissCache(): void {
+    this.missingStaticClips.clear();
+  }
+
   private setState(patch: Partial<VoiceRuntimeState>): void {
     this.state = { ...this.state, ...patch };
     const snap = this.getState();
@@ -194,6 +698,11 @@ class VoiceEngine {
 
   stop(): void {
     this.seq += 1;
+    if (this.cancelPlaybackWait) {
+      const cancel = this.cancelPlaybackWait;
+      this.cancelPlaybackWait = null;
+      cancel();
+    }
     audioEngine.stopSpeech();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -206,6 +715,70 @@ class VoiceEngine {
     if (this.state.speaking || this.state.loading || this.state.activeText !== null) {
       this.setState({ speaking: false, loading: false, activeText: null });
     }
+  }
+
+  private async tryFetchStaticStoryClip(clip: StoryClipRef): Promise<Blob | null> {
+    const url = buildStaticStoryClipUrl(clip);
+    if (this.missingStaticClips.has(url)) {
+      return null;
+    }
+
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        this.missingStaticClips.add(url);
+        return null;
+      }
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html') || contentType.includes('application/json')) {
+        this.missingStaticClips.add(url);
+        return null;
+      }
+      const blob = await res.blob();
+      if (blob.size === 0) {
+        this.missingStaticClips.add(url);
+        return null;
+      }
+      return blob;
+    } catch {
+      this.missingStaticClips.add(url);
+      return null;
+    }
+  }
+
+  private async resolveAudioChunk(
+    chunkText: string,
+    resolved: ResolvedVoiceConfig,
+  ): Promise<{ blob: Blob; source: 'cache' | 'edge' | 'http' }> {
+    const cacheKey = buildVoiceCacheKey(chunkText, resolved.settings, {
+      emotion: resolved.emotion,
+      style: resolved.edgeStyle,
+      pitch: resolved.pitch,
+      refAudioPath: resolved.refAudioPath,
+    });
+
+    const cached = await getCachedVoiceClip(cacheKey);
+    if (cached && cached.blob.size > 0) {
+      return { blob: cached.blob, source: 'cache' };
+    }
+
+    const provider = resolved.settings.provider;
+    const result =
+      provider === 'edge'
+        ? await synthesizeViaEdge(chunkText, resolved)
+        : await synthesizeViaHttp(
+            provider as Extract<VoiceProvider, 'openai' | 'custom-get' | 'custom-post'>,
+            chunkText,
+            resolved,
+          );
+
+    const blob = base64ToBlob(result.audioBase64, result.mimeType);
+    if (blob.size === 0) {
+      throw new Error('合成结果为空音频');
+    }
+
+    void putCachedVoiceClip(cacheKey, result.mimeType || 'audio/mpeg', blob);
+    return { blob, source: provider === 'edge' ? 'edge' : 'http' };
   }
 
   async speak(
@@ -228,11 +801,42 @@ class VoiceEngine {
     const mySeq = ++this.seq;
     this.setState({ activeText: text, lastError: null });
 
-    if (settings.provider === 'browser') {
-      return this.speakWithBrowser(text, settings, mySeq, options);
+    // Route D: Prefer static pre-rendered story voice pack audio when available
+    if (options.storyClip && settings.enableStaticStoryPack !== false) {
+      const staticBlob = await this.tryFetchStaticStoryClip(options.storyClip);
+      if (mySeq !== this.seq) {
+        return { ok: false, source: 'skipped' };
+      }
+      if (staticBlob) {
+        const played = await this.playAudioBlob(staticBlob, mySeq, options);
+        return played
+          ? { ok: true, source: 'static' }
+          : { ok: false, source: 'static', error: this.state.lastError ?? undefined };
+      }
     }
 
-    const cacheKey = buildVoiceCacheKey(text, settings);
+    const resolved = resolveEffectiveVoiceSettings(settings, options.packId, options.emotion);
+
+    if (resolved.settings.provider === 'browser') {
+      return this.speakWithBrowser(text, resolved.settings, mySeq, options);
+    }
+
+    const sentences =
+      resolved.settings.enableSentenceStreaming !== false
+        ? splitIntoSentences(rawText)
+        : [text];
+
+    if (sentences.length > 1) {
+      return this.speakStreamingSentences(sentences, text, resolved, mySeq, options);
+    }
+
+    const singleText = sentences[0] ?? text;
+    const cacheKey = buildVoiceCacheKey(singleText, resolved.settings, {
+      emotion: resolved.emotion,
+      style: resolved.edgeStyle,
+      pitch: resolved.pitch,
+      refAudioPath: resolved.refAudioPath,
+    });
 
     // 1) Try local IndexedDB cache first (0ms offline playback)
     const cached = await getCachedVoiceClip(cacheKey);
@@ -251,9 +855,16 @@ class VoiceEngine {
     this.setState({ loading: true });
     try {
       const result =
-        settings.provider === 'edge'
-          ? await synthesizeViaEdge(text, settings)
-          : await synthesizeViaHttp(settings.provider, text, settings);
+        resolved.settings.provider === 'edge'
+          ? await synthesizeViaEdge(singleText, resolved)
+          : await synthesizeViaHttp(
+              resolved.settings.provider as Extract<
+                VoiceProvider,
+                'openai' | 'custom-get' | 'custom-post'
+              >,
+              singleText,
+              resolved,
+            );
 
       if (mySeq !== this.seq) {
         return { ok: false, source: 'skipped' };
@@ -268,7 +879,7 @@ class VoiceEngine {
       this.setState({ loading: false });
 
       const played = await this.playAudioBlob(blob, mySeq, options);
-      const source = settings.provider === 'edge' ? 'edge' : 'http';
+      const source = resolved.settings.provider === 'edge' ? 'edge' : 'http';
       return played
         ? { ok: true, source }
         : { ok: false, source, error: this.state.lastError ?? undefined };
@@ -280,7 +891,7 @@ class VoiceEngine {
       this.setState({ loading: false, lastError: message });
 
       if (options.allowBrowserFallback !== false) {
-        const fb = await this.speakWithBrowser(text, settings, mySeq, options);
+        const fb = await this.speakWithBrowser(text, resolved.settings, mySeq, options);
         if (fb.ok) {
           return fb;
         }
@@ -289,8 +900,143 @@ class VoiceEngine {
       this.setState({ speaking: false, activeText: null });
       options.onError?.(message);
       options.onEnd?.();
-      return { ok: false, source: settings.provider === 'edge' ? 'edge' : 'http', error: message };
+      return {
+        ok: false,
+        source: resolved.settings.provider === 'edge' ? 'edge' : 'http',
+        error: message,
+      };
     }
+  }
+
+  private async speakStreamingSentences(
+    sentences: string[],
+    fullText: string,
+    resolved: ResolvedVoiceConfig,
+    mySeq: number,
+    options: SpeakOptions,
+  ): Promise<SpeakResult> {
+    this.setState({ loading: true });
+    let firstSource: 'cache' | 'edge' | 'http' =
+      resolved.settings.provider === 'edge' ? 'edge' : 'http';
+    let startedNotified = false;
+
+    try {
+      let currentPromise = this.resolveAudioChunk(sentences[0]!, resolved);
+
+      for (let i = 0; i < sentences.length; i += 1) {
+        const currentChunk = await currentPromise;
+        if (mySeq !== this.seq) {
+          return { ok: false, source: 'skipped' };
+        }
+        if (i === 0) {
+          firstSource = currentChunk.source;
+        }
+
+        // Lookahead prefetch chunk i+1 while chunk i plays!
+        const nextPromise =
+          i + 1 < sentences.length
+            ? this.resolveAudioChunk(sentences[i + 1]!, resolved)
+            : null;
+        // Prevent unhandled rejection if canceled before nextPromise is awaited
+        if (nextPromise) {
+          void nextPromise.catch(() => {});
+        }
+
+        if (!startedNotified) {
+          startedNotified = true;
+          this.setState({ speaking: true, loading: false });
+          options.onStart?.();
+        } else {
+          this.setState({ speaking: true, loading: false });
+        }
+
+        const played = await this.playAudioBlobAndWait(currentChunk.blob, mySeq, options);
+        if (!played) {
+          return mySeq !== this.seq
+            ? { ok: false, source: 'skipped' }
+            : { ok: false, source: firstSource, error: this.state.lastError ?? undefined };
+        }
+        if (mySeq !== this.seq) {
+          return { ok: false, source: 'skipped' };
+        }
+
+        if (nextPromise) {
+          currentPromise = nextPromise;
+        }
+      }
+
+      if (mySeq === this.seq) {
+        this.setState({ speaking: false, loading: false, activeText: null });
+        options.onEnd?.();
+      }
+      return { ok: true, source: firstSource };
+    } catch (err) {
+      if (mySeq !== this.seq) {
+        return { ok: false, source: 'skipped' };
+      }
+      const message = err instanceof Error ? err.message : 'AI 语音合成失败';
+      this.setState({ loading: false, lastError: message });
+
+      if (!startedNotified && options.allowBrowserFallback !== false) {
+        const fb = await this.speakWithBrowser(fullText, resolved.settings, mySeq, options);
+        if (fb.ok) {
+          return fb;
+        }
+      }
+
+      this.setState({ speaking: false, activeText: null });
+      options.onError?.(message);
+      options.onEnd?.();
+      return {
+        ok: false,
+        source: resolved.settings.provider === 'edge' ? 'edge' : 'http',
+        error: message,
+      };
+    }
+  }
+
+  private async playAudioBlobAndWait(
+    blob: Blob,
+    mySeq: number,
+    options: SpeakOptions,
+  ): Promise<boolean> {
+    if (mySeq !== this.seq) return false;
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (this.cancelPlaybackWait === abortWait) {
+          this.cancelPlaybackWait = null;
+        }
+        resolve(ok);
+      };
+      const abortWait = () => done(false);
+      this.cancelPlaybackWait = abortWait;
+
+      void audioEngine
+        .playSpeechBlob(blob, () => {
+          done(mySeq === this.seq);
+        })
+        .catch((err: unknown) => {
+          if (mySeq === this.seq) {
+            const message =
+              err instanceof Error
+                ? `浏览器暂未允许自动播放音频（点击页面任意处后即可恢复）：${err.message}`
+                : '音频播放被拦截';
+            audioEngine.stopSpeech();
+            this.setState({
+              speaking: false,
+              loading: false,
+              activeText: null,
+              lastError: message,
+            });
+            options.onError?.(message);
+            options.onEnd?.();
+          }
+          done(false);
+        });
+    });
   }
 
   private async playAudioBlob(
