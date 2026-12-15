@@ -1,11 +1,33 @@
-# 美术升级、双主题系统与 v0.5.0 演进交接文档（2026-12-15）
+# 美术升级、双主题系统与 v0.6.0 演进交接文档（2026-12-15）
 
-> **状态：🟢 v0.5.0 全量落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供新开发会话快速接手上下文，查阅 v0.4.0–v0.5.0 全部交付成果、压测基线与 v0.6+ 后续演进清单。
+> **状态：🟢 v0.6.0 全量落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供新开发会话快速接手上下文，查阅 v0.4.0–v0.6.0 全部交付成果、压测基线与 v0.7+ 后续演进清单。
 
 ---
 
-## 零、v0.5.0 核心交付总结（2026-12-15）
+## 零、v0.6.0 核心交付总结（2026-12-15）
+
+### 1. 全链路稳定性与账务修复（Codex Astra 6.3 协作审阅闭环）
+- **专注时长与待办账务**：[sessionTracker.ts](../../src/engines/sessionTracker.ts)、[useTimerStore.ts](../../src/store/useTimerStore.ts)、[useTimerOrchestrator.ts](../../src/hooks/useTimerOrchestrator.ts)、[todosRepo.ts](../../src/db/todosRepo.ts) — 隔离番茄小憩不计入专注、跨午夜精确切片并避免并发竞态、每轮结束独立封存、暂停/恢复亚秒进位与待入账秒数同步、挂机回滚按冻结时长精确扣减（禁止 `resumeTimer` 绕过 `awayCheck`）、重命名待办防双倍入账、正计时目标取消番茄加权误计、桌面端 Rust 定时器结算复用 `runTimerTick` 零丢失秒数。
+- **音频、语音与代理可靠性**：[lofiSynth.ts](../../src/engines/lofiSynth.ts) 消除休眠唤醒振荡器风暴；[speechTrackController.ts](../../src/engines/audio/speechTrackController.ts) 根治 `play()` 被拒后的永久 Ducking 死锁、Blob URL 泄漏与 `volume²` 二次衰减；[voiceEngine.ts](../../src/engines/voiceEngine.ts) 补全缓存键哈希并修复取消态误报；对齐 [viteTtsMiddleware.mjs](../../scripts/viteTtsMiddleware.mjs)、[viteAiMiddleware.mjs](../../scripts/viteAiMiddleware.mjs) 与 Rust 代理 30s 超时与 2MB 上限。
+- **备份、并发与 Rust 桌宠同步**：[backup.ts](../../src/db/backup.ts) 严格校验表结构/主键并兼容旧存档；[achievementEngine.ts](../../src/engines/achievementEngine.ts) 串行单飞评估；[pluginHost.ts](../../src/engines/pluginHost.ts) 按 `instanceToken` 隔离热重载；[scheduler.rs](../../src-tauri/src/scheduler.rs)、[pet.rs](../../src-tauri/src/pet.rs)、[desktopWindow.ts](../../src/utils/desktopWindow.ts) 引入 `completedDate` 跨日自动重置与 `pet_window_ready` 异步监听握手。
+
+### 2. 四大核心体验升级与方案 A 进度统一
+- **剧情与陪伴**：[StoryModal.tsx](../../src/components/StoryModal.tsx) 补齐绘里立绘与路线 D 静态语音，新增自动续播、对话回看抽屉与防剧透开关；[companionDialogues.ts](../../src/config/companionDialogues.ts) 与 [CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx) 上线共同记忆回响、已读里程碑书桌留痕徽章、离返重逢问候、3 套夜间窗景自动开灯与 `autoTriggerOnFocusComplete` / `remindWithVoice` 全接线。
+- **音频与语音设置**：[VoiceSettingsSection.tsx](../../src/components/settings/VoiceSettingsSection.tsx) 明确「分角色独立 / 统一全局」声线模型与生效来源显示，支持三情绪试听、Ducking 滑块与「仅压低音乐、保留自然环境声」（[audioEngine.ts](../../src/engines/audioEngine.ts)）；[proceduralAmbience.ts](../../src/engines/audio/proceduralAmbience.ts) 升级 6s 立体声交叉淡化白噪音；[AmbientSoundTab.tsx](../../src/components/ambience/AmbientSoundTab.tsx) 新增窗景声场记忆与本地音频体积显示。
+- **11 阶进度、日程与微交互**：[companionStory.ts](../../src/config/companionStory.ts) 与 [useBondStore.ts](../../src/store/useBondStore.ts) 统一 Lv.1–Lv.11 对齐 0h→100h（保守兼容老存档已解锁/已读章节，去除 20h/70h 过早剧透）；[lofiTracks.ts](../../src/config/lofiTracks.ts) 与 [milestones.ts](../../src/config/milestones.ts) 新增 85h 第 6 首内置曲《秋暮余韵》与 100h 后「百时余韵 · 第 N 程」；[ReminderOverlay.tsx](../../src/components/ReminderOverlay.tsx) 展示本轮可解释结算账单；[ClockIdleSection.tsx](../../src/components/settings/ClockIdleSection.tsx) 新增温和无数字沉浸模式、解锁提示时机与快捷键速查（`Space`/`M`/`T`/`Esc`）；[SchedulePanel.tsx](../../src/components/productivity/SchedulePanel.tsx) 新增单次日期选择、行内编辑与提醒气泡 5 分钟 Snooze；[BackupRestoreSection.tsx](../../src/components/settings/BackupRestoreSection.tsx) 新增覆盖前数据对比确认；[PetApp.tsx](../../src/pet/PetApp.tsx) 展示里程碑进度并支持「记一句」直达主窗小结。
+
+### 3. v0.6.0 压测与全量门禁基线
+- `npm run lint`：✅ 通过（0 错误）
+- `npm run lint:ui`：✅ 通过（52 files, 0 UI token regressions）
+- `npm test`（Vitest）：✅ **27/27 套件、143/143 测试全部通过**（含新增 [regressionStress.test.ts](../../src/__tests__/regressionStress.test.ts) 7 项跨层回归压力测试、20,736 组合 2.5D 扫测与 20,000 帧长跑）
+- `npm run build`：✅ 通过（1,709 modules，`dist/index.html` + `dist/pet.html`）
+- `cargo test` & `cargo clippy --all-targets -- -D warnings`：✅ **22/22 Rust 单测通过（1 ignored live test）、0 警告**
+- `npm run build:desktop`：✅ Windows x64 `v0.6.0` NSIS (`8.64 MiB`)、MSI (`10.00 MiB`) 与绿色 `.exe` 全部编译打包成功
+
+---
+
+## 一、历史基线：v0.5.0 核心交付总结（2026-12-15）
 
 ### 1. 绘里穿模根治、高冷人设隔离与 51 个新生产 WebP 资产（共 3.11 MB）
 自动化批处理与像素审计脚本：[scripts/process_v050_assets.py](../../scripts/process_v050_assets.py)、[scripts/qa_eri_chin_stress.py](../../scripts/qa_eri_chin_stress.py)
@@ -34,7 +56,7 @@
 
 ---
 
-## 一、历史基线：v0.4.0 已完成成果
+## 二、历史基线：v0.4.0 已完成成果
 
 ### 1. 第一套「窗前书房 · 小屿（`xiaoyu` v1.5）」全量修复与 P2 升级
 资源目录：`public/art/rig/`（原始 v1 备份于本地忽略目录 `art-workbench/backup/v1-original/`）
@@ -102,10 +124,10 @@
 
 ---
 
-## 二、下个阶段待办清单（v0.6+ 可选演进）
+## 三、下个阶段待办清单（v0.7+ 可选演进）
 
-1. **v0.5.0 桌面端实机体感验收与 GitHub Release 发版（立即可做）**
-   - 双击 `src-tauri/target/release/lofi-chill-space.exe` 实测关窗转 Q 版桌宠、后台日程定时提醒、绘里新表情与 16 件书桌互动道具、24 话故事 CG 与 AI 角色卡/语音；微调后直接打 `v0.5.0` Tag 发布。
+1. **v0.6.0 桌面端实机体感验收与 GitHub Release 发版（立即可做）**
+   - 双击 `src-tauri/target/release/lofi-chill-space.exe` 实测关窗转 Q 版桌宠（含「记一句」跳转与冷启动唤醒）、分角色/全局声线与 Ducking、窗景声场记忆、故事自动续播/回看/防剧透及日程行内编辑/Snooze；确认无误后推送并打 `v0.6.0` Tag 发布。
 2. **首个实用专注插件落地（基于 `PluginHost`）**
    - 基于 [pluginHost.ts](../../src/engines/pluginHost.ts) 与 `window.__CHILLSPACE_PLUGINS__`，接入划词/弹窗翻译助手或本地 MCP / AI Agent 联动。
 3. **主线高潮章节静态精品语音包（路线 D）**

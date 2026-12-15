@@ -10,7 +10,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.5.0 已完成 | 双主题 2.5D、51 个 v0.5.0 新美术资产、Q 版桌宠、100h 激励/双线剧情、AI 角色卡/四路线语音与全量压测总结，及下一阶段演进待办 |
+| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.6.0 已完成 | 双主题 2.5D、v0.5.0 新美术资产与 Q 版桌宠、v0.6.0 账务/音频/剧情/日程体验升级与全量压力回归总结，及下一阶段演进待办 |
 | [PACK2_ERI_SCENES_PROMPTS.md](./art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) | ✅ 已入库 | 绘里（Eri）4 套现代都市电影感窗外风景的生图规范与 Prompt 手册（已完成入库，保留作三层视差扩展参考） |
 
 ---
