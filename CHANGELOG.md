@@ -6,12 +6,38 @@
 
 ## [Unreleased]
 
+---
+
+## [0.5.0] - 2026-12-15
+
 ### Added
+- **Q 版桌宠番茄钟与后台日程定时提醒**：桌面端新增关窗行为配置（默认缩成透明无边框置顶 Q 版桌宠，可选最小化到托盘或退出），配备小屿与绘里各 6 态 Q 版透明精灵（`public/art/pet/`）、环形番茄进度、快捷启停/切休息/换角/呼回主窗及右键退出；新增 Rust 后台防休眠节流调度器（`src-tauri/src/scheduler.rs`），支持一次性 / 每日 / 工作日日程定时提醒与番茄到点广播。
+- **数据驱动 0h → 100h+ 阶梯专注激励体系**：新增可配置里程碑引擎（`src/config/milestones.ts`），明晰番茄钟 `1.5×` 成长权重与「下一解锁预告」进度反馈，随累计有效专注与隐藏条件逐步解锁 5 套全新限定窗景（夏夜花火、初秋枫雨、蓝调港湾、午夜影院、黎明云海）、16 件双人可互动书桌道具、新表情差分与剧情章节。
+- **双线 24 话润色剧情与 7 张里程碑 CG**：小屿线扩写润色至 10 话，新增绘里高冷/理性独立主线 10 话与 4 篇条件隐藏短篇（含双人同屏彩蛋《深夜守灯人》），配备 7 张 10h / 35h / 100h 与隐藏章 CG 插画（`public/art/cg/`）及分支选项持久化。
+- **日程表与专注速记记录重构**：右侧抽屉升级为「日程 / 待办 / 便签 / 记录」四栏，新增定点提醒日程面板（`SchedulePanel`）、番茄完成弹窗一句话速记自动归档（`focusLogs`，Dexie v4 增量加表 100% 兼容 v3 老数据）及今日专注流水与 100h 里程碑总览。
+- **双人书桌 16 件可互动道具与新表情/动作差分**：小屿与绘里书桌各新增 8 件可解锁可点击互动道具（含香薰蜡烛开关、磁带机亮灯运转、35mm 相机红灯就绪、黑猫坐/睡切换等双态差分）；为绘里补齐 `cool` / `think` / `smirk` 0px 表情贴片与 `arm-adjust-glasses` 轻推眼镜前景手层，为小屿补齐 `think` / `flat` 专注表情贴片。
+- **AI 角色卡动态情景对话与 ABCD 四路线语音升级**：新增 OpenAI 兼容角色卡对话引擎（`aiDialogueEngine.ts` + Rust/Vite 双代理 + JSON 备份双 Key 脱敏 + 角色卡导入导出），注入时段/天气/窗景/任务/专注上下文并返回 `{ text, expression, motion, voiceEmotion }`，断网或畸形返回无感回退本地对话库；AI 语音全面升级为路线 A（Edge SSML 情绪/音高 + 角色独立声线）、路线 B（CosyVoice2 / 豆包 / MiniMax / Fish Audio 一键预设）、路线 C（GPT-SoVITS / CosyVoice / IndexTTS 本地模板 + 分句预加载流式）与路线 D（剧情静态语音包 0ms 槽位）。
+- **轻量插件扩展接口预留**：新增 `PluginHost` 事件总线与受控动作桥接（`src/engines/pluginHost.ts` + `window.__CHILLSPACE_PLUGINS__`），支持异常隔离与扩展槽注册，为后续翻译插件与 Agent 联动预留标准接口。
+- **全量极限与边界压力测试套件**：新增 `rigStress.test.ts`（20,736 组合矩阵扫测 + 20,000 帧长跑 + 实图像素 3×3 九宫格审计）与 `stressSuite.test.ts`（12h/24h/72h 连续计时、跨午夜跨年、系统休眠与时钟倒拨、5,000 会话 / 10,000h 大数值、老存档迁移、AI 故障注入与 50 插件并发隔离）。
+
+### Fixed
+- **根治绘里下巴摆动穿模与人设隔离**：精确校准 `ERI_RIG_MANIFEST.pivots.neck = (671, 334)`，引入按角色独立的 `motionEnvelope`（抑制仰头下颌脱节与大倾角露缝，托腮前景手 `hand-doze-front` 联动跟随头部）与 `behaviorProfile`（绘里待机/对话腮红归零、禁用蹦跳与大角度卖萌歪头，改为克制轻颔首/冷淡半睁眼/微扬淡笑）。
+- **修复压测发现的 3 项计时与边界缺陷**：修复系统时钟倒拨导致 `SessionTracker` 已计专注时长归零及 `useTimerStore` 挂机守卫滞后问题；修复休眠恢复后绕过 `SESSION_SLEEP_GUARD_MS` 的边界隐患；修复 `PetApp` 与 `formatCompactTimer` 在非有限值或 100 分钟以上超长计时时的格式化边界。
+
+---
+
+## [0.4.0] - 2026-12-14
+
+### Added
+- **绘里 4 套现代都市电影感窗外风景与动态氛围**：新增 `urban-neon-rain`（霓虹雨夜）、`cinema-dusk-rooftop`（天台暮幕）、`dawn-metro-bay`（海湾晨轨）、`midnight-snow-tower`（雪夜都会）四套原生 `1344×756` WebP 窗景，并配套专属光影叠层、Canvas 粒子（雨夜水珠、海湾水波薄雾、雪夜电波塔红灯脉冲）、场景面板都市分组、角色切换窗景联动及按角色区分的天气自动推荐。
+- **绘里专属对话彩蛋与气泡人设适配**：为绘里补充专属中场休息话题、按当前都市窗景动态过滤的电影/码字/旧摄像机/蘑菇灯闲聊气泡以及专注开机/待办完成提示，对话气泡抬头与语音提示动态显示当前伙伴名称。
 - **双主题 2.5D 陪伴伙伴系统**：上线第二套都市主题角色「绘里（Eri）」全套 26 层 2.5D 骨骼与表情资产（`public/art/packs/eri/`），支持与「小屿」热切换，并自动联动角色文案、独立点击热区、单发型隐藏与推荐 Edge 声线（`6906b04`）。
 - **小屿 v1.5 资产与 P2 质感升级**：重制 9 张关键透明分层资产并清理全套幽灵像素；新增 `room-desk-lit.webp` 实景开灯重打光、`body-focus-base` + `arm-focus-pen` 专注手势微动及 `hand-doze-front` 前景托腮手防穿帮层（`6906b04`）。
 - **本地美术自动化流水线与文档体系**：新增 `scripts/art_pipeline.py` 清洗/像素审计/九宫格验收脚本，整理 `docs/README.md` 文档导航与历史归档，补充 GitHub Actions CI 工作流。
 
 ### Fixed
+- 修复双角色头发转头与微风时显得错位/诡异的 4 项根因：补齐后发（Layer C1）缺失的头部 2.5D 透视切变矩阵；将前后发改为发根锚定剪变（Root-Anchored Shear）并收敛头顶刚体平移消除“漂浮假发感”；修正 `HairPhysicsSimulator` 在 Canvas `+y` 向下坐标系中转头惯性与微风旋转符号反转问题；清洗绘里 `hair-short-back.webp` 重复头顶外轮廓并移除带直切边的冗余前景鬓角层。
+- 修复 `DeskAtmosphereRenderer` 右侧台灯径向光晕朝向，使绘里蘑菇台灯暖光自然朝书桌内侧投射。
 - 修复 `npm run lint` 因根 `tsconfig.json` 配置 `"files": []` 导致实际空跑的问题，改为显式校验 `tsconfig.app.json` 与 `tsconfig.node.json`。
 - 对齐 Rust 后端（`src-tauri/src/tts.rs`）与开发态代理（`scripts/viteTtsMiddleware.mjs`）的 OpenAI 路径补全、默认请求体及 SSML 属性转义，并在 Rust 端通过 `OnceLock` 复用 `reqwest::Client`。
 - 清理 `src/index.css` 遗留类名别名及 3 个未引用的历史立绘文件，并将本地 `suggestion/` 加入 `.gitignore`。

@@ -1,11 +1,40 @@
-# 美术升级与双主题系统开发交接文档（2026-12-14）
+# 美术升级、双主题系统与 v0.5.0 演进交接文档（2026-12-15）
 
-> **状态：🟢 当前活跃交接（Next Up）** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供新开发会话快速接手上下文，直接继续下一阶段工作（导入都市窗外风景、实机微调与后续扩展）。
+> **状态：🟢 v0.5.0 全量落地验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供新开发会话快速接手上下文，查阅 v0.4.0–v0.5.0 全部交付成果、压测基线与 v0.6+ 后续演进清单。
 
 ---
 
-## 一、本轮已完成的核心成果
+## 零、v0.5.0 核心交付总结（2026-12-15）
+
+### 1. 绘里穿模根治、高冷人设隔离与 51 个新生产 WebP 资产（共 3.11 MB）
+自动化批处理与像素审计脚本：[scripts/process_v050_assets.py](../../scripts/process_v050_assets.py)、[scripts/qa_eri_chin_stress.py](../../scripts/qa_eri_chin_stress.py)
+
+- **绘里下巴穿模修复 & 人设独立**：校准 `ERI_RIG_MANIFEST.pivots.neck = (671, 334)`，引入按角色隔离的 `motionEnvelope`（限制仰头下颌脱节与大幅切变，托腮手 `hand-doze-front` 联动跟随头部）与 `behaviorProfile`（绘里待机/对话腮红严格 `0`、禁用蹦跳与大角度歪头，切换为 `cool`/`think`/`smirk` 与轻颔首/推眼镜微动）。9 项极值实图像素九宫格全部实测 `gaps=0px`。
+- **双人 Q 版桌宠 12 态精灵**（`public/art/pet/{xiaoyu,eri}/*.webp`，512×512 RGBA，0 绿边底线对齐）：小屿 6 态（`idle/focus/break/alert/sleep/cheer`）+ 绘里 6 态（`idle/focus/break/alert/sleep/glasses`）。
+- **双人书桌 16 件可互动道具 / 20 态**（`public/art/props/{xiaoyu,eri}/*.webp`，开关对 IoU `0.993–0.998`，全量 0px 人物/键鼠/台灯重叠）：
+  - 小屿：台历、睡橘猫、开关香薰蜡烛、开关磁带卡座、拍立得相框、铜嘴手冲壶、陶瓶干花、黄铜地球仪；
+  - 绘里：包豪斯翻页钟、坐/睡黑猫、金属牛顿摆、红灯就绪 35mm 相机、35mm 胶片铁盒、复古掌机、六角沙漏、迷你黑胶转盘。
+- **7 张 0px 表情与前景手差分**（实测全部 `shift=(0, 0)`）：绘里 `patch-eye-{cool,think}`、`patch-mouth-{smirk,flat}`、`arm-adjust-glasses`；小屿 `patch-eye-think`、`patch-mouth-flat`。
+- **5 套高阶里程碑/隐藏窗景**（`public/art/scenes/*.webp`，1344×756）：`summer-fireworks-town`、`autumn-maple-rain`、`blue-hour-harbor`、`midnight-film-skyline`、`dawn-cloud-sea`，均配备专属光影与 Canvas 粒子。
+- **7 张主线与隐藏里程碑 CG**（`public/art/cg/*.webp`，1280×720）：小屿 10h / 35h / 100h、绘里 10h / 35h / 100h、隐藏章《深夜守灯人》。
+
+### 2. 核心工程功能落地（已全量接线）
+- **Q 版桌宠番茄钟 & Rust 后台日程调度**：[pet.rs](../../src-tauri/src/pet.rs)、[scheduler.rs](../../src-tauri/src/scheduler.rs)、[PetApp.tsx](../../src/pet/PetApp.tsx)、[desktopWindow.ts](../../src/utils/desktopWindow.ts) — 支持关窗缩成透明置顶桌宠（可配 `pet/tray/exit` 及 `sm/md/lg` 尺寸）、双向番茄控制与后台防节流日程定时提醒。
+- **配置化 0h→100h+ 激励、24 话双线剧情与日程/记录重构**：[milestones.ts](../../src/config/milestones.ts)（不写死、单文件可调）、[companionStory.ts](../../src/config/companionStory.ts)（小屿 10 话）、[companionStoryEri.ts](../../src/config/companionStoryEri.ts)（绘里 10 话）、[companionStoryHidden.ts](../../src/config/companionStoryHidden.ts)（4 篇隐藏短篇）、[SchedulePanel.tsx](../../src/components/productivity/SchedulePanel.tsx)、[ReminderOverlay.tsx](../../src/components/ReminderOverlay.tsx)（番茄收尾一句话速记，Dexie v4 增量加表 `schedules` + `focusLogs`）。
+- **AI 角色卡动态对话、ABCD 四路线语音与插件契约**：[characterCards.ts](../../src/config/characterCards.ts)、[aiDialogueEngine.ts](../../src/engines/aiDialogueEngine.ts)、[ai.rs](../../src-tauri/src/ai.rs)、[viteAiMiddleware.mjs](../../scripts/viteAiMiddleware.mjs)、[voiceEngine.ts](../../src/engines/voiceEngine.ts)（A Edge SSML / B 云端预设 / C 本地流式模板 / D 剧情静态包槽位）、[pluginHost.ts](../../src/engines/pluginHost.ts)。
+
+### 3. v0.5.0 压测与全量门禁结果
+- `npm run lint`：✅ 通过（0 错误）
+- `npm run lint:ui`：✅ 通过（52 files, 0 UI token regressions）
+- `npm test`（Vitest）：✅ **26/26 套件、136/136 测试全部通过**（含 [rigStress.test.ts](../../src/engines/rig/rigStress.test.ts) 20,736 组合扫描 + 20,000 帧长跑，以及 [stressSuite.test.ts](../../src/engines/stressSuite.test.ts) 12h/24h/72h/10,000h 大数值、时钟倒拨/休眠、v0.4.0 迁移、双 Key 脱敏、AI 故障注入与 50 插件隔离）
+- `npm run build`：✅ 通过（`dist/index.html` + `dist/pet.html` 双入口产物）
+- `cargo test` & `cargo clippy --all-targets -- -D warnings`：✅ **21/21 Rust 单测通过、0 警告**
+- `npm run build:desktop`：✅ Windows x64 `v0.5.0` NSIS (`8.63 MiB`)、MSI (`9.99 MiB`) 与绿色 `.exe` 全部编译打包成功
+
+---
+
+## 一、历史基线：v0.4.0 已完成成果
 
 ### 1. 第一套「窗前书房 · 小屿（`xiaoyu` v1.5）」全量修复与 P2 升级
 资源目录：`public/art/rig/`（原始 v1 备份于本地忽略目录 `art-workbench/backup/v1-original/`）
@@ -27,10 +56,10 @@
 - **都市全景场景与道具（与小屿错位布局）**：
   - `room-desk.webp`：极窄哑光黑全景无竖框落地窗（纯透明窗洞）+ 现代深灰工学椅背 + 左侧几何多肉/复古便携摄像机彩蛋/低倾角发光数位屏 + 中央 65% 撞色机械键盘 + 右侧极简音箱。
   - `room-desk-lit.webp` + `lamp-on.webp` / `lamp-off.webp`（右侧磨砂玻璃包豪斯蘑菇暖灯，轮廓重合率 **99.86%**）+ `mug-desk.webp`（暖拿铁杯）。
-- **完整骨骼与表情层（全部 0px 对齐）**：
+- **骨骼与表情层（全部 0px 对齐）**：
   - 4 种姿态 + 2 个前景微动层：`body-idle`、`body-focus`、`body-focus-base` + `arm-focus-pen`（65% 机械键盘敲键微动）、`body-break`、`body-doze` + `hand-doze-front`。
   - 头部、眼部与配饰：`head-base`、`head-sclera`、`eyes-irises`、`head-eye-rim`、`acc-glasses`（细框钛金属知性眼镜）。
-  - 漫画碎短发 4 束：`hair-short-{back,bangs,side-l,side-r}.webp`（单发型，`swayScale: 0.68`）。
+  - 漫画碎短发双层净切：`hair-short-back.webp`（仅保留耳后与颈侧狼尾，上部收敛至发顶内侧彻底消除双头套重影）+ `hair-short-bangs.webp`（单发型，`swayScale: 0.72`，配发根锚定剪变微动）。
   - 全部 7 张表情与口型贴片：`patch-eye-{half,closed,happy}.webp`、`patch-mouth-{mid,talk,happy,surprised}.webp`（实测全部 `shift=(+0, +0)` 零偏移）。
 
 ### 3. 2.5D 引擎升级与双主题热切换（已全量生效）
@@ -42,33 +71,44 @@
   - [index.ts](../../src/types/index.ts)、[useSpaceStore.ts](../../src/store/useSpaceStore.ts)：新增持久化字段 `companionPack`（默认 `'xiaoyu'`）。
   - [CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx)、[CompanionRigCanvas.tsx](../../src/components/CompanionRigCanvas.tsx)、[RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx)、[CompanionLampSection.tsx](../../src/components/settings/CompanionLampSection.tsx)、[SpaceHudBar.tsx](../../src/components/SpaceHudBar.tsx)：支持在**设置面板**和**装扮面板（`Ctrl+Shift+L`）**一键切换「小屿 ↔ 绘里」，自动适配单发型隐藏、专属文案（`绘里 在线` / `专注码字` / `蘑菇台灯` / `细框眼镜`）、独立点击热区以及 Edge 默认声线联动（`XiaoyiNeural` ↔ `XiaoxiaoNeural`）。
 
-### 4. 本地自动化工具与规范文档
+### 4. 绘里 4 套现代都市电影感窗外风景与专属对话上线
+资源目录：`public/art/scenes/`（原图归档于忽略目录 `art-workbench/inbox/pack2-scenes/`）
+
+- **4 套原生 `1344×756` 现代都市 WebP 窗景（96–176 KB）**：
+  - `urban-neon-rain.webp`（霓虹雨夜 · 高架电车光轨 + 屋顶独立影院灯牌与胶片光束）
+  - `cinema-dusk-rooftop.webp`（天台暮幕 · 落日天台露天白银幕、复古放映机与暖灯串）
+  - `dawn-metro-bay.webp`（海湾晨轨 · 清晨跨海悬索桥轻轨与飞机拉烟）
+  - `midnight-snow-tower.webp`（雪夜都会 · 飘雪都会与红白电波塔微红航空灯）
+- **光影、粒子与智能联动**：
+  - [AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 与 [AmbientParticlesCanvas.tsx](../../src/components/AmbientParticlesCanvas.tsx)：为 4 套都市窗景定制专属环境光晕与粒子（雨夜霓虹雨丝+窗面水珠、天台晚霞浮尘、清晨海湾薄雾+水波闪光、深夜都会飘雪+电波塔红灯脉冲）。
+  - [WindowSceneTab.tsx](../../src/components/ambience/WindowSceneTab.tsx)：将窗外风景清晰分为「田园书房 · 水粉窗景」与「现代都市 · 电影窗景（绘里推荐）」两组。
+  - [manifest.ts](../../src/engines/rig/manifest.ts)、[weatherThemeEngine.ts](../../src/engines/weatherThemeEngine.ts)、[CompanionStage.tsx](../../src/components/companion/CompanionStage.tsx)、[CompanionLampSection.tsx](../../src/components/settings/CompanionLampSection.tsx)：切换「小屿 ↔ 绘里」时按情绪自动推荐对应田园/都市窗景，天气自动联动亦区分角色窗景池，并自动在 `urban-neon-rain` / `midnight-snow-tower` 下点亮台灯；修复 [atmosphereRenderer.ts](../../src/engines/rig/atmosphereRenderer.ts) 右侧蘑菇灯光晕朝向书桌内侧投射。
+- **绘里专属对话气泡与人设文案**：
+  - [companionDialogues.ts](../../src/config/companionDialogues.ts)、[CompanionBubble.tsx](../../src/components/companion/CompanionBubble.tsx)、[useCompanionDialogue.ts](../../src/components/companion/useCompanionDialogue.ts)、[useTimerOrchestrator.ts](../../src/hooks/useTimerOrchestrator.ts)：新增绘里专属中场休息对话、按当前都市窗景动态匹配的电影/码字/旧摄像机/蘑菇灯话题、专注开机与待办完成提示，气泡抬头/语音提示/调试图层名均按当前角色动态切换。
+
+### 5. 本地自动化工具与规范文档
 - [scripts/art_pipeline.py](../../scripts/art_pipeline.py)：本地 Python 清洗、像素审计、引导图/遮罩生成、0px 表情差值提取、开灯光影提取与 3×3 九宫格验收板工具。
 - [ART_PRODUCTION_SPEC.md](./ART_PRODUCTION_SPEC.md)：全流程美术制作规范与命令速查。
-- [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md)：4 套全新都市电影感窗外风景的网页端 Nano Banana 3 Prompt（含小巧思）。
+- [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md)：4 套现代都市电影感窗外风景 Prompt 手册（已完成入库）。
 - `.gitignore` 已忽略临时工作台 `art-workbench/`。
 
-### 5. 验证状态
+### 6. 验证状态
 - `npm run lint`（`tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit`）：✅ 通过
 - `npm run lint:ui`：✅ 通过（50 files, 0 regressions）
-- `npm test`（Vitest）：✅ 19/19 套件、73/73 测试全部通过（含新增 P2 渲染与多皮肤包测试）
+- `npm test`（Vitest）：✅ 20/20 套件、80/80 测试全部通过（含绘里对话、都市天气联动、角色窗景映射、统计标签与发根锁定/符号一致性测试）
 - `npm run build`（`tsc -b && vite build`）：✅ 通过
-- `cargo test` & `cargo clippy --all-targets -- -D warnings`：✅ 通过
+- 16:9 宽屏实机浏览器联调（`?rigDebug=1`）：✅ 通过（小屿 ↔ 绘里切换、专注码字/托腮打盹/细框眼镜/蘑菇台灯/口型测试、绘里对话气泡与 4 套都市窗景均 0 控制台报错、全量 HTTP 200）
+- `cargo test` & `cargo clippy --all-targets -- -D warnings`：✅ 通过（未改动 Rust 后端）
 
 ---
 
-## 二、下个窗口待办清单（按优先级）
+## 二、下个阶段待办清单（v0.6+ 可选演进）
 
-1. **实机体验与微调双主题切换（立即可做）**
-   - 启动 `npm run dev` 打开 `http://localhost:5173/?rigDebug=1`，在装扮面板或设置面板切换 **「小屿 ↔ 绘里」**；
-   - 重点在 16:9 宽屏下检查：绘里敲机械键盘右手微动幅度（`rigRenderer.ts` 中 `penDx/penDy`）、托腮手与下巴贴合、眨眼/说话口型、细框眼镜位置与蘑菇灯开关平滑过渡。
-2. **接入用户网页端生成的 4 套都市窗外风景（高优先级）**
-   - 用户按 [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md) 在网页端生成后放入 `art-workbench/inbox/pack2-scenes/`：
-     - `urban-neon-rain`（都市霓虹雨夜高架）
-     - `cinema-dusk-rooftop`（落日天台与露天放映幕）
-     - `dawn-metro-bay`（清晨海湾都市与薄雾轻轨）
-     - `midnight-snow-tower`（深夜雪夜都会与便利店微光）
-   - 下个窗口直接帮用户：批量压缩转 `1344×756` WebP 入库 `public/art/scenes/` → 扩展 `BuiltinBackgroundId`、`AmbienceLayer.tsx`（含专属都市光效/粒子，若在 Google Flow 拆了远/中/近 3 层则一并升级真 3 层视差！）与场景选择器 → 可选支持切到绘里时自动推荐都市窗景。
-3. **绘里专属对话彩蛋与桌面端打包（可选加分）**
-   - 在 `src/config/companionDialogues.ts` 中为绘里增加几句克制、带电影与写代码梗的专属对话气泡（按 `companionPack` 区分小屿 / 绘里文案）；
-   - 所有美术与交互打磨完毕后运行 `npm run build:desktop` 重新打一版 Windows Tauri 桌面安装包供课程展示。
+1. **v0.5.0 桌面端实机体感验收与 GitHub Release 发版（立即可做）**
+   - 双击 `src-tauri/target/release/lofi-chill-space.exe` 实测关窗转 Q 版桌宠、后台日程定时提醒、绘里新表情与 16 件书桌互动道具、24 话故事 CG 与 AI 角色卡/语音；微调后直接打 `v0.5.0` Tag 发布。
+2. **首个实用专注插件落地（基于 `PluginHost`）**
+   - 基于 [pluginHost.ts](../../src/engines/pluginHost.ts) 与 `window.__CHILLSPACE_PLUGINS__`，接入划词/弹窗翻译助手或本地 MCP / AI Agent 联动。
+3. **主线高潮章节静态精品语音包（路线 D）**
+   - 为 10h / 35h / 100h 核心剧情段落预生成高拟真音频放至 `public/audio/story/<packId>/<chapterId>/<lineIndex>.mp3`，命中即享 0ms 剧场感演出。
+4. **进阶窗景三层真视差（可选加分）**
+   - 按 [PACK2_ERI_SCENES_PROMPTS.md](./PACK2_ERI_SCENES_PROMPTS.md) 第三节拆分 `urban-neon-rain` 或 `cinema-dusk-rooftop` 的 `*-far/mid/near` 图层并在 [AmbienceLayer.tsx](../../src/components/AmbienceLayer.tsx) 中叠加多速偏移。
