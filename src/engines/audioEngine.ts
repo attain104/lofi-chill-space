@@ -34,6 +34,7 @@ export class AudioEngine {
   private duckingGain: GainNode | null = null;
 
   private duckingRatio = 0.3;
+  private duckAmbient = true;
   private isDucked = false;
 
   private readonly ambientTrack: AmbientTrackController;
@@ -89,7 +90,7 @@ export class AudioEngine {
     musicGain.gain.value = 0;
     speechGain.gain.value = this.speechTrack.getVolume();
 
-    ambientGain.connect(duckingGain);
+    ambientGain.connect(this.duckAmbient ? duckingGain : masterGain);
     musicGain.connect(duckingGain);
     duckingGain.connect(masterGain);
     speechGain.connect(speechAnalyser);
@@ -142,6 +143,7 @@ export class AudioEngine {
     musicVolume?: number;
     speechVolume?: number;
     duckingRatio?: number;
+    duckAmbient?: boolean;
   }): void {
     if (typeof volumes.ambientVolume === 'number') {
       this.ambientTrack.setVolume(volumes.ambientVolume);
@@ -158,6 +160,25 @@ export class AudioEngine {
         this.applyTrackGain(this.duckingGain, this.duckingRatio);
       }
     }
+    if (typeof volumes.duckAmbient === 'boolean') {
+      this.setDuckAmbient(volumes.duckAmbient);
+    }
+  }
+
+  /**
+   * Controls whether ambient natural soundscape ducks alongside Lo-Fi music during speech.
+   * Setting false keeps rain / fireplace steady while softly dipping only Lo-Fi music.
+   */
+  setDuckAmbient(duck: boolean): void {
+    if (this.duckAmbient === duck) return;
+    this.duckAmbient = duck;
+    if (!this.ambientGain || !this.duckingGain || !this.masterGain) return;
+    try {
+      this.ambientGain.disconnect();
+    } catch {
+      // ignore
+    }
+    this.ambientGain.connect(duck ? this.duckingGain : this.masterGain);
   }
 
   setCustomAmbientBlob(blob: Blob | null): void {

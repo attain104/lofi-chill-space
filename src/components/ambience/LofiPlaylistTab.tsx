@@ -16,7 +16,7 @@ import {
 import type { buildMusicPlaylist } from '../../config/lofiTracks';
 import type { ThemePalette } from '../../config/themes';
 import { audioEngine, type MusicProgressSnapshot } from '../../engines/audioEngine';
-import { useBondStore } from '../../store';
+import { isMusicTrackUnlocked, useBondStore } from '../../store';
 import type { AmbienceAssetMeta, MusicRepeatMode } from '../../types';
 import { MarqueeText } from '../MarqueeText';
 import { AnalogSlider, Button, cn, IconButton } from '../ui';
@@ -70,10 +70,14 @@ export function LofiPlaylistTab({
   onDelete,
 }: LofiPlaylistTabProps) {
   void palette;
-  const bondLevel = useBondStore((s) => s.progress.bondLevel);
+  const bondProgress = useBondStore((s) => s.progress);
   const [progress, setProgress] = useState<MusicProgressSnapshot>(() =>
     audioEngine.getMusicProgress(),
   );
+  const customMusicMb = (
+    customAssets.reduce((sum, a) => sum + (a.sizeBytes ?? 0), 0) /
+    (1024 * 1024)
+  ).toFixed(1);
 
   useEffect(() => {
     return audioEngine.subscribeMusicProgress(setProgress);
@@ -177,7 +181,10 @@ export function LofiPlaylistTab({
       )}
 
       <div className="flex items-center justify-between">
-        <span className="text-xs text-muted">歌单队列（{playlist.length} 首）</span>
+        <span className="text-xs text-muted">
+          歌单队列（{playlist.length} 首
+          {customAssets.length > 0 ? ` · 本地 ${customMusicMb} MB` : ''}）
+        </span>
         <Button variant="outline" size="xs" leading={Upload} onClick={onUpload}>
           导入本地音乐
         </Button>
@@ -185,7 +192,8 @@ export function LofiPlaylistTab({
 
       <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
         {playlist.map((track) => {
-          const locked = Boolean(track.unlockLevel && bondLevel < track.unlockLevel);
+          const locked = !isMusicTrackUnlocked(track, bondProgress);
+          const lockBadge = track.unlockLabel ?? (track.unlockLevel ? `Lv.${track.unlockLevel}` : '待解锁');
           const active = track.id === activeTrack?.id;
           const customMeta =
             track.kind === 'custom'
@@ -209,7 +217,7 @@ export function LofiPlaylistTab({
                   if (!locked) onSelect(track.id);
                 }}
                 className="flex-1 min-w-0 flex items-center gap-2 text-left disabled:cursor-not-allowed"
-                title={locked ? `羁绊 Lv.${track.unlockLevel} 解锁` : track.title}
+                title={locked ? `累计专注 ${lockBadge} 解锁` : track.title}
               >
                 <span
                   className={cn(
@@ -222,7 +230,7 @@ export function LofiPlaylistTab({
                   {locked ? (
                     <>
                       <Lock className="w-2.5 h-2.5" strokeWidth={1.75} />
-                      Lv.{track.unlockLevel}
+                      {lockBadge}
                     </>
                   ) : track.kind === 'builtin' ? (
                     '内置'

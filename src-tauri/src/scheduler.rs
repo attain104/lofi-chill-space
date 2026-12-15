@@ -23,6 +23,8 @@ pub struct ScheduledItemSync {
     pub enabled: bool,
     pub remind_with_voice: Option<bool>,
     pub last_triggered_date: Option<String>,
+    #[serde(default)]
+    pub completed_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -69,6 +71,34 @@ impl SchedulerRuntime {
 pub struct SchedulerState {
     pub payload: Mutex<SchedulerSyncPayload>,
     pub runtime: Mutex<SchedulerRuntime>,
+    pub pending_pet_alarms: Mutex<Vec<SchedulerAlarmPayload>>,
+}
+
+const MAX_PENDING_PET_ALARMS: usize = 16;
+const TIMER_DEADLINE_DEDUP_TOLERANCE_MS: i64 = 2_000;
+
+pub fn enqueue_pending_pet_alarms(app: &AppHandle, alarms: &[SchedulerAlarmPayload]) {
+    if alarms.is_empty() {
+        return;
+    }
+    let state = app.state::<SchedulerState>();
+    if let Ok(mut queue) = state.pending_pet_alarms.lock() {
+        queue.extend(alarms.iter().cloned());
+        if queue.len() > MAX_PENDING_PET_ALARMS {
+            let overflow = queue.len() - MAX_PENDING_PET_ALARMS;
+            queue.drain(0..overflow);
+        }
+    };
+}
+
+pub fn drain_pending_pet_alarms(app: &AppHandle) -> Vec<SchedulerAlarmPayload> {
+    let state = app.state::<SchedulerState>();
+    let drained = if let Ok(mut queue) = state.pending_pet_alarms.lock() {
+        std::mem::take(&mut *queue)
+    } else {
+        Vec::new()
+    };
+    drained
 }
 
 fn normalize_hhmm(raw: &str) -> Option<String> {
@@ -119,7 +149,11 @@ pub fn evaluate_due_alarms(
 
     match state.payload.timer_target_epoch_ms {
         Some(target_ms) => {
-            if now_ms >= target_ms && state.fired_timer_target != Some(target_ms) {
+            let already_fired_same_round = state
+                .fired_timer_target
+                .map(|prev| (target_ms - prev).abs() <= TIMER_DEADLINE_DEDUP_TOLERANCE_MS)
+                .unwrap_or(false);
+            if now_ms >= target_ms && !already_fired_same_round {
                 state.fired_timer_target = Some(target_ms);
                 due.push(SchedulerAlarmPayload {
                     kind: "timer".to_string(),
@@ -137,7 +171,7 @@ pub fn evaluate_due_alarms(
     }
 
     for item in &state.payload.schedules {
-        if !item.enabled {
+        if !item.enabled || item.completed_date.as_deref() == Some(today.as_str()) {
             continue;
         }
         let Some(hhmm) = normalize_hhmm(&item.time_of_day) else {
@@ -225,6 +259,16 @@ pub fn start_background_scheduler(app: AppHandle) {
                 false
             };
 
+            let pet_exists = app
+                .get_webview_window(crate::pet::PET_WINDOW_LABEL)
+                .is_some();
+            let pet_ready = crate::pet::is_pet_window_ready(&app);
+            // Queue pending alarms ONLY when the pet window exists and is still mounting/initializing
+            // (already-ready resurfaced pets receive the live emit below without duplicate replay)
+            if pet_exists && !pet_ready {
+                enqueue_pending_pet_alarms(&app, &due);
+            }
+
             for alarm in &due {
                 let _ = app.emit(EVENT_SCHEDULER_ALARM, alarm);
             }
@@ -234,8 +278,10 @@ pub fn start_background_scheduler(app: AppHandle) {
                 let replay_alarms = due;
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(350)).await;
-                    for alarm in &replay_alarms {
-                        let _ = app_clone.emit_to("pet", EVENT_SCHEDULER_ALARM, alarm);
+                    if crate::pet::is_pet_window_ready(&app_clone) {
+                        for alarm in &replay_alarms {
+                            let _ = app_clone.emit_to("pet", EVENT_SCHEDULER_ALARM, alarm);
+                        }
                     }
                 });
             }
@@ -285,6 +331,7 @@ mod tests {
             enabled: true,
             remind_with_voice: Some(true),
             last_triggered_date: None,
+            completed_date: None,
         }
     }
 
@@ -445,11 +492,42 @@ mod tests {
         let mut already_done = make_schedule("s-done", "已响过", "08:00", "daily", None);
         already_done.last_triggered_date = Some("2026-12-15".to_string());
 
+        let mut completed_today = make_schedule("s-checked", "已勾选完成", "08:00", "daily", None);
+        completed_today.completed_date = Some("2026-12-15".to_string());
+
         runtime.update_payload(SchedulerSyncPayload {
-            schedules: vec![disabled, already_done],
+            schedules: vec![disabled, already_done, completed_today],
             ..Default::default()
         });
 
         assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 8, 0, 0), &mut runtime).is_empty());
+        // Next calendar day: completed_date from yesterday must no longer suppress the recurring schedule
+        let next_day = evaluate_due_alarms(local_dt(2026, 12, 16, 8, 0, 0), &mut runtime);
+        assert_eq!(next_day.len(), 2);
+    }
+
+    #[test]
+    fn deduplicates_minor_timer_deadline_jitter_without_double_firing() {
+        let mut runtime = SchedulerRuntime::default();
+        let target_dt = local_dt(2026, 12, 15, 16, 0, 0);
+        let target_ms = target_dt.timestamp_millis();
+
+        runtime.update_payload(SchedulerSyncPayload {
+            timer_target_epoch_ms: Some(target_ms),
+            timer_phase: Some("focus".to_string()),
+            timer_title: Some("专注结束".to_string()),
+            schedules: Vec::new(),
+        });
+
+        assert_eq!(evaluate_due_alarms(target_dt, &mut runtime).len(), 1);
+
+        // Simulate minor +/- 800ms jitter from non-timer state resync while still settling
+        runtime.update_payload(SchedulerSyncPayload {
+            timer_target_epoch_ms: Some(target_ms + 800),
+            timer_phase: Some("focus".to_string()),
+            timer_title: Some("专注结束".to_string()),
+            schedules: Vec::new(),
+        });
+        assert!(evaluate_due_alarms(local_dt(2026, 12, 15, 16, 0, 2), &mut runtime).is_empty());
     }
 }

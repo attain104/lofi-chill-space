@@ -23,6 +23,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
     xiaoyu: { edgeVoice: 'zh-CN-XiaoyiNeural', rate: 0.98, pitch: '+0Hz', style: 'gentle' },
     eri: { edgeVoice: 'zh-CN-XiaoxiaoNeural', rate: 0.96, pitch: '-4Hz', style: 'calm' },
   },
+  useIndependentPackVoice: true,
   enableEmotionStyle: true,
   enableSentenceStreaming: true,
   enableStaticStoryPack: true,
@@ -58,6 +59,10 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   petSize: 'md',
   deskPropStates: {},
   ai: DEFAULT_AI_SETTINGS,
+  storySpoilerShield: false,
+  storyUnlockNoticeMode: 'instant',
+  gentleNoNumberMode: false,
+  hiddenStoryKeepsakes: [],
 };
 
 function readLegacyHairstyle(): RigHairstyleId {

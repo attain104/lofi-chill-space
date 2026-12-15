@@ -1,4 +1,4 @@
-import { upsertSession } from '../db';
+import { deleteSession, upsertSession } from '../db';
 import type { BuiltinBackgroundId, FocusSession, SessionTrackingMode } from '../types';
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -34,6 +34,7 @@ export class SessionTracker {
   private currentSceneId: BuiltinBackgroundId = 'window-rain';
   private currentLinkedTodoId: string | undefined = undefined;
   private isActiveTimerRunning = false;
+  private isPausedForBreak = false;
   private lastActivityAt = 0;
   private lastFlushedAt: number | null = null;
   private totalHeartbeats = 0;
@@ -84,6 +85,11 @@ export class SessionTracker {
   setTrackingMode(mode: SessionTrackingMode): void {
     this.currentMode = mode;
     if (this.current) {
+      // Never retag an already-completed Pomodoro/Stopwatch session when user switches mode afterwards
+      if (this.current.completedGoal) {
+        void this.sealAndFlush(this.current.endTime || this.lastActivityAt);
+        return;
+      }
       this.current.trackingMode = mode;
       this.dirty = true;
       this.emit();
@@ -110,10 +116,27 @@ export class SessionTracker {
   }
 
   /**
+   * Pauses focus session recording during Pomodoro break phases so rest minutes
+   * are never counted as verified focus duration.
+   */
+  setPausedForBreak(inBreak: boolean): void {
+    this.isPausedForBreak = inBreak;
+    if (inBreak) {
+      this.isActiveTimerRunning = false;
+      if (this.current) {
+        void this.sealAndFlush(this.current.endTime || this.lastActivityAt);
+      }
+    }
+  }
+
+  /**
    * Keeps the companion session alive while Pomodoro / Stopwatch is actively ticking,
    * even when the user is working in another app or reading physical books!
    */
   setActiveTimerRunning(running: boolean): void {
+    if (running) {
+      this.isPausedForBreak = false;
+    }
     this.isActiveTimerRunning = running;
     if (running) {
       const now = Date.now();
@@ -136,6 +159,7 @@ export class SessionTracker {
   }
 
   recordInteraction(): void {
+    if (this.isPausedForBreak) return;
     const now = Date.now();
 
     if (!this.current) {
@@ -175,6 +199,92 @@ export class SessionTracker {
     void this.flush(true);
   }
 
+  /**
+   * Explicitly seals the current active session (e.g., when a Pomodoro focus round finishes)
+   * so consecutive rounds persist as distinct FocusSession entries instead of collapsing into one.
+   */
+  async sealCurrentSession(forcedEndTime?: number): Promise<void> {
+    await this.sealAndFlush(forcedEndTime);
+  }
+
+  /**
+   * Rolls back unverified idle/away duration already flushed to IndexedDB on the active session.
+   * When `sealAfter` is true (trim-and-stop), persists the trimmed snapshot and closes the session
+   * immediately so subsequent heartbeats or Date.now() cannot re-inflate the trimmed span.
+   * When `sealAfter` is false (discard-and-resume), shifts `startTime` forward to `now - nextDuration`
+   * so continued focusing accrues cleanly on top of the kept duration.
+   */
+  async trimCurrentSession(
+    trimSec: number,
+    revokeGoal = false,
+    sealAfter = false,
+    frozenTotalSec?: number,
+  ): Promise<void> {
+    if (!this.current) return;
+    const now = Date.now();
+    const safeTrim = Number.isFinite(trimSec) && trimSec > 0 ? Math.floor(trimSec) : 0;
+    const liveDuration =
+      typeof frozenTotalSec === 'number' && Number.isFinite(frozenTotalSec) && frozenTotalSec >= 0
+        ? Math.floor(frozenTotalSec)
+        : Math.max(
+            this.current.durationSec,
+            Math.max(0, Math.floor((now - this.current.startTime) / 1000)),
+          );
+    const nextDuration = Math.max(0, liveDuration - safeTrim);
+
+    this.current.durationSec = nextDuration;
+    if (sealAfter) {
+      this.current.endTime = Math.max(
+        this.current.startTime,
+        this.current.startTime + nextDuration * 1000,
+      );
+    } else {
+      this.current.startTime = now - nextDuration * 1000;
+      this.current.endTime = now;
+    }
+    if (revokeGoal) {
+      this.current.completedGoal = false;
+    }
+    this.lastActivityAt = now;
+    this.dirty = false;
+
+    const snapshot: FocusSession = { ...this.current };
+    if (snapshot.durationSec < 5 && !snapshot.completedGoal) {
+      const doomedId = snapshot.sessionId;
+      this.stopTimers();
+      this.current = null;
+      this.lastFlushedAt = now;
+      this.emit();
+      if (typeof deleteSession === 'function') {
+        await deleteSession(doomedId).catch(() => {});
+      }
+      return;
+    }
+
+    if (sealAfter) {
+      this.stopTimers();
+      this.current = null;
+    }
+
+    await upsertSession(snapshot);
+    this.lastFlushedAt = now;
+    this.emit();
+  }
+
+  /**
+   * Discards in-memory session state without writing to IndexedDB (used during backup restore
+   * so stale pre-restore memory never overwrites restored data on the next heartbeat).
+   */
+  discardCurrentSession(): void {
+    this.stopTimers();
+    this.current = null;
+    this.dirty = false;
+    this.isActiveTimerRunning = false;
+    this.isPausedForBreak = false;
+    this.lastActivityAt = 0;
+    this.emit();
+  }
+
   async flush(force = false): Promise<void> {
     if (!this.current) return;
     if (!this.dirty && !force) return;
@@ -187,6 +297,43 @@ export class SessionTracker {
     }
     const isBackwardsClockSkew = this.lastActivityAt > 0 && now < this.lastActivityAt;
     if (!isBackwardsClockSkew) {
+      // Split live sessions across local midnight so post-midnight minutes count towards the new day
+      const todayKey = toLocalDateString(now);
+      if (this.current.date !== todayKey) {
+        const midnightDate = new Date(now);
+        midnightDate.setHours(0, 0, 0, 0);
+        const midnightMs = midnightDate.getTime();
+        if (midnightMs > this.current.startTime) {
+          // Cap previous-day slice strictly at midnight (never double-count post-midnight seconds)
+          const prevSlice: FocusSession = {
+            ...this.current,
+            endTime: midnightMs,
+            durationSec: Math.max(0, Math.round((midnightMs - this.current.startTime) / 1000)),
+          };
+          // Synchronously transition to the new day's continuation slice BEFORE awaiting DB persistence
+          // so concurrent flushes or sealing never overwrite or duplicate the midnight split
+          const continuation: FocusSession = {
+            sessionId: crypto.randomUUID(),
+            date: todayKey,
+            startTime: midnightMs,
+            endTime: now,
+            durationSec: Math.max(0, Math.round((now - midnightMs) / 1000)),
+            interruptions: 0,
+            trackingMode: this.currentMode,
+            completedGoal: false,
+            sceneId: this.currentSceneId,
+            linkedTodoId: this.currentLinkedTodoId,
+          };
+          this.current = continuation;
+          this.lastActivityAt = now;
+          if (prevSlice.durationSec >= 5 || prevSlice.completedGoal) {
+            await upsertSession(prevSlice);
+            // Abort if this.current was sealed, discarded, or replaced while awaiting persistence
+            if (this.current !== continuation) return;
+          }
+        }
+      }
+
       if (this.isActiveTimerRunning) {
         this.lastActivityAt = now;
       }
@@ -290,7 +437,7 @@ export class SessionTracker {
   private startTimers(): void {
     this.stopTimers();
     this.heartbeatTimerId = window.setInterval(() => {
-      if (!this.current) return;
+      if (!this.current || this.isPausedForBreak) return;
       // Unlike an e-reader, a companion Pomodoro timer IS expected to run in background/side-window!
       if (this.isHidden && !this.isActiveTimerRunning) return;
 

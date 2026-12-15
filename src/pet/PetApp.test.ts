@@ -7,6 +7,7 @@ import type { PetStateSnapshot, SchedulerAlarmPayload } from '../types/ui';
 const bridgeMocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => false),
   emitPetCommand: vi.fn(async () => true),
+  notifyPetWindowReady: vi.fn(async () => true),
   startCurrentWindowDragging: vi.fn(async () => true),
   subscribePetStateSync: vi.fn((_cb: (snapshot: PetStateSnapshot) => void) => () => {}),
   subscribeSchedulerAlarms: vi.fn((_cb: (alarm: SchedulerAlarmPayload) => void) => () => {}),
@@ -102,10 +103,12 @@ describe('PetApp', () => {
       root.render(createElement(PetApp));
     });
 
+    expect(bridgeMocks.notifyPetWindowReady).toHaveBeenCalledTimes(1);
+
     act(() => {
       onSnapshot?.({
         packId: 'xiaoyu',
-        characterName: '小雨',
+        characterName: '小屿',
         timerMode: 'pomodoro',
         timerStatus: 'running',
         timerPhase: 'focus',

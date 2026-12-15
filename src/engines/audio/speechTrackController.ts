@@ -80,7 +80,14 @@ export class SpeechTrackController {
           onEnded?.();
         }
       };
-      await el.play();
+      try {
+        await el.play();
+      } catch (err) {
+        if (mySeq === this.speechPlaySeq) {
+          this.stop();
+        }
+        throw err;
+      }
       return;
     }
 
@@ -112,10 +119,11 @@ export class SpeechTrackController {
       src.start(0);
     } catch {
       if (mySeq !== this.speechPlaySeq) return;
-      // Fallback to HTMLAudioElement if decodeAudioData cannot parse a container format
+      // Fallback to HTMLAudioElement if decodeAudioData cannot parse a container format.
+      // Keep el.volume at 1 because speechGain already applies speechVolume (avoid volume^2 attenuation).
       const url = URL.createObjectURL(blob);
       const el = new Audio(url);
-      el.volume = this.speechVolume;
+      el.volume = 1;
       this.speechPlaybackEl = el;
       this.speechPlaybackUrl = url;
       this.attachElement(el);
@@ -133,7 +141,14 @@ export class SpeechTrackController {
           onEnded?.();
         }
       };
-      await el.play();
+      try {
+        await el.play();
+      } catch (err) {
+        if (mySeq === this.speechPlaySeq) {
+          this.stop();
+        }
+        throw err;
+      }
     }
   }
 

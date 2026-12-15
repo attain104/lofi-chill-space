@@ -5,6 +5,10 @@ export async function upsertSession(session: FocusSession): Promise<void> {
   await db.sessions.put(session);
 }
 
+export async function deleteSession(sessionId: string): Promise<void> {
+  await db.sessions.delete(sessionId);
+}
+
 export async function getSession(sessionId: string): Promise<FocusSession | undefined> {
   return db.sessions.get(sessionId);
 }

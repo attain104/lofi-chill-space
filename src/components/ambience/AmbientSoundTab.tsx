@@ -1,5 +1,18 @@
-import { CloudRain, Flame, Pause, Play, Trash2, Trees, Upload, Volume2, Wind } from 'lucide-react';
+import {
+  Bookmark,
+  CloudRain,
+  Flame,
+  Pause,
+  Play,
+  Trash2,
+  Trees,
+  Upload,
+  Volume2,
+  Wind,
+} from 'lucide-react';
+import { MILESTONE_SCENE_LABELS } from '../../config/milestones';
 import type { ThemePalette } from '../../config/themes';
+import { useAmbienceStore } from '../../store';
 import type { AmbienceAssetMeta, AmbiencePresetId, AmbienceSettings } from '../../types';
 import { AnalogSlider, Button, cn } from '../ui';
 
@@ -33,6 +46,15 @@ export function AmbientSoundTab({
   onDeleteAsset,
 }: AmbientSoundTabProps) {
   void palette;
+  const saveSceneSoundMemory = useAmbienceStore((s) => s.saveSceneSoundMemory);
+  const clearSceneSoundMemory = useAmbienceStore((s) => s.clearSceneSoundMemory);
+  const sceneId = settings.builtinImageId;
+  const hasSceneMemory = Boolean(
+    sceneId && sceneId !== 'none' && settings.sceneSoundMemories?.[sceneId],
+  );
+  const totalAmbientBytes = ambientAssets.reduce((sum, a) => sum + (a.sizeBytes ?? 0), 0);
+  const totalAmbientMb = (totalAmbientBytes / (1024 * 1024)).toFixed(1);
+
   return (
     <>
       {/* Independent Ambient Track Switch & Volume */}
@@ -112,10 +134,48 @@ export function AmbientSoundTab({
         </div>
       </div>
 
+      {/* Per-Scene Soundscape Memory */}
+      {sceneId && sceneId !== 'none' && (
+        <div className="rounded-ctl border border-edge bg-bg/75 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-ink truncate">
+              <Bookmark className="w-3 h-3 text-accent-ink shrink-0" strokeWidth={1.75} />
+              <span>窗景声场记忆 · {MILESTONE_SCENE_LABELS[sceneId] ?? sceneId}</span>
+            </div>
+            <div className="text-[10px] text-muted mt-0.5">
+              {hasSceneMemory
+                ? '下次切回此窗景时将自动恢复已保存的声音搭配'
+                : '把当前自然声、音量与曲目与本窗景绑定'}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              variant={hasSceneMemory ? 'outline' : 'tonal'}
+              size="xs"
+              onClick={() => saveSceneSoundMemory(sceneId)}
+            >
+              {hasSceneMemory ? '更新' : '记住搭配'}
+            </Button>
+            {hasSceneMemory && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => clearSceneSoundMemory(sceneId)}
+              >
+                清除
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Custom Ambient Uploads */}
       <div className="pt-3 border-t border-edge space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs text-muted">自定义环境音频</span>
+          <span className="text-xs text-muted">
+            自定义环境音频
+            {ambientAssets.length > 0 ? `（${totalAmbientMb} MB）` : ''}
+          </span>
           <Button variant="outline" size="xs" leading={Upload} onClick={onUploadAmbient}>
             导入环境音
           </Button>

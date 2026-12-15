@@ -16,8 +16,12 @@ export interface BuiltinLofiTrack {
   /** Gentle pentatonic / lyrical melody offsets (MIDI) per 8th-note step, null = rest */
   melody: Array<number | null>;
   waveform: 'rhodes' | 'pad' | 'pluck';
-  /** Optional minimum Bond Level required to unlock */
+  /** Optional minimum Bond Level required to unlock (legacy compat) */
   unlockLevel?: number;
+  /** Optional milestone ID required to unlock */
+  unlockMilestoneId?: string;
+  /** Concise UI lock badge label (e.g. '6h' or '85h') */
+  unlockLabel?: string;
 }
 
 export interface MusicTrackItem {
@@ -29,6 +33,8 @@ export interface MusicTrackItem {
   builtinId?: BuiltinLofiTrackId;
   assetId?: string;
   unlockLevel?: number;
+  unlockMilestoneId?: string;
+  unlockLabel?: string;
 }
 
 export const BUILTIN_LOFI_TRACKS: BuiltinLofiTrack[] = [
@@ -128,12 +134,14 @@ export const BUILTIN_LOFI_TRACKS: BuiltinLofiTrack[] = [
     id: 'starlit-ballad',
     trackId: `${BUILTIN_TRACK_PREFIX}starlit-ballad`,
     title: '星夜慢板 · Starlit Ballad',
-    subtitle: '58 BPM · 羁绊 Lv.3 限定星空夜曲',
+    subtitle: '58 BPM · 6h 里程碑限定星空夜曲',
     bpm: 58,
     durationSec: 190,
     cutoffHz: 920,
     waveform: 'pad',
     unlockLevel: 3,
+    unlockMilestoneId: 'm-06h',
+    unlockLabel: '6h',
     // Am9 -> Fmaj9 -> Cmaj9 -> Em7
     chords: [
       [45, 52, 55, 59, 64],
@@ -146,6 +154,31 @@ export const BUILTIN_LOFI_TRACKS: BuiltinLofiTrack[] = [
       71, null, 72, null, 74, null, null, null,
       79, null, null, 76, 74, null, 72, null,
       71, null, null, null, 67, null, null, null,
+    ],
+  },
+  {
+    id: 'autumn-twilight',
+    trackId: `${BUILTIN_TRACK_PREFIX}autumn-twilight`,
+    title: '秋暮余韵 · Autumn Twilight',
+    subtitle: '62 BPM · 85h 百时前夜限定胶片电钢',
+    bpm: 62,
+    durationSec: 185,
+    cutoffHz: 880,
+    waveform: 'rhodes',
+    unlockMilestoneId: 'm-85h',
+    unlockLabel: '85h',
+    // Ebmaj7 -> Dm7 -> Cm9 -> Bbmaj7 (warm cinematic nocturnal cadence)
+    chords: [
+      [51, 55, 58, 62, 67],
+      [50, 53, 57, 60, 65],
+      [48, 55, 58, 62, 67],
+      [46, 53, 57, 62, 65],
+    ],
+    melody: [
+      74, null, 72, null, 70, null, null, 67,
+      69, null, null, 65, 67, null, null, null,
+      70, null, 72, null, 74, null, 70, null,
+      67, null, null, 65, null, null, null, null,
     ],
   },
 ];
@@ -175,6 +208,8 @@ export function buildMusicPlaylist(customAssets: AmbienceAssetMeta[]): MusicTrac
     durationSec: t.durationSec,
     builtinId: t.id,
     unlockLevel: t.unlockLevel,
+    unlockMilestoneId: t.unlockMilestoneId,
+    unlockLabel: t.unlockLabel,
   }));
 
   const customs: MusicTrackItem[] = customAssets

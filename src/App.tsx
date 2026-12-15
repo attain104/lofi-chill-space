@@ -9,6 +9,7 @@ import { ReminderOverlay } from './components/ReminderOverlay';
 import { SpaceHudBar } from './components/SpaceHudBar';
 import { TimerPopover } from './components/TimerPopover';
 import { ToastHost } from './components/ui';
+import { buildReturnGreetingDialogue } from './config/companionDialogues';
 import { listAllSessions } from './db';
 import { attachGlobalPluginBridge, pluginHost } from './engines/pluginHost';
 import { voiceEngine } from './engines/voiceEngine';
@@ -54,6 +55,7 @@ export default function App() {
   const timerMode = useTimerStore((s) => s.settings.mode);
   const timerStatus = useTimerStore((s) => s.status);
   const timerPhase = useTimerStore((s) => s.phase);
+  const awayCheck = useTimerStore((s) => s.awayCheck);
 
   const ambienceSettings = useAmbienceStore((s) => s.settings);
   const toggleAllAudio = useAmbienceStore((s) => s.toggleAllAudio);
@@ -85,8 +87,6 @@ export default function App() {
     syncWeatherAtmosphere,
   } = useWeatherThemeSync();
   useAudioSync();
-  const { companionWhisper, pushExternalWhisper, handleQuickToggleTimer, handleResolveAwayCheck } =
-    useTimerOrchestrator();
   const {
     analytics,
     achievements,
@@ -95,6 +95,8 @@ export default function App() {
     dismissAchievementToast,
     refreshInsights,
   } = useInsightsSync(loading);
+  const { companionWhisper, pushExternalWhisper, handleQuickToggleTimer, handleResolveAwayCheck } =
+    useTimerOrchestrator({ todayPomodoros });
   const {
     isDesktop,
     isCompactLayout,
@@ -224,6 +226,97 @@ export default function App() {
     pluginHost.emit('scene:change', { sceneId: ambienceSettings.builtinImageId });
   }, [ambienceSettings.builtinImageId]);
 
+  // Leave & return time-continuity greeting (records lastActiveAt softly, never guilts)
+  const returnGreetingCheckedRef = useRef(false);
+  useEffect(() => {
+    if (loading || error) return;
+    if (!returnGreetingCheckedRef.current) {
+      returnGreetingCheckedRef.current = true;
+      const now = Date.now();
+      const prevActiveAt = useSpaceStore.getState().settings.lastActiveAt;
+      if (typeof prevActiveAt === 'number' && prevActiveAt > 0) {
+        const awayMs = now - prevActiveAt;
+        const greeting = buildReturnGreetingDialogue(
+          awayMs,
+          useSpaceStore.getState().settings.companionPack ?? 'xiaoyu',
+          activeTodoTitle,
+        );
+        if (greeting) {
+          pushExternalWhisper(greeting);
+        }
+      }
+      updateSpaceSettings({ lastActiveAt: now });
+    }
+
+    const onVisibility = () => {
+      const now = Date.now();
+      if (document.hidden) {
+        updateSpaceSettings({ lastActiveAt: now });
+        return;
+      }
+      const prevActiveAt = useSpaceStore.getState().settings.lastActiveAt;
+      if (typeof prevActiveAt === 'number' && prevActiveAt > 0) {
+        const awayMs = now - prevActiveAt;
+        const greeting = buildReturnGreetingDialogue(
+          awayMs,
+          useSpaceStore.getState().settings.companionPack ?? 'xiaoyu',
+          activeTodoTitle,
+        );
+        if (greeting) {
+          pushExternalWhisper(greeting);
+        }
+      }
+      updateSpaceSettings({ lastActiveAt: now });
+    };
+    const onBeforeUnload = () => {
+      updateSpaceSettings({ lastActiveAt: Date.now() });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [loading, error, activeTodoTitle, pushExternalWhisper, updateSpaceSettings]);
+
+  // Safe global keyboard shortcuts (Space: timer, M: mute audio, T: productivity drawer)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement ||
+        activeEl instanceof HTMLButtonElement ||
+        (activeEl instanceof HTMLElement && activeEl.isContentEditable)
+      ) {
+        return;
+      }
+      if (nav.hasOverlayOpen || rigDebugOpen || awayCheck) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleQuickToggleTimer();
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        toggleAllAudio();
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        nav.handleToggleProductivity();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    nav.hasOverlayOpen,
+    nav.handleToggleProductivity,
+    rigDebugOpen,
+    awayCheck,
+    handleQuickToggleTimer,
+    toggleAllAudio,
+  ]);
+
   const handleToggleLamp = useCallback(
     (nextLit: boolean) => {
       updateSpaceSettings({ deskLampMode: nextLit ? 'on' : 'off' });
@@ -315,11 +408,13 @@ export default function App() {
         timerStatus={timerStatus}
         timerPhase={timerPhase}
         whisperEvent={companionWhisper}
+        todayPomodoros={todayPomodoros}
         weatherLabel={weather ? `${weather.conditionLabel} ${weather.temperatureC}°` : null}
         debugOpen={rigDebugOpen}
         onDebugOpenChange={setRigDebugOpen}
         onToggleLamp={handleToggleLamp}
         onBreakReply={handleBreakReply}
+        onOpenStoryChapter={nav.handleReadStoryChapter}
       />
 
       <SpaceHudBar

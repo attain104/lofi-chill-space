@@ -23,6 +23,7 @@ export interface DesktopScheduledItemSync {
   enabled: boolean;
   remindWithVoice?: boolean;
   lastTriggeredDate?: string | null;
+  completedDate?: string | null;
 }
 
 export interface DesktopSchedulerSyncPayload {
@@ -36,6 +37,8 @@ export function isDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+const pendingListenerRegistrations = new Set<Promise<boolean>>();
+
 function subscribeDesktopEvent<T>(
   eventName: string,
   handler: (payload: T) => void,
@@ -45,7 +48,7 @@ function subscribeDesktopEvent<T>(
   let disposed = false;
   let unlistenFn: (() => void) | null = null;
 
-  void listen<T>(eventName, (event) => {
+  const regPromise: Promise<boolean> = listen<T>(eventName, (event) => {
     if (!disposed) {
       handler(event.payload);
     }
@@ -56,8 +59,14 @@ function subscribeDesktopEvent<T>(
       } else {
         unlistenFn = unlisten;
       }
+      return true;
     })
-    .catch(() => {});
+    .catch(() => false)
+    .finally(() => {
+      pendingListenerRegistrations.delete(regPromise);
+    });
+
+  pendingListenerRegistrations.add(regPromise);
 
   return () => {
     disposed = true;
@@ -197,6 +206,23 @@ export async function emitPetCommand(command: PetCommandPayload): Promise<boolea
   if (!isDesktopRuntime()) return false;
   try {
     await invoke<void>('emit_pet_command', { command });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function notifyPetWindowReady(): Promise<boolean> {
+  if (!isDesktopRuntime()) return false;
+  try {
+    // Wait until all async Tauri listen() registrations succeed before Rust drains queued alarms
+    if (pendingListenerRegistrations.size > 0) {
+      const results = await Promise.all(Array.from(pendingListenerRegistrations));
+      if (results.some((ok) => !ok)) {
+        return false;
+      }
+    }
+    await invoke<void>('pet_window_ready');
     return true;
   } catch {
     return false;

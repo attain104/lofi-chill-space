@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Play,
   RotateCcw,
   Square,
@@ -14,6 +12,7 @@ import { clearVoiceCache, countVoiceCache } from '../../db';
 import {
   applyVoiceVendorPreset,
   DEFAULT_PER_PACK_VOICE,
+  describeEffectiveVoiceSource,
   EDGE_PITCH_OPTIONS,
   EDGE_STYLE_OPTIONS,
   EDGE_VOICE_PRESETS,
@@ -39,19 +38,36 @@ const REST_METHOD_OPTIONS: Array<{ value: 'custom-post' | 'custom-get'; label: s
   { value: 'custom-get', label: 'GET URL' },
 ];
 
+const VOICE_SCOPE_OPTIONS: Array<{ value: 'per-pack' | 'global'; label: string }> = [
+  { value: 'per-pack', label: '分角色独立声线' },
+  { value: 'global', label: '统一全局声线' },
+];
+
 const PACK_TUNING_TABS: Array<{ value: 'xiaoyu' | 'eri'; label: string }> = [
   { value: 'xiaoyu', label: '小屿声线' },
   { value: 'eri', label: '绘里声线' },
 ];
 
-const PACK_PREVIEW_SAMPLES: Record<'xiaoyu' | 'eri', { text: string; emotion: VoiceEmotion }> = {
+const PREVIEW_EMOTIONS: Array<{ emotion: VoiceEmotion; label: string }> = [
+  { emotion: 'warm', label: '温柔' },
+  { emotion: 'cool', label: '冷静' },
+  { emotion: 'whisper', label: '轻语' },
+];
+
+const PACK_PREVIEW_SAMPLES: Record<'xiaoyu' | 'eri', Partial<Record<VoiceEmotion, string>>> = {
   xiaoyu: {
-    text: '嗨，今天也在窗边开工吗？泡杯热茶，我们一起专注吧。',
-    emotion: 'warm',
+    warm: '嗨，今天也在窗边开工吗？泡杯热茶，我们一起专注吧。',
+    calm: '雨点落在玻璃窗上，我们按自己的节奏稳稳写完这一段。',
+    cool: '先把眼前最重要的一件事列出来，剩下的我们慢慢解决。',
+    whisper: '夜深了，台灯还暖着，累的话就早点合上笔记本休息哦。',
+    happy: '太棒啦！这一轮番茄顺利完成，给自己点个头吧。',
   },
   eri: {
-    text: '高架桥上的雨刚停。耳机戴好，我们把这一段安静收完。',
-    emotion: 'cool',
+    warm: '这一轮收尾挺干净的，手边拿铁还温着，先歇两分钟吧。',
+    calm: '音频正常，画面没掉帧。把注意力留给眼前这一帧就好。',
+    cool: '高架桥上的雨刚停。耳机戴好，我们把这一段安静收完。',
+    whisper: '写字楼的灯都暗得差不多了，收完这一步就去休息吧。',
+    happy: '漂亮，这镜一次过，效率比预想的还要稳。',
   },
 };
 
@@ -61,14 +77,18 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const updateVoiceSettings = useSpaceStore((s) => s.updateVoiceSettings);
   const speechVolume = useAmbienceStore((s) => s.settings.speechVolume);
+  const duckingRatio = useAmbienceStore((s) => s.settings.duckingRatio);
+  const duckAmbient = useAmbienceStore((s) => s.settings.duckAmbient ?? false);
   const updateAmbienceSettings = useAmbienceStore((s) => s.updateSettings);
 
   const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
   const [voiceNotice, setVoiceNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [voiceCacheCount, setVoiceCacheCount] = useState<number>(0);
-  const [perPackOpen, setPerPackOpen] = useState(false);
   const [editingPack, setEditingPack] = useState<'xiaoyu' | 'eri'>(
     companionPack === 'eri' ? 'eri' : 'xiaoyu',
+  );
+  const [previewEmotion, setPreviewEmotion] = useState<VoiceEmotion>(
+    companionPack === 'eri' ? 'cool' : 'warm',
   );
 
   useEffect(() => voiceEngine.subscribe(setVoiceRuntime), []);
@@ -78,9 +98,12 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
   }, []);
 
   useEffect(() => {
-    setEditingPack(companionPack === 'eri' ? 'eri' : 'xiaoyu');
+    const nextPack = companionPack === 'eri' ? 'eri' : 'xiaoyu';
+    setEditingPack(nextPack);
+    setPreviewEmotion(nextPack === 'eri' ? 'cool' : 'warm');
   }, [companionPack]);
 
+  const useIndependent = voice.useIndependentPackVoice !== false;
   const currentVendor: VoicePresetVendor =
     voice.presetVendor ??
     (voice.provider === 'edge'
@@ -111,6 +134,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
         ...(voice.perPackVoice ?? {}),
         [editingPack]: {
           ...activePackOverride,
+          useOverride: true,
           ...patch,
         },
       },
@@ -121,7 +145,7 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
     updateVoiceSettings({
       perPackVoice: {
         ...(voice.perPackVoice ?? {}),
-        [editingPack]: { ...DEFAULT_PER_PACK_VOICE[editingPack] },
+        [editingPack]: { ...DEFAULT_PER_PACK_VOICE[editingPack], useOverride: true },
       },
     });
     setVoiceNotice({
@@ -135,22 +159,31 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
     updateVoiceSettings(applyVoiceVendorPreset(voice, vendorId));
   };
 
-  const handlePreviewVoice = async () => {
-    if (voiceRuntime.speaking || voiceRuntime.loading) {
+  const handlePreviewVoice = async (emotionOverride?: VoiceEmotion) => {
+    if (!emotionOverride && (voiceRuntime.speaking || voiceRuntime.loading)) {
       voiceEngine.stop();
       setVoiceNotice(null);
       return;
     }
+    const chosenEmotion = emotionOverride ?? previewEmotion;
+    setPreviewEmotion(chosenEmotion);
     setVoiceNotice(null);
-    const activePackKey: 'xiaoyu' | 'eri' = companionPack === 'eri' ? 'eri' : 'xiaoyu';
-    const sample = PACK_PREVIEW_SAMPLES[activePackKey];
+    const targetPack: 'xiaoyu' | 'eri' = useIndependent
+      ? editingPack
+      : companionPack === 'eri'
+        ? 'eri'
+        : 'xiaoyu';
+    const sampleText =
+      PACK_PREVIEW_SAMPLES[targetPack][chosenEmotion] ??
+      PACK_PREVIEW_SAMPLES[targetPack].warm ??
+      '';
     const effective =
       voice.provider === 'off' ? { ...voice, enabled: true, provider: 'edge' as const } : voice;
 
-    const res = await voiceEngine.speak(sample.text, effective, {
+    const res = await voiceEngine.speak(sampleText, effective, {
       force: true,
-      packId: activePackKey,
-      emotion: sample.emotion,
+      packId: targetPack,
+      emotion: chosenEmotion,
       allowBrowserFallback: effective.provider === 'browser',
     });
     void countVoiceCache().then(setVoiceCacheCount);
@@ -165,7 +198,10 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
               : res.source === 'http'
                 ? activePreset.label
                 : '系统内置语音';
-      setVoiceNotice({ kind: 'ok', text: `正在试听（${sourceLabel}）` });
+      setVoiceNotice({
+        kind: 'ok',
+        text: `正在试听${targetPack === 'eri' ? '绘里' : '小屿'}（${sourceLabel}）`,
+      });
     } else if (res.error) {
       setVoiceNotice({ kind: 'err', text: res.error });
     }
@@ -178,7 +214,16 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
   };
 
   const voiceEnabled = voice.enabled && voice.provider !== 'off';
-  const activeCompanionName = companionPack === 'eri' ? '绘里' : '小屿';
+  const targetPackName = (useIndependent ? editingPack : companionPack) === 'eri' ? '绘里' : '小屿';
+  const currentEdgeVoiceId = useIndependent
+    ? activePackOverride.edgeVoice || voice.edgeVoice
+    : voice.edgeVoice;
+  const currentPitch = useIndependent ? activePackOverride.pitch || voice.pitch || '+0Hz' : voice.pitch || '+0Hz';
+  const currentRate = useIndependent ? activePackOverride.rate ?? voice.rate : voice.rate;
+  const provenanceText = describeEffectiveVoiceSource(
+    voice,
+    useIndependent ? editingPack : companionPack === 'eri' ? 'eri' : 'xiaoyu',
+  );
 
   return (
     <div className="pt-3 border-t border-edge space-y-2.5">
@@ -252,17 +297,73 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
             <p className="text-[10.5px] leading-relaxed text-muted">{activePreset.description}</p>
           </div>
 
-          {/* Route A: Enhanced Edge Neural Voice Presets + Global Pitch */}
+          {/* Voice Scope (Per-Pack vs Unified Global) + Live Provenance Badge */}
+          <div className="rounded-ctl border border-edge bg-surface/55 p-2 space-y-2">
+            <div className="flex items-center justify-between gap-1.5 text-[11px] text-ink">
+              <span className="inline-flex items-center gap-1.5">
+                <UserRound className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+                <span>声线作用域</span>
+              </span>
+              {useIndependent && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  leading={RotateCcw}
+                  onClick={handleResetPackVoice}
+                  title="重置当前角色默认推荐声线"
+                >
+                  重置默认
+                </Button>
+              )}
+            </div>
+
+            <SegmentedControl
+              value={useIndependent ? 'per-pack' : 'global'}
+              onChange={(mode) =>
+                updateVoiceSettings({ useIndependentPackVoice: mode === 'per-pack' })
+              }
+              options={VOICE_SCOPE_OPTIONS}
+              variant="groove"
+              size="xs"
+              block
+              aria-label="选择分角色独立声线或统一全局声线"
+            />
+
+            {useIndependent && (
+              <SegmentedControl
+                value={editingPack}
+                onChange={(pack) => {
+                  setEditingPack(pack);
+                  setPreviewEmotion(pack === 'eri' ? 'cool' : 'warm');
+                }}
+                options={PACK_TUNING_TABS}
+                variant="groove"
+                size="xs"
+                block
+                aria-label="选择正在调校的伴学角色"
+              />
+            )}
+
+            <div className="rounded border border-edge/80 bg-bg/70 px-2 py-1 text-[10px] leading-snug text-accent-ink">
+              当前生效：{provenanceText}
+            </div>
+          </div>
+
+          {/* Route A: Enhanced Edge Neural Voice Presets + Pitch + Style (edits active scope directly!) */}
           {voice.provider === 'edge' && (
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-1.5">
                 {EDGE_VOICE_PRESETS.map((preset) => {
-                  const active = voice.edgeVoice === preset.id;
+                  const active = currentEdgeVoiceId === preset.id;
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => updateVoiceSettings({ edgeVoice: preset.id })}
+                      onClick={() =>
+                        useIndependent
+                          ? updatePackVoiceOverride({ edgeVoice: preset.id })
+                          : updateVoiceSettings({ edgeVoice: preset.id })
+                      }
                       title={preset.description}
                       className={cn(
                         'cs-tactile-press rounded-ctl border px-2 py-1.5 text-left transition-colors',
@@ -288,11 +389,24 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
               </div>
 
               <Select
-                label="全局音高"
-                value={voice.pitch || '+0Hz'}
+                label={useIndependent ? `${targetPackName}音高` : '全局音高'}
+                value={currentPitch}
                 options={EDGE_PITCH_OPTIONS}
-                onChange={(val) => updateVoiceSettings({ pitch: val })}
+                onChange={(val) =>
+                  useIndependent
+                    ? updatePackVoiceOverride({ pitch: val })
+                    : updateVoiceSettings({ pitch: val })
+                }
               />
+
+              {useIndependent && (
+                <Select
+                  label={`${targetPackName}默认语气`}
+                  value={activePackOverride.style || 'gentle'}
+                  options={EDGE_STYLE_OPTIONS}
+                  onChange={(val) => updatePackVoiceOverride({ style: val })}
+                />
+              )}
             </div>
           )}
 
@@ -323,9 +437,17 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                   className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
                 <input
-                  value={voice.customVoice}
-                  onChange={(e) => updateVoiceSettings({ customVoice: e.target.value })}
-                  placeholder="音色 ID"
+                  value={
+                    useIndependent
+                      ? (activePackOverride.customVoice ?? '')
+                      : voice.customVoice
+                  }
+                  onChange={(e) =>
+                    useIndependent
+                      ? updatePackVoiceOverride({ customVoice: e.target.value })
+                      : updateVoiceSettings({ customVoice: e.target.value })
+                  }
+                  placeholder={useIndependent ? `${targetPackName}音色 ID（留空用全局）` : '音色 ID'}
                   aria-label="TTS 音色 ID"
                   className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
@@ -380,13 +502,42 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
                   className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
                 <input
-                  value={voice.customVoice}
-                  onChange={(e) => updateVoiceSettings({ customVoice: e.target.value })}
-                  placeholder="音色 / Speaker ID"
+                  value={
+                    useIndependent
+                      ? (activePackOverride.customVoice ?? '')
+                      : voice.customVoice
+                  }
+                  onChange={(e) =>
+                    useIndependent
+                      ? updatePackVoiceOverride({ customVoice: e.target.value })
+                      : updateVoiceSettings({ customVoice: e.target.value })
+                  }
+                  placeholder={
+                    useIndependent ? `${targetPackName}音色 ID（留空用全局）` : '音色 / Speaker ID'
+                  }
                   aria-label="TTS 音色或说话人 ID"
                   className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[11px] text-ink outline-none placeholder:text-muted/70"
                 />
               </div>
+
+              {routeTab === 'C' && useIndependent && (
+                <div className="space-y-1.5">
+                  <input
+                    value={activePackOverride.refAudioPath ?? ''}
+                    onChange={(e) => updatePackVoiceOverride({ refAudioPath: e.target.value })}
+                    placeholder={`${targetPackName}参考音频路径 {{ref_audio}}`}
+                    aria-label="本地克隆参考音频路径"
+                    className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[10.5px] font-mono text-ink outline-none placeholder:text-muted/70"
+                  />
+                  <input
+                    value={activePackOverride.refText ?? ''}
+                    onChange={(e) => updatePackVoiceOverride({ refText: e.target.value })}
+                    placeholder={`${targetPackName}参考音频对应台词 {{ref_text}}`}
+                    aria-label="本地克隆参考音频文本"
+                    className="w-full rounded-ctl border border-edge-strong bg-surface/50 px-2.5 py-1.5 text-[10.5px] text-ink outline-none placeholder:text-muted/70"
+                  />
+                </div>
+              )}
 
               {voice.provider === 'custom-post' && (
                 <textarea
@@ -400,110 +551,6 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
               )}
             </div>
           )}
-
-          {/* Per-Character Voice Tuning (小屿 / 绘里) */}
-          <div className="rounded-ctl border border-edge bg-surface/50 p-2 space-y-2">
-            <button
-              type="button"
-              onClick={() => setPerPackOpen((v) => !v)}
-              className="flex w-full items-center justify-between text-[11px] text-ink"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <UserRound className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
-                <span>分角色独立声线调校（小屿 / 绘里）</span>
-              </span>
-              {perPackOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-muted" />
-              )}
-            </button>
-
-            {perPackOpen && (
-              <div className="space-y-2 pt-1 border-t border-edge">
-                <div className="flex items-center justify-between gap-1.5">
-                  <SegmentedControl
-                    value={editingPack}
-                    onChange={setEditingPack}
-                    options={PACK_TUNING_TABS}
-                    variant="groove"
-                    size="xs"
-                    aria-label="选择要调校的伴学角色"
-                  />
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    leading={RotateCcw}
-                    onClick={handleResetPackVoice}
-                    title="重置该角色默认推荐声线"
-                  >
-                    默认
-                  </Button>
-                </div>
-
-                {voice.provider === 'edge' ? (
-                  <div className="space-y-1.5">
-                    <Select
-                      label="Edge 音色"
-                      value={activePackOverride.edgeVoice || 'zh-CN-XiaoyiNeural'}
-                      options={EDGE_VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
-                      onChange={(val) => updatePackVoiceOverride({ edgeVoice: val })}
-                    />
-                    <Select
-                      label="角色音高"
-                      value={activePackOverride.pitch || '+0Hz'}
-                      options={EDGE_PITCH_OPTIONS}
-                      onChange={(val) => updatePackVoiceOverride({ pitch: val })}
-                    />
-                    <Select
-                      label="默认语气"
-                      value={activePackOverride.style || 'gentle'}
-                      options={EDGE_STYLE_OPTIONS}
-                      onChange={(val) => updatePackVoiceOverride({ style: val })}
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <input
-                      value={activePackOverride.customVoice ?? ''}
-                      onChange={(e) => updatePackVoiceOverride({ customVoice: e.target.value })}
-                      placeholder={`${editingPack === 'eri' ? '绘里' : '小屿'}专属音色 ID（留空用全局）`}
-                      aria-label="角色专属音色 ID"
-                      className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1 text-[11px] text-ink outline-none placeholder:text-muted/70"
-                    />
-                    {routeTab === 'C' && (
-                      <>
-                        <input
-                          value={activePackOverride.refAudioPath ?? ''}
-                          onChange={(e) => updatePackVoiceOverride({ refAudioPath: e.target.value })}
-                          placeholder="参考音频路径 {{ref_audio}}（如 voices/eri_ref.wav）"
-                          aria-label="本地克隆参考音频路径"
-                          className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1 text-[10.5px] font-mono text-ink outline-none placeholder:text-muted/70"
-                        />
-                        <input
-                          value={activePackOverride.refText ?? ''}
-                          onChange={(e) => updatePackVoiceOverride({ refText: e.target.value })}
-                          placeholder="参考音频对应台词 {{ref_text}}"
-                          aria-label="本地克隆参考音频文本"
-                          className="w-full rounded-ctl border border-edge-strong bg-bg/75 px-2 py-1 text-[10.5px] text-ink outline-none placeholder:text-muted/70"
-                        />
-                      </>
-                    )}
-                  </div>
-                )}
-
-                <AnalogSlider
-                  label={`${editingPack === 'eri' ? '绘里' : '小屿'}独立语速`}
-                  min={0.78}
-                  max={1.26}
-                  step={0.02}
-                  value={activePackOverride.rate ?? voice.rate}
-                  format={(v) => `${v.toFixed(2)}x`}
-                  onChange={(v) => updatePackVoiceOverride({ rate: v })}
-                />
-              </div>
-            )}
-          </div>
 
           {/* ABCD Enhancement Feature Toggles */}
           <div className="space-y-1.5 pt-0.5">
@@ -525,22 +572,32 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
               checked={voice.enableStaticStoryPack !== false}
               onChange={(v) => updateVoiceSettings({ enableStaticStoryPack: v })}
             />
+            <TactileSwitch
+              label="说话时保持自然环境声（仅压低音乐）"
+              size="sm"
+              checked={!duckAmbient}
+              onChange={(keepAmbient) => updateAmbienceSettings({ duckAmbient: !keepAmbient })}
+            />
           </div>
 
-          {/* Global Rate & Speech Volume Sliders */}
+          {/* Active Scope Rate, Speech Volume & Ducking Ratio Sliders */}
           <div className="space-y-2.5 pt-0.5">
             <AnalogSlider
-              label="默认语音语速"
+              label={useIndependent ? `${targetPackName}独立语速` : '统一语音语速'}
               min={0.76}
               max={1.3}
               step={0.02}
-              value={voice.rate}
+              value={currentRate}
               format={(v) => `${v.toFixed(2)}x`}
-              onChange={(v) => updateVoiceSettings({ rate: v })}
+              onChange={(v) =>
+                useIndependent
+                  ? updatePackVoiceOverride({ rate: v })
+                  : updateVoiceSettings({ rate: v })
+              }
             />
 
             <AnalogSlider
-              label="语音音量（播报时自动压低背景乐）"
+              label="语音音量"
               min={0}
               max={1}
               step={0.05}
@@ -548,34 +605,67 @@ export function VoiceSettingsSection({ palette }: { palette: ThemePalette }) {
               format={(v) => `${Math.round(v * 100)}%`}
               onChange={(v) => updateAmbienceSettings({ speechVolume: v })}
             />
+
+            <AnalogSlider
+              label="播报时背景乐保留比例（Ducking）"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={duckingRatio}
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => updateAmbienceSettings({ duckingRatio: v })}
+            />
           </div>
 
-          {/* Preview & Local Cache Actions */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <Button
-              variant="tonal"
-              size="sm"
-              leading={voiceRuntime.speaking ? Square : Play}
-              loading={voiceRuntime.loading}
-              onClick={() => void handlePreviewVoice()}
-            >
-              {voiceRuntime.loading
-                ? '合成中...'
-                : voiceRuntime.speaking
-                  ? '停止试听'
-                  : `试听${activeCompanionName}声音`}
-            </Button>
+          {/* 3-Emotion A/B Preview & Local Cache Actions */}
+          <div className="space-y-2 pt-0.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10.5px] text-muted">情绪试听对比：</span>
+              <div className="flex items-center gap-1">
+                {PREVIEW_EMOTIONS.map((item) => (
+                  <button
+                    key={item.emotion}
+                    type="button"
+                    onClick={() => void handlePreviewVoice(item.emotion)}
+                    className={cn(
+                      'cs-tactile-press rounded-full border px-2 py-0.5 text-[10px] transition-colors',
+                      previewEmotion === item.emotion
+                        ? 'border-accent bg-selected text-accent-ink font-medium'
+                        : 'border-edge bg-transparent text-muted hover:bg-hover hover:text-ink',
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-            <Button
-              variant="danger"
-              size="xs"
-              leading={Trash2}
-              disabled={voiceCacheCount === 0}
-              onClick={() => void handleClearVoiceCache()}
-              title="清空本地已缓存的 AI 语音 MP3 文件"
-            >
-              缓存 {voiceCacheCount} 条
-            </Button>
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                variant="tonal"
+                size="sm"
+                leading={voiceRuntime.speaking ? Square : Play}
+                loading={voiceRuntime.loading}
+                onClick={() => void handlePreviewVoice()}
+              >
+                {voiceRuntime.loading
+                  ? '合成中...'
+                  : voiceRuntime.speaking
+                    ? '停止试听'
+                    : `试听${targetPackName}声音`}
+              </Button>
+
+              <Button
+                variant="danger"
+                size="xs"
+                leading={Trash2}
+                disabled={voiceCacheCount === 0}
+                onClick={() => void handleClearVoiceCache()}
+                title="清空本地已缓存的 AI 语音 MP3 文件"
+              >
+                缓存 {voiceCacheCount} 条
+              </Button>
+            </div>
           </div>
 
           {voiceNotice && (

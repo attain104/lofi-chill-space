@@ -74,8 +74,8 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
   },
   {
     id: 'night_lamp_companion',
-    title: '深夜守灯人',
-    description: '在 22:00 至次日 04:00 之间安静连线陪伴。',
+    title: '夜灯初伴',
+    description: '在 22:00 至次日 05:00 之间安静连线陪伴。',
     hidden: true,
     target: 1,
     unitLabel: '次',
@@ -177,7 +177,7 @@ function computeProgressById(id: string, ctx: AchievementContextData): number {
       const hasNight = ctx.sessions.some((s) => {
         if (safeSec(s.durationSec) < 30) return false;
         const hour = new Date(s.startTime).getHours();
-        return hour >= 22 || hour < 4;
+        return hour >= 22 || hour < 5;
       });
       return hasNight ? 1 : 0;
     }
@@ -194,9 +194,9 @@ function computeProgressById(id: string, ctx: AchievementContextData): number {
   }
 }
 
-export async function evaluateAndPersistAchievements(
-  ctx: AchievementContextData,
-): Promise<{
+let achievementEvalQueue: Promise<unknown> = Promise.resolve();
+
+async function runAchievementEvaluation(ctx: AchievementContextData): Promise<{
   evaluated: EvaluatedAchievement[];
   newlyUnlocked: EvaluatedAchievement[];
 }> {
@@ -248,4 +248,25 @@ export async function evaluateAndPersistAchievements(
   }
 
   return { evaluated, newlyUnlocked };
+}
+
+/**
+ * Serializes read-evaluate-persist cycles so concurrent startup/heartbeat evaluations
+ * can never emit duplicate newlyUnlocked achievement toasts.
+ */
+export async function evaluateAndPersistAchievements(
+  ctx: AchievementContextData,
+): Promise<{
+  evaluated: EvaluatedAchievement[];
+  newlyUnlocked: EvaluatedAchievement[];
+}> {
+  const nextRun = achievementEvalQueue.then(
+    () => runAchievementEvaluation(ctx),
+    () => runAchievementEvaluation(ctx),
+  );
+  achievementEvalQueue = nextRun.then(
+    () => undefined,
+    () => undefined,
+  );
+  return nextRun;
 }

@@ -39,6 +39,7 @@ interface EventListenerEntry {
 }
 
 interface RegisteredPluginRecord {
+  instanceToken: symbol;
   meta: PluginMetadata;
   teardown?: () => void;
   unsubscribers: Array<() => void>;
@@ -178,7 +179,9 @@ export class ChillSpacePluginHost {
       this.unregister(pluginId);
     }
 
+    const instanceToken = Symbol(pluginId);
     const record: RegisteredPluginRecord = {
+      instanceToken,
       meta: {
         id: pluginId,
         name: plugin.name?.trim() || pluginId,
@@ -189,10 +192,17 @@ export class ChillSpacePluginHost {
     };
     this.plugins.set(pluginId, record);
 
+    const isCurrentInstance = (): boolean =>
+      this.plugins.get(pluginId)?.instanceToken === instanceToken;
+
     const scopedOn = <K extends ChillSpacePluginEventName>(
       event: K,
       handler: (payload: ChillSpacePluginEventMap[K]) => void,
     ): (() => void) => {
+      // Ignore delayed subscriptions invoked after this plugin instance was unregistered
+      if (!isCurrentInstance()) {
+        return () => {};
+      }
       let bucket = this.eventListeners.get(event);
       if (!bucket) {
         bucket = new Set();
@@ -221,6 +231,9 @@ export class ChillSpacePluginHost {
       addTodo: (title) => this.getEffectiveBridge().addTodo(title),
       addSchedule: (item) => this.getEffectiveBridge().addSchedule(item),
       registerWidget: (widget) => {
+        if (!isCurrentInstance()) {
+          return () => {};
+        }
         const unregisterWidget = this.registerScopedWidget(pluginId, widget);
         record.unsubscribers.push(unregisterWidget);
         return unregisterWidget;
@@ -237,11 +250,15 @@ export class ChillSpacePluginHost {
       }
     } catch (err) {
       console.warn(`[pluginHost] plugin "${pluginId}" setup failed:`, err);
-      this.unregister(pluginId);
+      if (isCurrentInstance()) {
+        this.unregister(pluginId);
+      }
     }
 
     return () => {
-      this.unregister(pluginId);
+      if (isCurrentInstance()) {
+        this.unregister(pluginId);
+      }
     };
   }
 

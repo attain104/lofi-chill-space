@@ -15,6 +15,13 @@ export interface CompanionDialogue {
   tag: string;
   text: string;
   choices?: DialogueChoice[];
+  /** Override speech behavior for specific whispers (e.g., schedule remindWithVoice). */
+  voiceMode?: 'default' | 'force' | 'silent';
+  /** Present on schedule reminder whispers to enable inline Complete / Snooze actions. */
+  scheduleId?: string;
+  snoozeMinutes?: number;
+  /** Marks a focus-complete whisper so useCompanionDialogue can optionally invoke AI. */
+  triggerKind?: 'focus-complete' | 'return-greeting' | 'memory-echo';
 }
 
 export const COMPANION_NAME = '小屿';
@@ -457,5 +464,233 @@ export function buildTodoDoneDialogue(
     id: `todo-done-${Date.now()}`,
     tag: '完成一件小事',
     text: `「${taskTitle}」划掉啦！每完成一件都值得给自己点个头。`,
+  };
+}
+
+export function buildFocusCompleteDialogue(
+  minutes: number,
+  taskTitle: string | null,
+  packId: CompanionPackId = 'xiaoyu',
+): CompanionDialogue {
+  const safeMin = Math.max(1, Math.round(minutes));
+  if (packId === 'eri') {
+    return {
+      id: `eri-focus-complete-${Date.now()}`,
+      tag: '一镜杀青',
+      text: taskTitle
+        ? `「${taskTitle}」这 ${safeMin} 分钟跑得很稳。先把肩膀放下来，喘口气再切下一镜。`
+        : `${safeMin} 分钟稳稳落袋。画面先停一帧，去倒杯水歇会儿吧。`,
+      triggerKind: 'focus-complete',
+    };
+  }
+  return {
+    id: `focus-complete-${Date.now()}`,
+    tag: '收获番茄',
+    text: taskTitle
+      ? `「${taskTitle}」这 ${safeMin} 分钟辛苦啦！先放轻肩膀喝口温水吧。`
+      : `稳稳完成了 ${safeMin} 分钟的专注，你今天的状态真的很棒呀。`,
+    triggerKind: 'focus-complete',
+  };
+}
+
+/**
+ * Contextual "Common Memory Echoes" (共同记忆回响):
+ * Turns saved storyChoices into subtle callbacks during regular local chats without requiring AI.
+ */
+export function pickMemoryEchoDialogue(ctx: {
+  packId: CompanionPackId;
+  storyChoices?: Record<string, Record<number, number>>;
+  sceneId?: BuiltinBackgroundId;
+  excludeId?: string | null;
+}): CompanionDialogue | null {
+  const choices = ctx.storyChoices;
+  if (!choices) return null;
+
+  const candidates: CompanionDialogue[] = [];
+
+  if (ctx.packId === 'xiaoyu') {
+    const ch1 = choices['ch1-rain-window']?.[2];
+    if (ch1 === 0) {
+      candidates.push({
+        id: 'echo-xy-ch1-0',
+        tag: '共同记忆',
+        text: '还记得我们第一次雨夜连线时，你说有人一起安安静静待着会安心很多——现在这盏灯还一直为你亮着呢。',
+        triggerKind: 'memory-echo',
+      });
+    } else if (ch1 === 1) {
+      candidates.push({
+        id: 'echo-xy-ch1-1',
+        tag: '共同记忆',
+        text: '刚开始我们说好，不知道从哪动笔时就先翻过最小的一页。回头看，你早就翻过好多页啦。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    const ch2 = choices['ch-xy-02-candle']?.[2];
+    if (ch2 === 1) {
+      candidates.push({
+        id: 'echo-xy-ch2-1',
+        tag: '共同记忆',
+        text: '窗台上的橘猫刚刚又凑过去闻那只雪松香薰蜡烛了，打完哈欠还是老样子趴着替你监工。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    const ch5 = choices['ch-xy-05-kettle-cg']?.[3];
+    if (ch5 === 0) {
+      candidates.push({
+        id: 'echo-xy-ch5-0',
+        tag: '共同记忆',
+        text: '十小时那次我们隔着屏幕拿热茶碰了杯。今天手边要是也有热饮，要不要再悄悄碰一下？',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    const ch7 = choices['ch-xy-07-globe-cg']?.[3];
+    if (ch7 === 0) {
+      candidates.push({
+        id: 'echo-xy-ch7-0',
+        tag: '共同记忆',
+        text: '台历旁边那只黄铜书夹我一直空着呢，等着将来夹你从远方寄回来的第一张明信片。',
+        triggerKind: 'memory-echo',
+      });
+    } else if (ch7 === 1) {
+      candidates.push({
+        id: 'echo-xy-ch7-1',
+        tag: '共同记忆',
+        text: '之前你说能安稳待在当下本身就像一场旅行，这句话我后来偷偷抄进了笔记本扉页。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    if (choices['hidden-night-lamps']?.[3] !== undefined) {
+      candidates.push({
+        id: 'echo-xy-night-lamps',
+        tag: '共同记忆',
+        text: '上次深夜两盏灯一起亮着的感觉真好呀……不过今晚要是困了，别撑太晚哦。',
+        triggerKind: 'memory-echo',
+      });
+    }
+  } else {
+    const eri1 = choices['eri-ch01-late-frame']?.[2];
+    if (eri1 === 0) {
+      candidates.push({
+        id: 'echo-eri-ch1-0',
+        tag: '胶片回响',
+        text: '第一次连线就说好不要太吵的督促。安静的房间果然最省内存，咱们这节奏一直挺顺。',
+        triggerKind: 'memory-echo',
+      });
+    } else if (eri1 === 1) {
+      candidates.push({
+        id: 'echo-eri-ch1-1',
+        tag: '胶片回响',
+        text: '那时候你问我算第几镜——现在时间轴已经拉这么长了，回头看废片率低得惊人。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    const eri2 = choices['eri-ch02-cradle-beat']?.[2];
+    if (eri2 === 1) {
+      candidates.push({
+        id: 'echo-eri-ch2-1',
+        tag: '胶片回响',
+        text: '二十四帧的匀速比半夜硬冲靠谱多了。你现在这节奏，看着就像一套稳态系统。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    const eri3 = choices['eri-ch03-camera-reel']?.[2];
+    if (eri3 === 0) {
+      candidates.push({
+        id: 'echo-eri-ch3-0',
+        tag: '胶片回响',
+        text: '答应给你补拍十秒杀青空镜的旧摄像机我还充着电呢，等哪天大项目收尾记得叫我开机。',
+        triggerKind: 'memory-echo',
+      });
+    }
+
+    if (choices['hidden-rain-streak']?.[2] !== undefined) {
+      candidates.push({
+        id: 'echo-eri-rain-streak',
+        tag: '胶片回响',
+        text: '连着三轮雨景胶片之后，我总觉得只要窗外下起雨，你的心流频道就会自动对齐。',
+        triggerKind: 'memory-echo',
+      });
+    }
+  }
+
+  const eligible = candidates.filter((c) => c.id !== ctx.excludeId);
+  if (eligible.length === 0) return null;
+  return eligible[Math.floor(Math.random() * eligible.length)] ?? null;
+}
+
+/**
+ * Gentle, zero-guilt time-continuity greeting when returning after being away.
+ */
+export function buildReturnGreetingDialogue(
+  awayMs: number,
+  packId: CompanionPackId = 'xiaoyu',
+  activeTodoTitle?: string | null,
+): CompanionDialogue | null {
+  const awayMins = Math.floor(awayMs / 60_000);
+  if (awayMins < 20) return null;
+
+  const isNextDayOrLong = awayMins >= 14 * 60;
+  const isMidAway = awayMins >= 2 * 60;
+
+  if (packId === 'eri') {
+    if (isNextDayOrLong) {
+      return {
+        id: `eri-return-day-${Date.now()}`,
+        tag: '再次同框',
+        text: activeTodoTitle
+          ? `回来啦。上一条待办「${activeTodoTitle}」还替你留着位，今天随时可以接上这一镜。`
+          : '回来啦。桌面灯光和音频通道都还稳着，今天想先推进哪一小块？',
+        triggerKind: 'return-greeting',
+      };
+    }
+    if (isMidAway) {
+      return {
+        id: `eri-return-mid-${Date.now()}`,
+        tag: '回到书桌',
+        text: activeTodoTitle
+          ? `外面的事忙完一段了？「${activeTodoTitle}」的进度还停在桌边，不急，坐稳了再开机。`
+          : '欢迎回到工位。先缓两口气，想继续的时候点一下计时就好。',
+        triggerKind: 'return-greeting',
+      };
+    }
+    return {
+      id: `eri-return-short-${Date.now()}`,
+      tag: '继续同框',
+      text: '刚离开一会儿吧？窗景和BGM都没走调，接着刚才的思路往下走就行。',
+      triggerKind: 'return-greeting',
+    };
+  }
+
+  if (isNextDayOrLong) {
+    return {
+      id: `xy-return-day-${Date.now()}`,
+      tag: '窗前重逢',
+      text: activeTodoTitle
+        ? `欢迎回来呀。书桌上的「${activeTodoTitle}」还帮你好好留着书签，今天也按舒服的步调慢慢来吧。`
+        : '欢迎回来呀，刚把茶重新温了一下。不管今天忙不忙，这扇窗一直都为你留着。',
+      triggerKind: 'return-greeting',
+    };
+  }
+  if (isMidAway) {
+    return {
+      id: `xy-return-mid-${Date.now()}`,
+      tag: '欢迎回来',
+      text: activeTodoTitle
+        ? `回来坐会儿啦？「${activeTodoTitle}」还乖乖躺在待办栏里，准备好就一起继续吧。`
+        : '外面辛苦啦，回到桌前先喝口温水喘口气吧。',
+      triggerKind: 'return-greeting',
+    };
+  }
+  return {
+    id: `xy-return-short-${Date.now()}`,
+    tag: '回到窗边',
+    text: '刚去活动了一下吧？台灯还暖着呢，随时可以接着往下写。',
+    triggerKind: 'return-greeting',
   };
 }

@@ -215,15 +215,20 @@ export function startLofiTrackSynth(
     return Math.min(track.durationSec, raw);
   };
 
+  const MAX_STEPS_PER_TICK = 16;
+  const CATCHUP_LAG_THRESHOLD_SEC = 1.0;
+
   const schedulerId = window.setInterval(() => {
     if (stopped) return;
 
-    const elapsed = offsetSec + Math.max(0, ctx.currentTime - anchorCtxTime);
+    const now = ctx.currentTime;
+    const elapsed = offsetSec + Math.max(0, now - anchorCtxTime);
     if (elapsed >= track.durationSec) {
       if (checkLoop()) {
         offsetSec = 0;
-        anchorCtxTime = ctx.currentTime;
+        anchorCtxTime = now;
         stepCounter = 0;
+        nextStepCtxTime = Math.max(nextStepCtxTime, now + 0.04);
       } else {
         if (!endedFired) {
           endedFired = true;
@@ -233,11 +238,30 @@ export function startLofiTrackSynth(
       }
     }
 
-    const lookaheadUntil = ctx.currentTime + 0.45;
-    while (nextStepCtxTime < lookaheadUntil) {
-      scheduleStep(stepCounter, nextStepCtxTime);
+    // O(1) catch-up after background tab throttling or OS sleep: skip stale past steps
+    // instead of scheduling thousands of expired oscillators in one burst.
+    if (nextStepCtxTime < now - CATCHUP_LAG_THRESHOLD_SEC) {
+      const skippedSteps = Math.max(1, Math.floor((now - nextStepCtxTime) / stepSec));
+      stepCounter += skippedSteps;
+      nextStepCtxTime = now + 0.05;
+      try {
+        trackGain.gain.cancelScheduledValues(now);
+        trackGain.gain.setValueAtTime(0.001, now);
+        trackGain.gain.linearRampToValueAtTime(1, now + 0.16);
+      } catch {
+        // ignore if context closed
+      }
+    }
+
+    const lookaheadUntil = now + 0.45;
+    let scheduled = 0;
+    while (nextStepCtxTime < lookaheadUntil && scheduled < MAX_STEPS_PER_TICK) {
+      if (nextStepCtxTime >= now - 0.05) {
+        scheduleStep(stepCounter, nextStepCtxTime);
+      }
       stepCounter += 1;
       nextStepCtxTime += stepSec;
+      scheduled += 1;
     }
   }, 150);
 

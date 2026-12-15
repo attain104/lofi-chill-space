@@ -611,6 +611,24 @@ function normalizeOpenAiTtsEndpoint(endpoint) {
   return `${trimmed}/v1/audio/speech`;
 }
 
+const HTTP_TTS_TIMEOUT_MS = 30_000;
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
+
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HTTP_TTS_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err && typeof err === 'object' && err.name === 'AbortError') {
+      throw new Error(`TTS 接口请求超时（>${HTTP_TTS_TIMEOUT_MS}ms）`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function synthesizeHttpDev(body) {
   const mode = String(body.mode || 'openai');
   const endpoint = String(body.endpoint || '').trim();
@@ -626,7 +644,7 @@ async function synthesizeHttpDev(body) {
   let res;
   if (mode === 'custom-get') {
     const url = renderCustomGetUrl(endpoint, body, text);
-    res = await fetch(url, { method: 'GET', headers });
+    res = await fetchWithTimeout(url, { method: 'GET', headers });
   } else if (mode === 'custom-post') {
     headers['Content-Type'] = 'application/json';
     const tmpl = String(body.customBodyTemplate || '').trim();
@@ -651,7 +669,7 @@ async function synthesizeHttpDev(body) {
     const reqBody = tmpl
       ? renderCustomPostTemplate(tmpl, body, text)
       : JSON.stringify(defaultPayload);
-    res = await fetch(endpoint, { method: 'POST', headers, body: reqBody });
+    res = await fetchWithTimeout(endpoint, { method: 'POST', headers, body: reqBody });
   } else {
     headers['Content-Type'] = 'application/json';
     const finalUrl = normalizeOpenAiTtsEndpoint(endpoint);
@@ -670,13 +688,13 @@ async function synthesizeHttpDev(body) {
       return payload;
     };
 
-    res = await fetch(finalUrl, {
+    res = await fetchWithTimeout(finalUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(buildPayload(Boolean(instruct))),
     });
     if (instruct && (res.status === 400 || res.status === 422)) {
-      res = await fetch(finalUrl, {
+      res = await fetchWithTimeout(finalUrl, {
         method: 'POST',
         headers,
         body: JSON.stringify(buildPayload(false)),
@@ -698,8 +716,21 @@ async function synthesizeHttpDev(body) {
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let totalBytes = 0;
+    let settled = false;
+    req.on('data', (c) => {
+      if (settled) return;
+      totalBytes += c.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        settled = true;
+        reject(new Error('Request payload too large'));
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
         const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
@@ -707,7 +738,11 @@ function readJsonBody(req) {
         reject(new Error('Invalid JSON payload'));
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 

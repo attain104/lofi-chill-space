@@ -1,10 +1,13 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Database, Download, Upload } from 'lucide-react';
+import { AlertTriangle, Database, Download, Upload } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import {
   exportLocalBackup,
+  getLocalDataCounts,
   importLocalBackup,
   parseAndValidateBackup,
+  type ChillSpaceBackupPayload,
+  type LocalDataCounts,
 } from '../../db';
 import { sessionTracker } from '../../engines/sessionTracker';
 import { useProductivityStore, useSpaceStore, useTimerStore } from '../../store';
@@ -31,6 +34,11 @@ export function BackupRestoreSection({
     text: string;
   } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{
+    filename: string;
+    payload: ChillSpaceBackupPayload;
+    currentCounts: LocalDataCounts;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleExportBackup = async () => {
@@ -63,7 +71,7 @@ export function BackupRestoreSection({
 
       setBackupNotice({
         kind: 'ok',
-        text: `已导出 ${filename}（${payload.data.sessions.length} 条记录 · ${payload.data.todos.length} 条待办 · ${payload.data.diaries.length} 篇日记）`,
+        text: `已导出 ${filename}（${payload.data.sessions.length} 条记录 · ${payload.data.todos.length} 条待办 · ${payload.data.diaries.length} 篇日记 · ${(payload.data.schedules ?? []).length} 条日程 · ${(payload.data.focusLogs ?? []).length} 条流水）`,
       });
     } catch (err) {
       setBackupNotice({
@@ -75,16 +83,38 @@ export function BackupRestoreSection({
     }
   };
 
-  const handleImportBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleSelectBackupFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
     setBackupBusy(true);
     setBackupNotice(null);
+    setPendingRestore(null);
     try {
       const text = await file.text();
       const payload = parseAndValidateBackup(text);
+      const currentCounts = await getLocalDataCounts();
+      setPendingRestore({ filename: file.name, payload, currentCounts });
+    } catch (err) {
+      setBackupNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '解析备份文件失败',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    const { payload } = pendingRestore;
+    setBackupBusy(true);
+    setBackupNotice(null);
+    try {
+      // Clear stale in-memory session & timer buffers so they cannot overwrite restored DB
+      sessionTracker.discardCurrentSession();
+      useTimerStore.getState().resetTimer();
       useProductivityStore.getState().cancelPendingBuffers();
       const summary = await importLocalBackup(payload);
 
@@ -95,10 +125,11 @@ export function BackupRestoreSection({
         updateTimerSettings(payload.preferences.timerSettings);
       }
 
+      setPendingRestore(null);
       await onDataRestored();
       setBackupNotice({
         kind: 'ok',
-        text: `已恢复 ${summary.sessionsCount} 条专注记录、${summary.todosCount} 条待办、${summary.memosCount} 条便签、${summary.diariesCount} 篇日记`,
+        text: `已恢复 ${summary.sessionsCount} 条记录、${summary.todosCount} 条待办、${summary.memosCount} 条便签、${summary.diariesCount} 篇日记、${summary.schedulesCount} 条日程与 ${summary.focusLogsCount} 条流水`,
       });
     } catch (err) {
       setBackupNotice({
@@ -123,7 +154,7 @@ export function BackupRestoreSection({
         accept="application/json,.json"
         className="hidden"
         onChange={(e) => {
-          void handleImportBackup(e);
+          void handleSelectBackupFile(e);
         }}
       />
 
@@ -150,8 +181,50 @@ export function BackupRestoreSection({
         </Button>
       </div>
 
+      {pendingRestore && (
+        <div className="rounded-ctl border border-accent/65 bg-selected p-2.5 space-y-2 text-[11px]">
+          <div className="flex items-center gap-1.5 font-medium text-ink">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-accent-ink" strokeWidth={1.75} />
+            <span className="truncate">确认覆盖本地数据？({pendingRestore.filename})</span>
+          </div>
+          <div className="space-y-0.5 text-[10.5px] text-muted leading-relaxed">
+            <div>
+              当前本地：{pendingRestore.currentCounts.sessionsCount} 条记录 ·{' '}
+              {pendingRestore.currentCounts.todosCount} 条待办 ·{' '}
+              {pendingRestore.currentCounts.diariesCount} 篇日记 ·{' '}
+              {pendingRestore.currentCounts.schedulesCount} 条日程
+            </div>
+            <div className="text-ink">
+              备份内容：{pendingRestore.payload.data.sessions.length} 条记录 ·{' '}
+              {pendingRestore.payload.data.todos.length} 条待办 ·{' '}
+              {pendingRestore.payload.data.diaries.length} 篇日记 ·{' '}
+              {(pendingRestore.payload.data.schedules ?? []).length} 条日程
+            </div>
+            <div>本机已配置的语音 / AI API Key 将保留不会被清空。</div>
+          </div>
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={backupBusy}
+              onClick={() => setPendingRestore(null)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              size="xs"
+              disabled={backupBusy}
+              onClick={() => void handleConfirmRestore()}
+            >
+              确认覆盖恢复
+            </Button>
+          </div>
+        </div>
+      )}
+
       <p className="text-[10.5px] leading-relaxed text-muted">
-        纯本地存储，备份含专注记录、待办、便签、日记、羁绊与成就（不含本地导入的大体积音频/壁纸）。
+        纯本地存储，备份含专注记录、待办、便签、日记、日程、专注流水、羁绊与成就（不含本地导入的大体积音频/壁纸）。
       </p>
 
       {backupNotice && (

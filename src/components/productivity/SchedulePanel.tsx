@@ -3,12 +3,15 @@ import {
   Bell,
   BellOff,
   CalendarClock,
+  Check,
   CheckCircle2,
   Circle,
+  Pencil,
   Plus,
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { SCHEDULE_TITLE_MAX, useProductivityStore } from '../../store';
@@ -38,6 +41,11 @@ function getDefaultNextHalfHour(): string {
   return `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`;
 }
 
+function getTomorrowDateKey(now = new Date()): string {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return toLocalDateKey(next);
+}
+
 function isRelevantToday(item: ScheduleItem, todayKey: string, dayOfWeek: number): boolean {
   if (item.repeat === 'daily') return true;
   if (item.repeat === 'weekdays') return dayOfWeek >= 1 && dayOfWeek <= 5;
@@ -48,19 +56,43 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
   void palette;
   const schedules = useProductivityStore((s) => s.schedules);
   const addSchedule = useProductivityStore((s) => s.addSchedule);
+  const updateSchedule = useProductivityStore((s) => s.updateSchedule);
   const toggleScheduleEnabled = useProductivityStore((s) => s.toggleScheduleEnabled);
   const markScheduleDoneToday = useProductivityStore((s) => s.markScheduleDoneToday);
   const removeSchedule = useProductivityStore((s) => s.removeSchedule);
-
-  const [title, setTitle] = useState('');
-  const [timeOfDay, setTimeOfDay] = useState<string>(getDefaultNextHalfHour);
-  const [repeat, setRepeat] = useState<ScheduleRepeatRule>('daily');
-  const [remindWithVoice, setRemindWithVoice] = useState(true);
 
   const now = new Date();
   const todayKey = toLocalDateKey(now);
   const dayOfWeek = now.getDay();
   const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+  const [title, setTitle] = useState('');
+  const [timeOfDay, setTimeOfDay] = useState<string>(getDefaultNextHalfHour);
+  const [repeat, setRepeat] = useState<ScheduleRepeatRule>('daily');
+  const [onceDate, setOnceDate] = useState<string>(todayKey);
+  const [remindWithVoice, setRemindWithVoice] = useState(true);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editTime, setEditTime] = useState('09:00');
+  const [editRepeat, setEditRepeat] = useState<ScheduleRepeatRule>('daily');
+  const [editDate, setEditDate] = useState(todayKey);
+  const [editVoice, setEditVoice] = useState(true);
+
+  const handleRepeatChange = (nextRepeat: ScheduleRepeatRule) => {
+    setRepeat(nextRepeat);
+    if (nextRepeat === 'once') {
+      setOnceDate(timeOfDay <= currentHHMM ? getTomorrowDateKey(now) : todayKey);
+    }
+  };
+
+  const handleTimeChange = (nextTime: string) => {
+    const normalized = nextTime || '09:00';
+    setTimeOfDay(normalized);
+    if (repeat === 'once' && onceDate === todayKey && normalized <= currentHHMM) {
+      setOnceDate(getTomorrowDateKey(now));
+    }
+  };
 
   const nextUpcoming = useMemo(() => {
     return (
@@ -75,14 +107,39 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
 
   const handleSubmit = () => {
     if (!title.trim()) return;
+    const resolvedDate =
+      repeat === 'once'
+        ? onceDate || (timeOfDay <= currentHHMM ? getTomorrowDateKey(now) : todayKey)
+        : undefined;
     void addSchedule({
       title,
       timeOfDay,
       repeat,
-      date: repeat === 'once' ? todayKey : undefined,
+      date: resolvedDate,
       remindWithVoice,
     });
     setTitle('');
+  };
+
+  const startEditing = (item: ScheduleItem) => {
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditTime(item.timeOfDay);
+    setEditRepeat(item.repeat);
+    setEditDate(item.date ?? todayKey);
+    setEditVoice(item.remindWithVoice ?? true);
+  };
+
+  const saveEdit = () => {
+    if (!editingId || !editTitle.trim()) return;
+    void updateSchedule(editingId, {
+      title: editTitle.trim(),
+      timeOfDay: editTime,
+      repeat: editRepeat,
+      date: editRepeat === 'once' ? editDate || todayKey : undefined,
+      remindWithVoice: editVoice,
+    });
+    setEditingId(null);
   };
 
   return (
@@ -145,14 +202,14 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
           <input
             type="time"
             value={timeOfDay}
-            onChange={(e) => setTimeOfDay(e.target.value || '09:00')}
+            onChange={(e) => handleTimeChange(e.target.value)}
             aria-label="提醒时间"
             className="rounded-ctl border border-edge bg-surface px-2 py-1 font-mono text-xs tabular-nums text-ink outline-none focus:border-accent"
           />
 
           <SegmentedControl
             value={repeat}
-            onChange={setRepeat}
+            onChange={handleRepeatChange}
             options={REPEAT_OPTIONS}
             variant="groove"
             size="xs"
@@ -161,6 +218,20 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
             className="flex-1 min-w-0"
           />
         </div>
+
+        {repeat === 'once' && (
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-muted">提醒日期</span>
+            <input
+              type="date"
+              value={onceDate}
+              min={todayKey}
+              onChange={(e) => setOnceDate(e.target.value || todayKey)}
+              aria-label="单次提醒日期"
+              className="rounded-ctl border border-edge bg-surface px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink outline-none focus:border-accent"
+            />
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <button
@@ -205,6 +276,96 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
             const doneToday = Boolean(item.completedDates?.includes(todayKey));
             const isNext = nextUpcoming?.id === item.id;
             const relevant = isRelevantToday(item, todayKey, dayOfWeek);
+            const isEditing = editingId === item.id;
+
+            if (isEditing) {
+              return (
+                <li
+                  key={item.id}
+                  className="rounded-ctl border border-accent/70 bg-surface/80 p-2.5 space-y-2"
+                >
+                  <input
+                    value={editTitle}
+                    maxLength={SCHEDULE_TITLE_MAX}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        saveEdit();
+                      } else if (e.key === 'Escape') {
+                        setEditingId(null);
+                      }
+                    }}
+                    aria-label="编辑日程标题"
+                    className="w-full rounded-ctl border border-edge bg-bg px-2 py-1 text-xs text-ink outline-none focus:border-accent"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={editTime}
+                      onChange={(e) => setEditTime(e.target.value || '09:00')}
+                      aria-label="编辑提醒时间"
+                      className="rounded-ctl border border-edge bg-bg px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink outline-none focus:border-accent"
+                    />
+                    <SegmentedControl
+                      value={editRepeat}
+                      onChange={setEditRepeat}
+                      options={REPEAT_OPTIONS}
+                      variant="groove"
+                      size="xs"
+                      block
+                      aria-label="编辑重复频次"
+                      className="flex-1 min-w-0"
+                    />
+                  </div>
+                  {editRepeat === 'once' && (
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span className="text-muted">日期</span>
+                      <input
+                        type="date"
+                        value={editDate}
+                        onChange={(e) => setEditDate(e.target.value || todayKey)}
+                        aria-label="编辑单次日期"
+                        className="rounded-ctl border border-edge bg-bg px-2 py-0.5 font-mono text-[11px] text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditVoice((v) => !v)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-ctl border px-2 py-0.5 text-[10.5px] transition-colors',
+                        editVoice
+                          ? 'border-accent/65 bg-selected text-accent-ink'
+                          : 'border-edge text-muted',
+                      )}
+                    >
+                      {editVoice ? (
+                        <Volume2 className="w-3 h-3" strokeWidth={1.75} />
+                      ) : (
+                        <VolumeX className="w-3 h-3" strokeWidth={1.75} />
+                      )}
+                      <span>{editVoice ? '语音播报' : '静默提示'}</span>
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <Button variant="ghost" size="xs" leading={X} onClick={() => setEditingId(null)}>
+                        取消
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="xs"
+                        leading={Check}
+                        disabled={!editTitle.trim()}
+                        onClick={saveEdit}
+                      >
+                        保存
+                      </Button>
+                    </div>
+                  </div>
+                </li>
+              );
+            }
 
             return (
               <li
@@ -262,6 +423,12 @@ export function SchedulePanel({ palette }: { palette: ThemePalette }) {
                 </div>
 
                 <div className="flex items-center gap-0.5 shrink-0">
+                  <IconButton
+                    icon={Pencil}
+                    label="编辑日程"
+                    size="sm"
+                    onClick={() => startEditing(item)}
+                  />
                   <IconButton
                     icon={item.enabled ? Bell : BellOff}
                     label={item.enabled ? '暂停此提醒' : '启用此提醒'}

@@ -87,6 +87,7 @@ export const MILESTONE_TRACK_LABELS: Record<BuiltinLofiTrackId, string> = {
   'midnight-tape': '深夜磁带',
   'morning-matcha': '晨雾清茶',
   'starlit-ballad': '星夜慢板',
+  'autumn-twilight': '秋暮余韵',
 };
 
 export const MILESTONE_PROP_LABELS: Record<string, string> = {
@@ -237,7 +238,7 @@ export const MILESTONE_TRACK: MilestoneSpec[] = [
     hoursLabel: '70h',
     thresholdSec: 252000,
     title: '静水流深',
-    subtitle: '习惯早已内化为安静的底气，给未来的短笺与粗剪版在此交汇。',
+    subtitle: '习惯早已内化为安静的底气，给未来的短笺、未渲染粗剪盒与书桌留痕在此交汇。',
     rewards: {
       chapters: ['ch5-future-letter', 'eri-ch09-unrendered-reel'],
       badgeTitle: '静水流深',
@@ -249,8 +250,9 @@ export const MILESTONE_TRACK: MilestoneSpec[] = [
     hoursLabel: '85h',
     thresholdSec: 306000,
     title: '百时前夜',
-    subtitle: '距离一百小时只剩最后一程，桌面与心绪都沉静如水。',
+    subtitle: '距离一百小时只剩最后一程，专属新曲《秋暮余韵》与微红神情一并解锁。',
     rewards: {
+      tracks: ['autumn-twilight'],
       expressions: ['blush'],
       badgeTitle: '守灯挚友',
     },
@@ -711,3 +713,213 @@ export function formatRemainingCountdown(remainingSec: number): string {
   }
   return remMins > 0 ? `${hrs} 小时 ${remMins} 分` : `${hrs} 小时`;
 }
+
+export interface Post100hCycleInfo {
+  reached100h: boolean;
+  cycleIndex: number;
+  title: string;
+  currentHours: number;
+  nextTargetHours: number;
+  remainingSec: number;
+  ratio: number;
+}
+
+const POST_100H_THRESHOLD_SEC = 360_000;
+const POST_100H_STEP_SEC = 25 * 3600; // Every +25h past 100h
+
+/**
+ * Endless post-100h companion cycle ("百时余韵 · 第 N 程") so 100h+ veterans
+ * still have a calm, poetic sense of forward motion every +25h.
+ */
+export function getPost100hCycleInfo(verifiedFocusSec: number): Post100hCycleInfo {
+  const safeSec = safeDuration(verifiedFocusSec);
+  if (safeSec < POST_100H_THRESHOLD_SEC) {
+    return {
+      reached100h: false,
+      cycleIndex: 0,
+      title: '百时之前',
+      currentHours: Math.floor(safeSec / 3600),
+      nextTargetHours: 100,
+      remainingSec: Math.max(0, POST_100H_THRESHOLD_SEC - safeSec),
+      ratio: Math.min(1, safeSec / POST_100H_THRESHOLD_SEC),
+    };
+  }
+  const extraSec = safeSec - POST_100H_THRESHOLD_SEC;
+  const completedCycles = Math.floor(extraSec / POST_100H_STEP_SEC);
+  const cycleIndex = completedCycles + 1;
+  const intoCurrentCycle = extraSec - completedCycles * POST_100H_STEP_SEC;
+  const remainingSec = Math.max(0, Math.ceil(POST_100H_STEP_SEC - intoCurrentCycle));
+  return {
+    reached100h: true,
+    cycleIndex,
+    title: `百时余韵 · 第 ${cycleIndex} 程`,
+    currentHours: Math.floor(safeSec / 3600),
+    nextTargetHours: 100 + cycleIndex * 25,
+    remainingSec,
+    ratio: Math.min(1, Math.max(0, intoCurrentCycle / POST_100H_STEP_SEC)),
+  };
+}
+
+export interface RoundSettlementLedger {
+  actualSec: number;
+  bonusSec: number;
+  totalCreditedSec: number;
+  multiplier: number;
+  nextMilestoneTitle: string | null;
+  nextMilestoneHoursLabel: string | null;
+  remainingSecAfter: number;
+  remainingPomodorosAfter: number;
+  reachedNextMilestone: boolean;
+}
+
+/**
+ * Produces an explainable settlement breakdown for ReminderOverlay:
+ * e.g. "本轮专注 25m + 番茄加成 12.5m → 距下一解锁还差 XX 分钟".
+ */
+export function computeRoundSettlement(input: {
+  mode: 'pomodoro' | 'stopwatch' | 'passive';
+  actualSec: number;
+  verifiedFocusSecAfter: number;
+  unlockedMilestones?: Iterable<string>;
+  pomodoroMinutes?: number;
+}): RoundSettlementLedger {
+  const actualSec = safeDuration(input.actualSec);
+  const multiplier =
+    input.mode === 'pomodoro'
+      ? FOCUS_PROGRESSION_CONFIG.pomodoroMultiplier
+      : input.mode === 'stopwatch'
+        ? FOCUS_PROGRESSION_CONFIG.stopwatchGoalMultiplier
+        : FOCUS_PROGRESSION_CONFIG.baseMultiplier;
+  const totalCreditedSec = Math.round(actualSec * multiplier);
+  const bonusSec = Math.max(0, totalCreditedSec - Math.round(actualSec));
+  const beforeSec = Math.max(0, safeDuration(input.verifiedFocusSecAfter) - totalCreditedSec);
+  const prevNext = getNextMilestoneProgress(
+    beforeSec,
+    input.unlockedMilestones ?? [],
+    input.pomodoroMinutes ?? 25,
+  );
+  const afterNext = getNextMilestoneProgress(
+    input.verifiedFocusSecAfter,
+    input.unlockedMilestones ?? [],
+    input.pomodoroMinutes ?? 25,
+  );
+  const reachedNextMilestone = Boolean(
+    prevNext.next && (!afterNext.next || afterNext.next.id !== prevNext.next.id),
+  );
+
+  return {
+    actualSec: Math.round(actualSec),
+    bonusSec,
+    totalCreditedSec,
+    multiplier,
+    nextMilestoneTitle: afterNext.next?.title ?? null,
+    nextMilestoneHoursLabel: afterNext.next?.hoursLabel ?? null,
+    remainingSecAfter: afterNext.remainingSec,
+    remainingPomodorosAfter: afterNext.remainingPomodoros,
+    reachedNextMilestone,
+  };
+}
+
+export interface StoryKeepsakeSpec {
+  id: string;
+  chapterId: string;
+  packId: 'xiaoyu' | 'eri' | 'shared';
+  milestoneLabel: string;
+  title: string;
+  quote: string;
+}
+
+/**
+ * Story keepsakes that materialize subtly near the companion stage once the user
+ * reads key milestone chapters, allowing one-click story recall or personal hiding.
+ */
+export const STORY_KEEPSAKES: StoryKeepsakeSpec[] = [
+  {
+    id: 'keepsake-xy-10h',
+    chapterId: 'ch-xy-05-kettle-cg',
+    packId: 'xiaoyu',
+    milestoneLabel: '10h',
+    title: '黄铜滤杯印记',
+    quote: '水倒得刚好，才会萃出最干净的回甘。',
+  },
+  {
+    id: 'keepsake-xy-20h',
+    chapterId: 'ch4-hearth-cabin',
+    packId: 'xiaoyu',
+    milestoneLabel: '20h',
+    title: '炉火干花笺',
+    quote: '外面的世界再冷，桌前这一隅永远是暖的。',
+  },
+  {
+    id: 'keepsake-xy-35h',
+    chapterId: 'ch-xy-07-globe-cg',
+    packId: 'xiaoyu',
+    milestoneLabel: '35h',
+    title: '黄铜航海夹',
+    quote: '现在啃下的每一页，都是在给将来画航海图。',
+  },
+  {
+    id: 'keepsake-xy-70h',
+    chapterId: 'ch5-future-letter',
+    packId: 'xiaoyu',
+    milestoneLabel: '70h',
+    title: '给未来的短笺',
+    quote: '别忘记你在安静里积攒下来的底气。',
+  },
+  {
+    id: 'keepsake-xy-100h',
+    chapterId: 'ch-xy-10-maple-100h',
+    packId: 'xiaoyu',
+    milestoneLabel: '100h',
+    title: '百时枫叶标本',
+    quote: '四季沿着窗框走完一轮，这盏灯永不打烊。',
+  },
+  {
+    id: 'keepsake-eri-10h',
+    chapterId: 'eri-ch05-rooftop-handheld',
+    packId: 'eri',
+    milestoneLabel: '10h',
+    title: '天台像素卡带',
+    quote: '第十小时的中场存档，像素星光刚好。',
+  },
+  {
+    id: 'keepsake-eri-20h',
+    chapterId: 'eri-ch06-glass-sand',
+    packId: 'eri',
+    milestoneLabel: '20h',
+    title: '细砂时间轴',
+    quote: '把注意力留给眼前，沙漏自会稳稳走满。',
+  },
+  {
+    id: 'keepsake-eri-35h',
+    chapterId: 'eri-ch07-vinyl-cut',
+    packId: 'eri',
+    milestoneLabel: '35h',
+    title: '黑胶母盘标',
+    quote: '唱针落下，三十五小时自带胶片颗粒感。',
+  },
+  {
+    id: 'keepsake-eri-70h',
+    chapterId: 'eri-ch09-unrendered-reel',
+    packId: 'eri',
+    milestoneLabel: '70h',
+    title: '未渲染粗剪盒',
+    quote: '七十小时的素材库，已经足够支撑整部成片。',
+  },
+  {
+    id: 'keepsake-eri-100h',
+    chapterId: 'eri-ch10-midnight-skyline-100h',
+    packId: 'eri',
+    milestoneLabel: '100h',
+    title: '午夜场胶片票',
+    quote: '投影光束里的尘埃飘得很慢，整座城市像为我们包了午夜场。',
+  },
+  {
+    id: 'keepsake-night-lamps',
+    chapterId: 'hidden-night-lamps',
+    packId: 'shared',
+    milestoneLabel: '隐藏',
+    title: '深夜双灯签',
+    quote: '一暖一冷两束灯，在深夜腾出一间秘密自习室。',
+  },
+];

@@ -42,6 +42,8 @@ export interface PerPackVoiceOverride {
   style?: string;
   refAudioPath?: string;
   refText?: string;
+  /** When explicitly false, this character inherits global voice/pitch/rate instead of overriding */
+  useOverride?: boolean;
 }
 
 export interface VoiceSettings {
@@ -66,6 +68,8 @@ export interface VoiceSettings {
   pitch?: string;
   /** Per-character voice & emotion tuning overrides keyed by CompanionPackId */
   perPackVoice?: Record<string, PerPackVoiceOverride>;
+  /** Master toggle for per-character independent voice tuning (defaults to true) */
+  useIndependentPackVoice?: boolean;
   /** Enable emotion style injection (SSML style / instruct / vendor params) */
   enableEmotionStyle?: boolean;
   /** Split long lines into sentence chunks and prefetch next sentence */
@@ -117,7 +121,8 @@ export type BuiltinLofiTrackId =
   | 'rainy-jazz'
   | 'midnight-tape'
   | 'morning-matcha'
-  | 'starlit-ballad';
+  | 'starlit-ballad'
+  | 'autumn-twilight';
 export type MusicRepeatMode = 'list' | 'single' | 'shuffle';
 export type BuiltinBackgroundId =
   | 'none'
@@ -154,6 +159,8 @@ export interface FocusSession {
   linkedTodoId?: string;
 }
 
+export type StoryUnlockNoticeMode = 'instant' | 'after-round' | 'silent';
+
 export interface SpaceSettings {
   theme: SpaceTheme;
   themeAutoMode: ThemeAutoMode;
@@ -176,6 +183,16 @@ export interface SpaceSettings {
   deskPropStates?: Record<string, string>;
   /** Optional AI character-card dynamic dialogue settings */
   ai?: AiDialogueSettings;
+  /** Hide locked story chapter titles & CG tags to prevent spoilers */
+  storySpoilerShield?: boolean;
+  /** When to surface story / milestone unlock notices */
+  storyUnlockNoticeMode?: StoryUnlockNoticeMode;
+  /** Gentle immersion mode: hide hard hours/countdown numbers in progress banners */
+  gentleNoNumberMode?: boolean;
+  /** Timestamp (ms) of last active session for leave-and-return continuity greetings */
+  lastActiveAt?: number;
+  /** Story keepsake IDs manually hidden by the user from the desk badge */
+  hiddenStoryKeepsakes?: string[];
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';
@@ -203,6 +220,15 @@ export interface AmbienceAsset {
 
 export type AmbienceAssetMeta = Omit<AmbienceAsset, 'blob'>;
 
+export interface SceneSoundMemory {
+  presetId: AmbiencePresetId;
+  ambientPlaying: boolean;
+  ambientVolume: number;
+  musicPlaying: boolean;
+  musicVolume: number;
+  musicTrackId?: string | null;
+}
+
 export interface AmbienceSettings {
   presetId: AmbiencePresetId;
   builtinImageId: BuiltinBackgroundId;
@@ -223,6 +249,10 @@ export interface AmbienceSettings {
   speechVolume: number;
   /** Audio Ducking ratio (0..1) when companion voice speaks */
   duckingRatio: number;
+  /** When false, keep natural ambient soundscape steady while only ducking Lo-Fi music */
+  duckAmbient?: boolean;
+  /** User-saved soundscape mix presets keyed by window scene ID */
+  sceneSoundMemories?: Partial<Record<BuiltinBackgroundId, SceneSoundMemory>>;
   backgroundOpacity: number;
   backgroundBlur: number;
   interactiveBackground: boolean;

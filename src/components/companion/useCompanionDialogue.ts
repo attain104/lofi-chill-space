@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   pickBreakDialogue,
   pickContextualChat,
+  pickMemoryEchoDialogue,
   type CompanionDialogue,
   type DialogueChoice,
 } from '../../config/companionDialogues';
@@ -26,6 +27,7 @@ interface UseCompanionDialogueOptions {
   presetId: AmbiencePresetId;
   sceneId: BuiltinBackgroundId;
   musicPlaying: boolean;
+  todayPomodoros?: number;
   weatherLabel?: string | null;
   whisperEvent: CompanionDialogue | null;
   onTriggerMotion: (type: RigMotionType) => void;
@@ -41,6 +43,7 @@ export function useCompanionDialogue({
   presetId,
   sceneId,
   musicPlaying,
+  todayPomodoros = 0,
   weatherLabel = null,
   whisperEvent,
   onTriggerMotion,
@@ -104,12 +107,18 @@ export function useCompanionDialogue({
         sticky: boolean;
         autoHideMs: number;
         force?: boolean;
+        voiceMode?: 'default' | 'force' | 'silent';
         emotion?: VoiceEmotion;
       },
     ) => {
       const vs = voiceSettingsRef.current;
       const shouldUseVoice =
-        Boolean(options.force) || (vs.enabled && vs.autoSpeakBubbles && vs.provider !== 'off');
+        options.voiceMode === 'silent'
+          ? false
+          : Boolean(options.force) ||
+            (vs.enabled &&
+              vs.provider !== 'off' &&
+              (vs.autoSpeakBubbles || options.voiceMode === 'force'));
       const resolvedEmotion: VoiceEmotion =
         options.emotion ?? (packId === 'eri' ? 'cool' : 'warm');
 
@@ -129,16 +138,18 @@ export function useCompanionDialogue({
 
         if (!options.sticky) {
           clearAutoHide();
+          // Long safety cap (60s) prevents multi-sentence streaming speech from hiding mid-sentence;
+          // onEnd still closes the bubble cleanly 2.8s after speech finishes.
           bubbleAutoHideRef.current = window.setTimeout(() => {
             setActiveBubble(null);
             setReplyText(null);
             onAiExpression?.(null);
-          }, Math.max(options.autoHideMs, 14_000));
+          }, Math.max(options.autoHideMs, 60_000));
         }
 
         void voiceEngine
           .speak(text, effectiveSettings, {
-            force: options.force,
+            force: Boolean(options.force || options.voiceMode === 'force'),
             packId,
             emotion: resolvedEmotion,
             allowBrowserFallback: true,
@@ -159,6 +170,14 @@ export function useCompanionDialogue({
             // If playback was blocked (e.g., before first click), still animate lips softly
             if (!res.ok && res.source !== 'skipped') {
               pulseSpeaking(Math.min(3400, Math.max(1600, text.length * 65)));
+              if (!options.sticky) {
+                clearAutoHide();
+                bubbleAutoHideRef.current = window.setTimeout(() => {
+                  setActiveBubble(null);
+                  setReplyText(null);
+                  onAiExpression?.(null);
+                }, options.autoHideMs);
+              }
             }
           });
         return;
@@ -188,7 +207,12 @@ export function useCompanionDialogue({
       setActiveBubble(dialogue);
       setReplyText(null);
       setBubbleSticky(sticky);
-      speakBubbleLine(dialogue.text, { sticky, autoHideMs, emotion });
+      speakBubbleLine(dialogue.text, {
+        sticky,
+        autoHideMs,
+        voiceMode: dialogue.voiceMode,
+        emotion,
+      });
     },
     [clearAutoHide, speakBubbleLine],
   );
@@ -203,7 +227,9 @@ export function useCompanionDialogue({
       const ai = aiSettingsRef.current;
       const shouldUseAi =
         Boolean(ai?.enabled) &&
-        (trigger === 'chat' || (trigger === 'break' && ai?.autoTriggerOnBreak !== false));
+        (trigger === 'chat' ||
+          (trigger === 'break' && ai?.autoTriggerOnBreak !== false) ||
+          (trigger === 'focus-complete' && ai?.autoTriggerOnFocusComplete !== false));
 
       if (!shouldUseAi) {
         onAiExpression?.(null);
@@ -227,7 +253,7 @@ export function useCompanionDialogue({
           sceneId,
           weatherLabel,
           activeTodoTitle,
-          todayPomodoros: bond.completedPomodoros,
+          todayPomodoros,
           bondLevel: bond.bondLevel,
         },
         ai,
@@ -240,7 +266,13 @@ export function useCompanionDialogue({
         onTriggerMotion(res.dialogue.motion);
         const aiBubble: CompanionDialogue = {
           id: `ai-${Date.now()}`,
-          tag: res.dialogue.tag || (trigger === 'break' ? '小憩随聊' : 'AI 伴学'),
+          tag:
+            res.dialogue.tag ||
+            (trigger === 'break'
+              ? '小憩随聊'
+              : trigger === 'focus-complete'
+                ? '本轮收获'
+                : 'AI 伴学'),
           text: res.dialogue.text,
         };
         showBubble(aiBubble, sticky, autoHideMs, res.dialogue.voiceEmotion);
@@ -250,7 +282,7 @@ export function useCompanionDialogue({
       onAiExpression?.(null);
       showBubble(fallback(), sticky, autoHideMs);
     },
-    [packId, theme, sceneId, weatherLabel, onAiExpression, onTriggerMotion, showBubble],
+    [packId, theme, sceneId, weatherLabel, todayPomodoros, onAiExpression, onTriggerMotion, showBubble],
   );
 
   // Immediately clear timers, stop voice, and reset bubble when companion becomes hidden
@@ -310,13 +342,23 @@ export function useCompanionDialogue({
     }
   }, [visible, isBreakActive, packId, tryAiDialogue, clearAutoHide, onTriggerMotion, onAiExpression]);
 
-  // Surface external whisper events (focus start / To-Do completed / prop click / schedule)
+  // Surface external whisper events (focus start / focus complete / To-Do completed / prop click / schedule)
   useEffect(() => {
     if (!visible || !whisperEvent) return;
+    if (
+      whisperEvent.triggerKind === 'focus-complete' &&
+      aiSettingsRef.current?.enabled &&
+      aiSettingsRef.current?.autoTriggerOnFocusComplete !== false
+    ) {
+      void tryAiDialogue('focus-complete', () => whisperEvent, false, 7000);
+      onTriggerMotion('nod');
+      return;
+    }
     onAiExpression?.(null);
-    showBubble(whisperEvent, false, 5200);
+    const isSchedule = Boolean(whisperEvent.scheduleId);
+    showBubble(whisperEvent, isSchedule, isSchedule ? 20_000 : 5600);
     onTriggerMotion('nod');
-  }, [visible, whisperEvent, showBubble, onTriggerMotion, onAiExpression]);
+  }, [visible, whisperEvent, showBubble, tryAiDialogue, onTriggerMotion, onAiExpression]);
 
   useEffect(() => {
     return () => {
@@ -338,15 +380,25 @@ export function useCompanionDialogue({
     }
     void tryAiDialogue(
       'chat',
-      () =>
-        pickContextualChat({
+      () => {
+        if (Math.random() < 0.3) {
+          const echo = pickMemoryEchoDialogue({
+            packId,
+            storyChoices: useBondStore.getState().progress.storyChoices,
+            sceneId,
+            excludeId: lastTopicIdRef.current,
+          });
+          if (echo) return echo;
+        }
+        return pickContextualChat({
           theme,
           presetId,
           sceneId,
           musicPlaying,
           packId,
           excludeId: lastTopicIdRef.current,
-        }),
+        });
+      },
       false,
       12_000,
     );

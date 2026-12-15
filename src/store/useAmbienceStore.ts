@@ -10,7 +10,9 @@ import type {
   AmbienceAssetMeta,
   AmbiencePresetId,
   AmbienceSettings,
+  BuiltinBackgroundId,
   MusicRepeatMode,
+  SceneSoundMemory,
 } from '../types';
 import { useBondStore } from './useBondStore';
 
@@ -31,6 +33,8 @@ export const DEFAULT_AMBIENCE_SETTINGS: AmbienceSettings = {
   musicVolume: 0.35,
   speechVolume: 0.9,
   duckingRatio: 0.3,
+  duckAmbient: false,
+  sceneSoundMemories: {},
   backgroundOpacity: 0.92,
   backgroundBlur: 0,
   interactiveBackground: true,
@@ -57,6 +61,24 @@ interface AmbienceStoreState {
   nextMusicTrack: (fromAutoEnd?: boolean) => void;
   prevMusicTrack: () => void;
   cycleMusicRepeatMode: () => void;
+  saveSceneSoundMemory: (sceneId: BuiltinBackgroundId) => void;
+  clearSceneSoundMemory: (sceneId: BuiltinBackgroundId) => void;
+  applySceneSoundMemoryIfSaved: (sceneId: BuiltinBackgroundId) => boolean;
+}
+
+export function isMusicTrackUnlocked(
+  track: ReturnType<typeof buildMusicPlaylist>[number],
+  progress: ReturnType<typeof useBondStore.getState>['progress'],
+): boolean {
+  if (!track.unlockLevel && !track.unlockMilestoneId) return true;
+  if ((progress.unlockedTracks ?? []).includes(track.id)) return true;
+  if (track.unlockMilestoneId && (progress.unlockedMilestones ?? []).includes(track.unlockMilestoneId)) {
+    return true;
+  }
+  if (track.unlockLevel && progress.bondLevel >= track.unlockLevel) {
+    return true;
+  }
+  return false;
 }
 
 export const useAmbienceStore = create<AmbienceStoreState>()(
@@ -170,9 +192,9 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
 
       nextMusicTrack: (fromAutoEnd = false) => {
         const { settings, customMusicTracks } = get();
-        const bondLevel = useBondStore.getState().progress.bondLevel;
-        const playlist = buildMusicPlaylist(customMusicTracks).filter(
-          (t) => !t.unlockLevel || bondLevel >= t.unlockLevel,
+        const bondProgress = useBondStore.getState().progress;
+        const playlist = buildMusicPlaylist(customMusicTracks).filter((t) =>
+          isMusicTrackUnlocked(t, bondProgress),
         );
         if (playlist.length === 0) return;
 
@@ -205,9 +227,9 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
 
       prevMusicTrack: () => {
         const { settings, customMusicTracks } = get();
-        const bondLevel = useBondStore.getState().progress.bondLevel;
-        const playlist = buildMusicPlaylist(customMusicTracks).filter(
-          (t) => !t.unlockLevel || bondLevel >= t.unlockLevel,
+        const bondProgress = useBondStore.getState().progress;
+        const playlist = buildMusicPlaylist(customMusicTracks).filter((t) =>
+          isMusicTrackUnlocked(t, bondProgress),
         );
         if (playlist.length === 0) return;
 
@@ -237,6 +259,57 @@ export const useAmbienceStore = create<AmbienceStoreState>()(
             settings: { ...state.settings, musicRepeatMode: next },
           };
         }),
+
+      saveSceneSoundMemory: (sceneId) =>
+        set((state) => {
+          const s = state.settings;
+          const mem: SceneSoundMemory = {
+            presetId: s.presetId,
+            ambientPlaying: s.ambientPlaying,
+            ambientVolume: s.ambientVolume,
+            musicPlaying: s.musicPlaying,
+            musicVolume: s.musicVolume,
+            musicTrackId: s.musicTrackId,
+          };
+          return {
+            settings: {
+              ...s,
+              sceneSoundMemories: {
+                ...(s.sceneSoundMemories ?? {}),
+                [sceneId]: mem,
+              },
+            },
+          };
+        }),
+
+      clearSceneSoundMemory: (sceneId) =>
+        set((state) => {
+          const nextMemories = { ...(state.settings.sceneSoundMemories ?? {}) };
+          delete nextMemories[sceneId];
+          return {
+            settings: {
+              ...state.settings,
+              sceneSoundMemories: nextMemories,
+            },
+          };
+        }),
+
+      applySceneSoundMemoryIfSaved: (sceneId) => {
+        const mem = get().settings.sceneSoundMemories?.[sceneId];
+        if (!mem) return false;
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            presetId: mem.presetId,
+            ambientPlaying: mem.ambientPlaying,
+            ambientVolume: mem.ambientVolume,
+            musicPlaying: mem.musicPlaying,
+            musicVolume: mem.musicVolume,
+            ...(mem.musicTrackId ? { musicTrackId: mem.musicTrackId } : {}),
+          },
+        }));
+        return true;
+      },
     }),
     {
       name: 'chillspace-ambience-settings',

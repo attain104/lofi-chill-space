@@ -361,6 +361,7 @@ export interface SpeakResult {
 export interface ResolvedVoiceConfig {
   settings: VoiceSettings;
   packId?: CompanionPackId;
+  usedPackOverride: boolean;
   emotion: VoiceEmotion;
   pitch: string;
   edgeStyle?: string;
@@ -426,7 +427,11 @@ export function resolveEffectiveVoiceSettings(
   packId?: CompanionPackId,
   emotion?: VoiceEmotion,
 ): ResolvedVoiceConfig {
-  const packOverride = packId ? settings.perPackVoice?.[packId] : undefined;
+  const rawPackOverride = packId ? settings.perPackVoice?.[packId] : undefined;
+  const allowPackOverride =
+    settings.useIndependentPackVoice !== false && rawPackOverride?.useOverride !== false;
+  const packOverride = allowPackOverride ? rawPackOverride : undefined;
+  const usedPackOverride = Boolean(packOverride);
   const resolvedPitch = (packOverride?.pitch || settings.pitch || '+0Hz').trim() || '+0Hz';
   const resolvedRate =
     typeof packOverride?.rate === 'number' && Number.isFinite(packOverride.rate)
@@ -471,6 +476,7 @@ export function resolveEffectiveVoiceSettings(
   return {
     settings: effectiveSettings,
     packId,
+    usedPackOverride,
     emotion: resolvedEmotion,
     pitch: resolvedPitch,
     edgeStyle,
@@ -479,6 +485,32 @@ export function resolveEffectiveVoiceSettings(
     refAudioPath: packOverride?.refAudioPath?.trim() || undefined,
     refText: packOverride?.refText?.trim() || undefined,
   };
+}
+
+/**
+ * Produces a concise human-readable provenance badge showing exactly which
+ * voice/pitch/rate settings are active for a character (prevents invisible override confusion).
+ */
+export function describeEffectiveVoiceSource(
+  settings: VoiceSettings,
+  packId?: CompanionPackId,
+  emotion?: VoiceEmotion,
+): string {
+  const resolved = resolveEffectiveVoiceSettings(settings, packId, emotion);
+  const charLabel = packId === 'eri' ? '绘里' : '小屿';
+  const modeLabel = resolved.usedPackOverride ? '独立声线' : '继承全局';
+  const providerLabel =
+    resolved.settings.provider === 'edge'
+      ? (EDGE_VOICE_PRESETS.find((p) => p.id === resolved.settings.edgeVoice)?.label.split(' · ')[0] ??
+        resolved.settings.edgeVoice)
+      : resolved.settings.provider === 'browser'
+        ? '系统内置'
+        : resolved.settings.customVoice || '自定义接口';
+  const rateText = `${resolved.settings.rate.toFixed(2)}x`;
+  if (resolved.settings.provider === 'edge') {
+    return `${charLabel} · ${modeLabel} · ${providerLabel} (${resolved.pitch} / ${rateText})`;
+  }
+  return `${charLabel} · ${modeLabel} · ${providerLabel} (${rateText})`;
 }
 
 export function formatEdgeRate(rate: number): string {
@@ -492,6 +524,17 @@ export interface VoiceCacheKeyExtras {
   style?: string;
   pitch?: string;
   refAudioPath?: string;
+  refText?: string;
+  instruct?: string;
+}
+
+function shortFnvHash(raw: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
 }
 
 export function buildVoiceCacheKey(
@@ -505,6 +548,8 @@ export function buildVoiceCacheKey(
   const styleTag = (extras?.style || '').trim();
   const emotionTag = extras?.emotion && extras.emotion !== 'neutral' ? extras.emotion : '';
   const refTag = (extras?.refAudioPath || '').trim();
+  const refTextTag = (extras?.refText || '').trim();
+  const instructTag = (extras?.instruct || '').trim();
 
   if (settings.provider === 'edge') {
     const suffix =
@@ -516,8 +561,12 @@ export function buildVoiceCacheKey(
   const ep = settings.customEndpoint.trim();
   const model = settings.customModel.trim();
   const voice = settings.customVoice.trim();
+  const tpl = (settings.customBodyTemplate || '').trim();
+  const tplHash = tpl ? `|t=${shortFnvHash(tpl)}` : '';
+  const rtHash = refTextTag ? `|rt=${shortFnvHash(refTextTag)}` : '';
+  const insHash = instructTag ? `|i=${shortFnvHash(instructTag)}` : '';
   const extraPart = emotionTag || refTag ? `|e=${emotionTag}|r=${refTag}` : '';
-  return `v1|${settings.provider}|${ep}|${model}|${voice}|${rateTag}${extraPart}|${normalized}`;
+  return `v1|${settings.provider}|${ep}|${model}|${voice}|${rateTag}${extraPart}${tplHash}${rtHash}${insHash}|${normalized}`;
 }
 
 export function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -584,6 +633,26 @@ export function buildStaticStoryClipUrl(clip: StoryClipRef): string {
   return `/audio/story/${encodeURIComponent(clip.packId)}/${encodeURIComponent(clip.chapterId)}/${clip.lineIndex}.mp3`;
 }
 
+const TTS_FETCH_TIMEOUT_MS = 30_000;
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), TTS_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('语音合成请求超时（>30s），请稍后重试');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function synthesizeViaEdge(
   text: string,
   resolved: ResolvedVoiceConfig,
@@ -605,7 +674,7 @@ async function synthesizeViaEdge(
     return invoke<TtsAudioPayload>('synthesize_edge_tts', { req: payload });
   }
 
-  const res = await fetch('/__tts/edge', {
+  const res = await fetchWithTimeout('/__tts/edge', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -647,7 +716,7 @@ async function synthesizeViaHttp(
     return invoke<TtsAudioPayload>('synthesize_http_tts', { req: payload });
   }
 
-  const res = await fetch('/__tts/http', {
+  const res = await fetchWithTimeout('/__tts/http', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -755,6 +824,8 @@ class VoiceEngine {
       style: resolved.edgeStyle,
       pitch: resolved.pitch,
       refAudioPath: resolved.refAudioPath,
+      refText: resolved.refText,
+      instruct: resolved.instruct,
     });
 
     const cached = await getCachedVoiceClip(cacheKey);
@@ -809,6 +880,9 @@ class VoiceEngine {
       }
       if (staticBlob) {
         const played = await this.playAudioBlob(staticBlob, mySeq, options);
+        if (mySeq !== this.seq) {
+          return { ok: false, source: 'skipped' };
+        }
         return played
           ? { ok: true, source: 'static' }
           : { ok: false, source: 'static', error: this.state.lastError ?? undefined };
@@ -836,6 +910,8 @@ class VoiceEngine {
       style: resolved.edgeStyle,
       pitch: resolved.pitch,
       refAudioPath: resolved.refAudioPath,
+      refText: resolved.refText,
+      instruct: resolved.instruct,
     });
 
     // 1) Try local IndexedDB cache first (0ms offline playback)
@@ -845,6 +921,9 @@ class VoiceEngine {
     }
     if (cached && cached.blob.size > 0) {
       const played = await this.playAudioBlob(cached.blob, mySeq, options);
+      if (mySeq !== this.seq) {
+        return { ok: false, source: 'skipped' };
+      }
       if (played) {
         return { ok: true, source: 'cache' };
       }
@@ -879,6 +958,9 @@ class VoiceEngine {
       this.setState({ loading: false });
 
       const played = await this.playAudioBlob(blob, mySeq, options);
+      if (mySeq !== this.seq) {
+        return { ok: false, source: 'skipped' };
+      }
       const source = resolved.settings.provider === 'edge' ? 'edge' : 'http';
       return played
         ? { ok: true, source }
@@ -1054,7 +1136,7 @@ class VoiceEngine {
           options.onEnd?.();
         }
       });
-      return true;
+      return mySeq === this.seq;
     } catch (err) {
       if (mySeq === this.seq) {
         const message =

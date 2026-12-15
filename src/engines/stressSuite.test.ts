@@ -71,6 +71,10 @@ const hoistedMocks = vi.hoisted(() => {
     upsertSession: vi.fn(async (session: FocusSession) => {
       persistedSessions.push({ ...session });
     }),
+    deleteSession: vi.fn(async (sessionId: string) => {
+      const idx = persistedSessions.findIndex((s) => s.sessionId === sessionId);
+      if (idx >= 0) persistedSessions.splice(idx, 1);
+    }),
     listAchievementRecords: vi.fn(async () => Array.from(achievementRecords.values())),
     upsertAchievementRecords: vi.fn(async (items: AchievementRecord[]) => {
       for (const item of items) {
@@ -100,6 +104,7 @@ vi.mock('../db/database', () => ({
 
 vi.mock('../db', () => ({
   upsertSession: hoistedMocks.upsertSession,
+  deleteSession: hoistedMocks.deleteSession,
   listAchievementRecords: hoistedMocks.listAchievementRecords,
   upsertAchievementRecords: hoistedMocks.upsertAchievementRecords,
   getCachedVoiceClip: hoistedMocks.getCachedVoiceClip,
@@ -472,15 +477,16 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
 
         const crossMidnightSnap = tracker.getSnapshot().activeSession;
         expect(crossMidnightSnap).not.toBeNull();
-        expect(crossMidnightSnap?.date).toBe('2026-12-31');
-        expect(crossMidnightSnap?.durationSec).toBe(20);
+        // Midnight rollover cleanly splits pre-midnight 10s onto 2026-12-31 and continues on 2027-01-01
+        expect(crossMidnightSnap?.date).toBe('2027-01-01');
+        expect(crossMidnightSnap?.durationSec).toBe(10);
 
-        // Advance another 10s to hit 30s heartbeat and seal
+        // Advance another 10s on 2027-01-01 and flush
         vi.advanceTimersByTime(10_000);
         await tracker.flush(true);
-        const session2026: FocusSession = { ...tracker.getSnapshot().activeSession! };
-        expect(session2026.durationSec).toBe(30);
-        expect(session2026.date).toBe('2026-12-31');
+        const postMidnightSlice: FocusSession = { ...tracker.getSnapshot().activeSession! };
+        expect(postMidnightSlice.durationSec).toBe(20);
+        expect(postMidnightSlice.date).toBe('2027-01-01');
       } finally {
         await tracker.dispose();
       }
@@ -500,16 +506,22 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
         await tracker2027.dispose();
       }
 
-      // 3) Analytics across year boundary preserves every second
-      const saved2026 = hoistedMocks.persistedSessions.find((s) => s.date === '2026-12-31' && s.durationSec === 30);
+      // 3) Analytics across year boundary preserves every second across both days
+      const saved2026 = hoistedMocks.persistedSessions.find(
+        (s) => s.date === '2026-12-31' && s.durationSec === 10,
+      );
+      const saved2027Continuation = hoistedMocks.persistedSessions.find(
+        (s) => s.date === '2027-01-01' && s.durationSec === 20,
+      );
       expect(saved2026).toBeDefined();
+      expect(saved2027Continuation).toBeDefined();
 
       const analytics = computeFocusAnalytics(
-        [saved2026!, session2027],
+        [saved2026!, saved2027Continuation!, session2027],
         new Date(2027, 0, 1, 0, 5, 0),
       );
       expect(analytics.totalDurationSec).toBe(75);
-      expect(analytics.todayDurationSec).toBe(45);
+      expect(analytics.todayDurationSec).toBe(65);
       expect(analytics.activeDaysAllTime).toBe(2);
       expect(analytics.monthLabel).toBe('2027 年 1 月');
       expect(analytics.monthlyActiveDays).toBe(1);
@@ -517,12 +529,12 @@ describe('Wave 3 Stress Suite: Timer, Overflow, Scale, Backup, AI/Voice & Plugin
       expect(analytics.dailySeries[12]).toMatchObject({
         date: '2026-12-31',
         label: '12/31',
-        totalSec: 30,
+        totalSec: 10,
       });
       expect(analytics.dailySeries[13]).toMatchObject({
         date: '2027-01-01',
         label: '1/1',
-        totalSec: 45,
+        totalSec: 65,
       });
     });
 

@@ -87,6 +87,7 @@ pub fn run() {
             pet::set_pet_size,
             pet::broadcast_pet_snapshot,
             pet::emit_pet_command,
+            pet::pet_window_ready,
             scheduler::sync_scheduler_state
         ])
         .setup(|app| {

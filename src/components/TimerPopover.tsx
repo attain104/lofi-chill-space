@@ -17,10 +17,11 @@ import {
   formatFocusHoursCompact,
   formatRemainingCountdown,
   getNextMilestoneProgress,
+  getPost100hCycleInfo,
 } from '../config/milestones';
 import type { ThemePalette } from '../config/themes';
 import { sessionTracker, type SessionSnapshot } from '../engines/sessionTracker';
-import { useBondStore, useProductivityStore, useTimerStore } from '../store';
+import { useBondStore, useProductivityStore, useSpaceStore, useTimerStore } from '../store';
 import type { ReminderStyle, TimerMode } from '../types';
 import { TomatoHarvestRow, WatercolorTomatoIcon } from './TomatoIcons';
 import { Button, IconButton, SegmentedControl, Select, Stepper, Surface } from './ui';
@@ -70,9 +71,13 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
   const todos = useProductivityStore((s) => s.todos);
   const activeTodoId = useProductivityStore((s) => s.activeTodoId);
   const setActiveTodo = useProductivityStore((s) => s.setActiveTodo);
+  const creditFocus = useProductivityStore((s) => s.creditFocus);
   const openTodos = useMemo(() => todos.filter((t) => !t.completed), [todos]);
 
   const bondProgress = useBondStore((s) => s.progress);
+  const gentleNoNumber = useSpaceStore((s) => s.settings.gentleNoNumberMode ?? false);
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<TimerMode | null>(null);
+
   const milestoneNext = useMemo(
     () =>
       getNextMilestoneProgress(
@@ -82,6 +87,22 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
       ),
     [bondProgress.verifiedFocusSec, bondProgress.unlockedMilestones, settings.pomodoroMinutes],
   );
+  const post100h = useMemo(
+    () => getPost100hCycleInfo(bondProgress.verifiedFocusSec ?? 0),
+    [bondProgress.verifiedFocusSec],
+  );
+
+  const isTimerActiveLock = status === 'running' || status === 'paused';
+
+  const handleRequestModeChange = (nextMode: TimerMode) => {
+    if (nextMode === settings.mode) return;
+    if (status === 'running' && elapsedSec >= 5) {
+      setPendingModeSwitch(nextMode);
+      return;
+    }
+    setPendingModeSwitch(null);
+    setMode(nextMode);
+  };
 
   const todoOptions = useMemo(
     () => [
@@ -136,7 +157,7 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
 
         <SegmentedControl
           value={settings.mode}
-          onChange={setMode}
+          onChange={handleRequestModeChange}
           options={MODE_OPTIONS.map((m) => ({ value: m.value, label: m.label }))}
           variant="groove"
           size="md"
@@ -144,6 +165,36 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
           aria-label="计时模式"
           className="mb-2.5"
         />
+
+        {pendingModeSwitch && (
+          <div className="mb-3 rounded-ctl border border-accent/60 bg-selected p-2.5 space-y-2 text-[11px]">
+            <p className="text-ink leading-relaxed">
+              当前已运行 {formatMMSS(elapsedSec)}，切换至「
+              {MODE_OPTIONS.find((m) => m.value === pendingModeSwitch)?.label}
+              」将结束本轮计时。确定切换吗？
+            </p>
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setPendingModeSwitch(null)}
+              >
+                继续当前
+              </Button>
+              <Button
+                variant="primary"
+                size="xs"
+                onClick={() => {
+                  const target = pendingModeSwitch;
+                  setPendingModeSwitch(null);
+                  setMode(target);
+                }}
+              >
+                确认切换
+              </Button>
+            </div>
+          </div>
+        )}
 
         <p className="text-[11px] mb-4 text-muted">
           {MODE_OPTIONS.find((m) => m.value === settings.mode)?.desc}
@@ -182,7 +233,15 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
                     开始
                   </Button>
                 ) : status === 'running' ? (
-                  <Button variant="outline" size="sm" leading={Pause} onClick={pauseTimer}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leading={Pause}
+                    onClick={() => {
+                      const credited = pauseTimer();
+                      if (credited > 0) creditFocus(credited);
+                    }}
+                  >
                     暂停
                   </Button>
                 ) : (
@@ -203,33 +262,42 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
             </div>
 
             {settings.mode === 'pomodoro' ? (
-              <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-edge text-xs">
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] text-muted">专注时长</span>
-                  <Stepper
-                    value={settings.pomodoroMinutes}
-                    min={1}
-                    max={120}
-                    step={1}
-                    unit="分"
-                    label="专注时长"
-                    onChange={(v) => updateSettings({ pomodoroMinutes: v })}
-                    className="w-full justify-between"
-                  />
+              <div className="space-y-1.5 pt-2.5 border-t border-edge text-xs">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] text-muted">专注时长</span>
+                    <Stepper
+                      value={settings.pomodoroMinutes}
+                      min={1}
+                      max={120}
+                      step={1}
+                      unit="分"
+                      label="专注时长"
+                      disabled={isTimerActiveLock}
+                      onChange={(v) => updateSettings({ pomodoroMinutes: v })}
+                      className="w-full justify-between"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] text-muted">休息时长</span>
+                    <Stepper
+                      value={settings.breakMinutes}
+                      min={1}
+                      max={45}
+                      step={1}
+                      unit="分"
+                      label="休息时长"
+                      disabled={isTimerActiveLock}
+                      onChange={(v) => updateSettings({ breakMinutes: v })}
+                      className="w-full justify-between"
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] text-muted">休息时长</span>
-                  <Stepper
-                    value={settings.breakMinutes}
-                    min={1}
-                    max={45}
-                    step={1}
-                    unit="分"
-                    label="休息时长"
-                    onChange={(v) => updateSettings({ breakMinutes: v })}
-                    className="w-full justify-between"
-                  />
-                </div>
+                {isTimerActiveLock && (
+                  <p className="text-[10px] text-muted">
+                    本轮计时进行中已锁定当前时长，重置后可调整。
+                  </p>
+                )}
               </div>
             ) : (
               <div className="pt-2.5 border-t border-edge text-xs space-y-2.5">
@@ -242,6 +310,7 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
                     step={1}
                     unit="分"
                     label="目标提示时长"
+                    disabled={isTimerActiveLock}
                     onChange={(v) => updateSettings({ stopwatchGoalMinutes: v })}
                   />
                 </div>
@@ -272,12 +341,12 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-medium text-ink">
               <Gift className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
-              下一解锁预告
+              {post100h.reached100h ? post100h.title : '下一解锁预告'}
             </span>
             <span className="font-mono text-[10.5px] tabular-nums text-accent-ink">
               {milestoneNext.next
                 ? `${milestoneNext.next.hoursLabel} · ${milestoneNext.next.title}`
-                : '100h 全程达成'}
+                : `${post100h.nextTargetHours}h 余韵纪念`}
             </span>
           </div>
 
@@ -285,22 +354,35 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
             <div
               className="h-full rounded-full transition-all duration-500 bg-accent"
               // keep: dynamic — next milestone progress width
-              style={{ width: `${Math.max(4, Math.round(milestoneNext.ratio * 100))}%` }}
+              style={{
+                width: `${Math.max(
+                  4,
+                  Math.round(
+                    (post100h.reached100h ? post100h.ratio : milestoneNext.ratio) * 100,
+                  ),
+                )}%`,
+              }}
             />
           </div>
 
           {milestoneNext.next ? (
             <>
-              <div className="text-[11px] text-ink leading-snug">
-                距离解锁「{milestoneNext.next.title}」还差{' '}
-                <span className="font-mono font-medium tabular-nums text-accent-ink">
-                  {formatRemainingCountdown(milestoneNext.remainingSec)}
-                </span>
-                {' / 约 '}
-                <span className="font-mono font-medium tabular-nums text-accent-ink">
-                  {milestoneNext.remainingPomodoros} 颗番茄
-                </span>
-              </div>
+              {gentleNoNumber ? (
+                <div className="text-[11px] text-ink leading-snug">
+                  正在安静靠近「{milestoneNext.next.title}」，享受当下的窗前时光就好。
+                </div>
+              ) : (
+                <div className="text-[11px] text-ink leading-snug">
+                  距离解锁「{milestoneNext.next.title}」还差{' '}
+                  <span className="font-mono font-medium tabular-nums text-accent-ink">
+                    {formatRemainingCountdown(milestoneNext.remainingSec)}
+                  </span>
+                  {' / 约 '}
+                  <span className="font-mono font-medium tabular-nums text-accent-ink">
+                    {milestoneNext.remainingPomodoros} 颗番茄
+                  </span>
+                </div>
+              )}
 
               {milestoneNext.rewardPreview.length > 0 && (
                 <div className="flex flex-wrap gap-1">
@@ -316,13 +398,16 @@ export function TimerPopover({ palette, todayPomodoros = 0, onClose }: TimerPopo
               )}
 
               <p className="text-[10px] leading-relaxed text-muted">
-                完成完整番茄钟享 {FOCUS_PROGRESSION_CONFIG.pomodoroMultiplier}× 进度加速，比后台静默挂机更高效推进解锁。
+                {gentleNoNumber
+                  ? '伴着轻柔番茄节律前行，新窗景与剧情会悄然来到书桌边。'
+                  : `完成完整番茄钟享 ${FOCUS_PROGRESSION_CONFIG.pomodoroMultiplier}× 进度加速，比后台静默挂机更高效推进解锁。`}
               </p>
             </>
           ) : (
             <p className="text-[11px] text-muted">
-              已解锁 0h → 100h 全部主线里程碑（累计有效专注{' '}
-              {formatFocusHoursCompact(bondProgress.verifiedFocusSec ?? 0)}），欢迎探索隐藏短篇。
+              {gentleNoNumber
+                ? `已走完百时主线，正在续写「${post100h.title}」的窗前日常。`
+                : `已达成 100h 里程碑（累计 ${formatFocusHoursCompact(bondProgress.verifiedFocusSec ?? 0)}），距 ${post100h.nextTargetHours}h 余韵节点还差 ${formatRemainingCountdown(post100h.remainingSec)}。`}
             </p>
           )}
         </div>

@@ -6,7 +6,7 @@ import {
 } from '../engines/achievementEngine';
 import { computeFocusAnalytics, type FocusAnalytics } from '../engines/analyticsEngine';
 import { sessionTracker } from '../engines/sessionTracker';
-import { useBondStore } from '../store';
+import { useBondStore, useSpaceStore } from '../store';
 
 export interface InsightsSyncResult {
   analytics: FocusAnalytics | null;
@@ -45,10 +45,17 @@ export function useInsightsSync(loading: boolean): InsightsSyncResult {
       sessions: mergedSessions,
     });
 
+    const noticeMode = useSpaceStore.getState().settings.storyUnlockNoticeMode ?? 'instant';
     setAnalytics(nextAnalytics);
     setAchievements(evaluated);
-    void syncFocusMinutes(nextAnalytics.totalDurationSec);
-    void evaluateProgressFromSessions(mergedSessions);
+    void syncFocusMinutes(
+      nextAnalytics.totalDurationSec,
+      noticeMode === 'instant' ? undefined : { noticeMode },
+    );
+    void evaluateProgressFromSessions(
+      mergedSessions,
+      noticeMode === 'instant' ? undefined : { noticeMode },
+    );
     if (newlyUnlocked.length > 0) {
       setToastQueue((prev) => [...prev, ...newlyUnlocked]);
     }

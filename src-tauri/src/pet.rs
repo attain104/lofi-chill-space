@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder,
@@ -10,13 +13,14 @@ pub const EVENT_PET_STATE_SYNC: &str = "pet-state-sync";
 pub const EVENT_PET_COMMAND: &str = "pet-command";
 
 const MAIN_WINDOW_LABEL: &str = "main";
-const PET_WINDOW_LABEL: &str = "pet";
+pub const PET_WINDOW_LABEL: &str = "pet";
 const PET_MARGIN_LOGICAL: f64 = 24.0;
 
 pub struct PetManagerState {
     pub close_behavior: Mutex<String>,
     pub pet_size: Mutex<String>,
     pub latest_snapshot: Mutex<Option<serde_json::Value>>,
+    pub pet_ready: AtomicBool,
 }
 
 impl Default for PetManagerState {
@@ -25,8 +29,15 @@ impl Default for PetManagerState {
             close_behavior: Mutex::new("pet".to_string()),
             pet_size: Mutex::new("md".to_string()),
             latest_snapshot: Mutex::new(None),
+            pet_ready: AtomicBool::new(false),
         }
     }
+}
+
+pub fn is_pet_window_ready(app: &AppHandle) -> bool {
+    app.state::<PetManagerState>()
+        .pet_ready
+        .load(Ordering::SeqCst)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,6 +203,9 @@ pub fn ensure_pet_window(app: &AppHandle) -> Result<(), String> {
 
         pet_window.show().map_err(|err| err.to_string())?;
         let _ = pet_window.set_always_on_top(true);
+        app.state::<PetManagerState>()
+            .pet_ready
+            .store(false, Ordering::SeqCst);
         true
     };
 
@@ -278,6 +292,7 @@ pub fn enter_pet_mode(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn exit_pet_mode(app: AppHandle) -> Result<(), String> {
+    let _ = crate::scheduler::drain_pending_pet_alarms(&app);
     if let Some(pet_window) = app.get_webview_window(PET_WINDOW_LABEL) {
         let _ = pet_window.hide();
     }
@@ -321,9 +336,37 @@ pub fn broadcast_pet_snapshot(
 }
 
 #[tauri::command]
+pub fn pet_window_ready(app: AppHandle) -> Result<(), String> {
+    app.state::<PetManagerState>()
+        .pet_ready
+        .store(true, Ordering::SeqCst);
+
+    let snapshot = read_latest_snapshot(&app.state::<PetManagerState>());
+    if let Some(value) = snapshot {
+        let _ = app.emit_to(PET_WINDOW_LABEL, EVENT_PET_STATE_SYNC, value);
+    }
+
+    let pending_alarms = crate::scheduler::drain_pending_pet_alarms(&app);
+    for alarm in pending_alarms {
+        let _ = app.emit_to(
+            PET_WINDOW_LABEL,
+            crate::scheduler::EVENT_SCHEDULER_ALARM,
+            alarm,
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn emit_pet_command(app: AppHandle, command: PetCommandPayload) -> Result<(), String> {
     match command.action.as_str() {
-        "open-main" => exit_pet_mode(app),
+        "open-main" => {
+            let res = exit_pet_mode(app.clone());
+            if command.payload.is_some() {
+                let _ = app.emit(EVENT_PET_COMMAND, command);
+            }
+            res
+        }
         "quit" => {
             app.exit(0);
             Ok(())

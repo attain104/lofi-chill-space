@@ -1,4 +1,4 @@
-import { Coffee, Feather, Loader2, RefreshCw, Volume2, X } from 'lucide-react';
+import { Check, Clock, Coffee, Feather, Loader2, RefreshCw, Volume2, X } from 'lucide-react';
 import {
   COMPANION_NAME,
   type CompanionDialogue,
@@ -19,6 +19,8 @@ interface CompanionBubbleProps {
   onToggleSpeak: () => void;
   onChangeTopic: () => void;
   onChooseReply: (choice: DialogueChoice) => void;
+  onCompleteSchedule?: (scheduleId: string) => void;
+  onSnoozeSchedule?: (scheduleId: string, minutes: number) => void;
   onClose: () => void;
 }
 
@@ -33,6 +35,8 @@ export function CompanionBubble({
   onToggleSpeak,
   onChangeTopic,
   onChooseReply,
+  onCompleteSchedule,
+  onSnoozeSchedule,
   onClose,
 }: CompanionBubbleProps) {
   void palette;
@@ -115,6 +119,35 @@ export function CompanionBubble({
                 {choice.label}
               </Button>
             ))}
+          </div>
+        )}
+
+        {!replyText && dialogue.scheduleId && (onCompleteSchedule || onSnoozeSchedule) && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {onCompleteSchedule && (
+              <Button
+                variant="primary"
+                size="xs"
+                leading={Check}
+                onClick={() => onCompleteSchedule(dialogue.scheduleId!)}
+                className="rounded-full"
+              >
+                标记今日完成
+              </Button>
+            )}
+            {onSnoozeSchedule && (
+              <Button
+                variant="outline"
+                size="xs"
+                leading={Clock}
+                onClick={() =>
+                  onSnoozeSchedule(dialogue.scheduleId!, dialogue.snoozeMinutes ?? 5)
+                }
+                className="rounded-full"
+              >
+                {dialogue.snoozeMinutes ?? 5} 分钟后再提醒
+              </Button>
+            )}
           </div>
         )}
 

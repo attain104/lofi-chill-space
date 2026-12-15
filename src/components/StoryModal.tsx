@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookHeart,
   BookOpen,
   CheckCircle2,
   ChevronRight,
+  Eye,
+  EyeOff,
+  History,
   Image as ImageIcon,
   Lock,
+  Play,
   Sparkles,
   Volume2,
   VolumeX,
@@ -32,12 +36,18 @@ import {
   getHiddenMilestoneById,
   getMilestoneById,
   getNextMilestoneProgress,
+  getPost100hCycleInfo,
   MILESTONE_TRACK,
 } from '../config/milestones';
 import type { ThemePalette } from '../config/themes';
 import { voiceEngine, type VoiceRuntimeState } from '../engines/voiceEngine';
 import { useBondStore, useSpaceStore, useTimerStore } from '../store';
-import type { BuiltinBackgroundId, CompanionProgress } from '../types';
+import type {
+  BuiltinBackgroundId,
+  CompanionPackId,
+  CompanionProgress,
+  VoiceEmotion,
+} from '../types';
 import { Button, cn, IconButton, SegmentedControl, Surface } from './ui';
 
 interface StoryModalProps {
@@ -119,6 +129,9 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
   const markChapterRead = useBondStore((s) => s.markChapterRead);
   const recordStoryChoice = useBondStore((s) => s.recordStoryChoice);
   const activePack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+  const spoilerShield = useSpaceStore((s) => s.settings.storySpoilerShield ?? false);
+  const gentleNoNumber = useSpaceStore((s) => s.settings.gentleNoNumberMode ?? false);
+  const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
   const pomodoroMinutes = useTimerStore((s) => s.settings.pomodoroMinutes);
 
   const [activeChapterId, setActiveChapterId] = useState<string | null>(initialChapterId);
@@ -133,9 +146,30 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
     }
   }, [initialChapterId, activePack]);
 
+  // Escape hygiene: return from chapter reader to list, or close modal when on list
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      if (activeChapterId) {
+        setActiveChapterId(null);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeChapterId, onClose]);
+
   const activeChapter = useMemo(() => getStoryChapterById(activeChapterId), [activeChapterId]);
 
   const levelSpec = computeBondLevel(progress.bondExp);
+  const effectiveLevel = Math.max(progress.bondLevel, levelSpec.level);
+  const post100h = useMemo(
+    () => getPost100hCycleInfo(progress.verifiedFocusSec ?? 0),
+    [progress.verifiedFocusSec],
+  );
   const readSet = useMemo(() => new Set(progress.readChapters ?? []), [progress.readChapters]);
   const unlockedMilestoneSet = useMemo(
     () => new Set(progress.unlockedMilestones ?? ['m-00h']),
@@ -259,18 +293,26 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium bg-accent text-accent-on">
                     <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    {milestoneNext.current.hoursLabel} · {milestoneNext.current.rewards.badgeTitle ?? milestoneNext.current.title}
+                    {post100h.reached100h
+                      ? post100h.title
+                      : `${milestoneNext.current.hoursLabel} · ${milestoneNext.current.rewards.badgeTitle ?? milestoneNext.current.title}`}
                   </span>
-                  <span className="rounded-full border border-edge px-2.5 py-0.5 text-[11px] font-mono tabular-nums text-ink bg-surface/80">
-                    有效专注 {formatFocusHoursCompact(progress.verifiedFocusSec ?? 0)}
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-muted">
-                    Lv.{levelSpec.level} · {progress.bondExp} EXP
-                  </span>
+                  {!gentleNoNumber && (
+                    <>
+                      <span className="rounded-full border border-edge px-2.5 py-0.5 text-[11px] font-mono tabular-nums text-ink bg-surface/80">
+                        有效专注 {formatFocusHoursCompact(progress.verifiedFocusSec ?? 0)}
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-muted">
+                        Lv.{effectiveLevel} · {progress.bondExp} EXP
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <span className="text-[11px] text-muted">
-                  已完成 {progress.completedPomodoros} 轮目标 · 番茄钟享 1.5× 里程碑加速
+                  {gentleNoNumber
+                    ? '番茄钟可更温和高效地推进窗前记忆'
+                    : `已完成 ${progress.completedPomodoros} 轮目标 · 番茄钟享 1.5× 里程碑加速`}
                 </span>
               </div>
 
@@ -279,16 +321,27 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                   <div
                     className="h-full rounded-full transition-all duration-500 bg-accent"
                     // keep: dynamic — next milestone progress width
-                    style={{ width: `${Math.max(3, Math.round(milestoneNext.ratio * 100))}%` }}
+                    style={{
+                      width: `${Math.max(
+                        3,
+                        Math.round(
+                          (post100h.reached100h ? post100h.ratio : milestoneNext.ratio) * 100,
+                        ),
+                      )}%`,
+                    }}
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                   <span>
                     {milestoneNext.next
-                      ? `距离 ${milestoneNext.next.hoursLabel}「${milestoneNext.next.title}」还差 ${formatRemainingCountdown(milestoneNext.remainingSec)}（约 ${milestoneNext.remainingPomodoros} 颗番茄）`
-                      : '已走完 0h → 100h 全部主线里程碑，感谢长久相伴'}
+                      ? gentleNoNumber
+                        ? `正在前往「${milestoneNext.next.title}」，按自己的步调慢慢推进就好`
+                        : `距离 ${milestoneNext.next.hoursLabel}「${milestoneNext.next.title}」还差 ${formatRemainingCountdown(milestoneNext.remainingSec)}（约 ${milestoneNext.remainingPomodoros} 颗番茄）`
+                      : gentleNoNumber
+                        ? `已走完百时主线，正在书写「${post100h.title}」的窗前日常`
+                        : `已达成 100h 全程里程碑 · 距 ${post100h.nextTargetHours}h（${post100h.title}）还差 ${formatRemainingCountdown(post100h.remainingSec)}`}
                   </span>
-                  {milestoneNext.rewardPreview.length > 0 && (
+                  {milestoneNext.rewardPreview.length > 0 && !spoilerShield && (
                     <span className="text-accent-ink">
                       下阶解锁：{milestoneNext.rewardPreview.slice(0, 2).join(' · ')}
                     </span>
@@ -340,13 +393,24 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                   size="sm"
                   aria-label="选择故事路线"
                 />
-                <span className="text-[11px] text-muted">
-                  {routeTab === 'xiaoyu'
-                    ? '田园暖灯 · 四季书房长线（10 话）'
-                    : routeTab === 'eri'
-                      ? '都市电影 · 冷静剪辑长线（10 话）'
-                      : '专注仪式触发 · 特别收录（4 话）'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted">
+                    {routeTab === 'xiaoyu'
+                      ? '田园暖灯 · 四季书房长线（10 话）'
+                      : routeTab === 'eri'
+                        ? '都市电影 · 冷静剪辑长线（10 话）'
+                        : '专注仪式触发 · 特别收录（4 话）'}
+                  </span>
+                  <Button
+                    variant={spoilerShield ? 'tonal' : 'ghost'}
+                    size="xs"
+                    leading={spoilerShield ? EyeOff : Eye}
+                    onClick={() => updateSpaceSettings({ storySpoilerShield: !spoilerShield })}
+                    title="开启后将遮蔽未解锁章节的标题、CG 标记与奖励剧透"
+                  >
+                    {spoilerShield ? '防剧透中' : '防剧透'}
+                  </Button>
+                </div>
               </div>
 
               <div className="space-y-2.5">
@@ -354,6 +418,12 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                   const unlocked = isChapterUnlocked(ch, progress);
                   const isRead = readSet.has(ch.id);
                   const isFeatured = ch.id === featuredUnreadId;
+                  const hideSpoilers = spoilerShield && !unlocked;
+                  const displayTitle = hideSpoilers
+                    ? ch.isHidden
+                      ? `隐藏短篇 ${ch.order - 100} · 尚未揭晓的记忆`
+                      : `第 ${ch.order} 话 · 尚未揭晓的窗前篇章`
+                    : ch.title;
                   return (
                     <div
                       key={ch.id}
@@ -364,8 +434,8 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-ink">{ch.title}</span>
-                          {ch.cgImage && (
+                          <span className="text-sm font-medium text-ink">{displayTitle}</span>
+                          {ch.cgImage && !hideSpoilers && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-accent/45 px-2 py-0.5 text-[10px] bg-selected text-accent-ink">
                               <ImageIcon className="w-2.5 h-2.5" strokeWidth={1.75} />
                               含专属 CG
@@ -394,7 +464,7 @@ export function StoryModal({ palette, initialChapterId = null, onClose }: StoryM
                         </p>
                         {ch.rewardText && (
                           <div className="text-[11px] text-accent-ink">
-                            附带奖励：{ch.rewardText}
+                            附带奖励：{hideSpoilers ? '解锁后揭晓' : ch.rewardText}
                           </div>
                         )}
                       </div>
@@ -461,6 +531,20 @@ function getSpeakerBadgeStyle(speaker: StorySpeaker): string {
   return 'bg-groove text-muted';
 }
 
+function mapStoryMoodToEmotion(mood?: StoryMood): VoiceEmotion {
+  if (mood === 'smile' || mood === 'tea') return 'warm';
+  if (mood === 'cool') return 'cool';
+  if (mood === 'night') return 'whisper';
+  return 'calm';
+}
+
+function isInteractiveFocusedElement(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return (el as HTMLElement).isContentEditable === true;
+}
+
 function StoryChapterReader({
   chapter,
   alreadyRead,
@@ -477,13 +561,17 @@ function StoryChapterReader({
   const [narrationEnabled, setNarrationEnabled] = useState(
     () => voiceSettings.enabled && voiceSettings.provider !== 'off',
   );
+  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [voiceRuntime, setVoiceRuntime] = useState<VoiceRuntimeState>(() => voiceEngine.getState());
+  const narrationSettledRef = useRef(false);
 
   useEffect(() => {
     setLineIndex(0);
     setPickedChoices({});
     setRevealedChars(0);
     setCgFailed(false);
+    setHistoryOpen(false);
   }, [chapter.id]);
 
   useEffect(() => voiceEngine.subscribe(setVoiceRuntime), []);
@@ -514,6 +602,7 @@ function StoryChapterReader({
 
   useEffect(() => {
     setRevealedChars(0);
+    narrationSettledRef.current = false;
   }, [lineIndex, chapter.id]);
 
   useEffect(() => {
@@ -527,36 +616,70 @@ function StoryChapterReader({
   useEffect(() => {
     if (!narrationEnabled) {
       voiceEngine.stop();
+      narrationSettledRef.current = true;
       return;
     }
 
-    const speakerVoice =
+    let cancelled = false;
+    narrationSettledRef.current = false;
+
+    const speakerPackId: CompanionPackId =
       currentLine.speaker === '绘里'
-        ? (voiceSettings.perPackVoice?.eri?.edgeVoice ?? 'zh-CN-XiaoxiaoNeural')
+        ? 'eri'
         : currentLine.speaker === '小屿'
-          ? (voiceSettings.perPackVoice?.xiaoyu?.edgeVoice ?? voiceSettings.edgeVoice)
-          : voiceSettings.edgeVoice;
+          ? 'xiaoyu'
+          : chapter.packId === 'eri'
+            ? 'eri'
+            : 'xiaoyu';
 
     const effectiveVoice = {
       ...voiceSettings,
       enabled: true,
       provider: voiceSettings.provider === 'off' ? ('edge' as const) : voiceSettings.provider,
-      edgeVoice: speakerVoice,
       rate:
         currentLine.speaker === '旁白'
           ? Math.max(0.75, Number((voiceSettings.rate - 0.03).toFixed(2)))
           : voiceSettings.rate,
     };
 
-    void voiceEngine.speak(currentLine.text, effectiveVoice, {
-      force: true,
-      allowBrowserFallback: true,
-    });
+    const storyClip =
+      !currentNode.isReply && currentLine.speaker !== '旁白'
+        ? {
+            packId: chapter.packId === 'eri' ? ('eri' as const) : ('xiaoyu' as const),
+            chapterId: chapter.id,
+            lineIndex: currentNode.baseLineIdx,
+          }
+        : undefined;
+
+    void voiceEngine
+      .speak(currentLine.text, effectiveVoice, {
+        force: true,
+        allowBrowserFallback: true,
+        packId: speakerPackId,
+        emotion: mapStoryMoodToEmotion(currentLine.mood),
+        storyClip,
+      })
+      .finally(() => {
+        if (!cancelled) {
+          narrationSettledRef.current = true;
+        }
+      });
 
     return () => {
+      cancelled = true;
       voiceEngine.stop();
     };
-  }, [narrationEnabled, currentLine.text, currentLine.speaker, voiceSettings]);
+  }, [
+    narrationEnabled,
+    currentLine.text,
+    currentLine.speaker,
+    currentLine.mood,
+    currentNode.baseLineIdx,
+    currentNode.isReply,
+    chapter.id,
+    chapter.packId,
+    voiceSettings,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -586,6 +709,29 @@ function StoryChapterReader({
     timeline.length,
   ]);
 
+  // Auto-advance once typing & optional narration both finish
+  useEffect(() => {
+    if (!autoAdvance || isTyping || waitingForChoice || isLastLine || historyOpen) return;
+    if (narrationEnabled && (voiceRuntime.speaking || voiceRuntime.loading)) return;
+    const delayMs = narrationEnabled ? 1100 : 2600;
+    const id = window.setTimeout(() => {
+      if (narrationEnabled && !narrationSettledRef.current) return;
+      setLineIndex((i) => Math.min(timeline.length - 1, i + 1));
+    }, delayMs);
+    return () => window.clearTimeout(id);
+  }, [
+    autoAdvance,
+    isTyping,
+    waitingForChoice,
+    isLastLine,
+    historyOpen,
+    narrationEnabled,
+    voiceRuntime.speaking,
+    voiceRuntime.loading,
+    timeline.length,
+    lineIndex,
+  ]);
+
   const handlePickChoice = (choice: StoryChoiceOption, choiceIdx: number) => {
     void choice;
     setPickedChoices((prev) => ({
@@ -598,6 +744,13 @@ function StoryChapterReader({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && historyOpen) {
+        e.preventDefault();
+        setHistoryOpen(false);
+        return;
+      }
+      if (historyOpen) return;
+      if (isInteractiveFocusedElement(document.activeElement)) return;
       if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         handleAdvance();
@@ -608,7 +761,7 @@ function StoryChapterReader({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleAdvance, lineIndex]);
+  }, [handleAdvance, lineIndex, historyOpen]);
 
   const visibleText = currentLine.text.slice(0, revealedChars);
   const moodLabel = MOOD_LABELS[currentLine.mood ?? 'calm'] ?? '窗边沉思';
@@ -617,14 +770,60 @@ function StoryChapterReader({
   const chapterBg = SCENE_BANNER_PATHS[sceneKey] ?? '/art/scenes/window-rain.webp';
 
   const showCg = Boolean(chapter.cgImage) && !cgFailed;
-  const portraitSrc =
+  const xiaoyuPortraitSrc =
     currentLine.mood === 'tea' || currentLine.mood === 'smile'
       ? '/art/companion/desk-break.webp'
       : '/art/companion/desk-focus.webp';
+  const eriPortraitSrc =
+    currentLine.mood === 'tea' || currentLine.mood === 'smile'
+      ? '/art/pet/eri/break.webp'
+      : currentLine.mood === 'cool' || currentLine.mood === 'think'
+        ? '/art/pet/eri/glasses.webp'
+        : '/art/pet/eri/focus.webp';
 
   const chapterCode = chapter.isHidden
     ? `HIDDEN · ${String(chapter.order - 100).padStart(2, '0')}`
     : `${chapter.packId === 'eri' ? 'ERI' : 'XIAOYU'} · CH.${String(chapter.order).padStart(2, '0')}`;
+
+  const readerToolbar = (
+    <div className="flex items-center gap-1.5">
+      <Button
+        variant={historyOpen ? 'tonal' : 'outline'}
+        size="xs"
+        leading={History}
+        onClick={() => setHistoryOpen((v) => !v)}
+        className="rounded-full bg-surface/90 backdrop-blur-md"
+        title="查看本章已读对话历史"
+      >
+        回看
+      </Button>
+      <Button
+        variant={autoAdvance ? 'tonal' : 'outline'}
+        size="xs"
+        leading={Play}
+        onClick={() => setAutoAdvance((v) => !v)}
+        className="rounded-full bg-surface/90 backdrop-blur-md"
+        title="开启后将在每句显示/朗读完毕后自动翻页"
+      >
+        {autoAdvance ? '自动中' : '自动'}
+      </Button>
+      <Button
+        variant={narrationEnabled ? 'tonal' : 'outline'}
+        size="xs"
+        leading={narrationEnabled ? Volume2 : VolumeX}
+        loading={narrationEnabled && voiceRuntime.loading}
+        onClick={() => setNarrationEnabled((v) => !v)}
+        className="rounded-full bg-surface/90 backdrop-blur-md"
+        title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
+      >
+        {narrationEnabled
+          ? voiceRuntime.loading
+            ? '合成中...'
+            : 'AI 朗读中'
+          : 'AI 轻声朗读'}
+      </Button>
+    </div>
+  );
 
   return (
     <div className="flex-1 flex flex-col justify-between p-5 gap-4 overflow-y-auto">
@@ -646,27 +845,12 @@ function StoryChapterReader({
                   'linear-gradient(180deg, transparent 0%, rgb(var(--cs-surface) / 0.88) 100%)',
               }}
             />
-            <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+            <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 rounded-full border border-edge bg-surface/90 px-2.5 py-1 text-[10.5px] font-mono font-medium text-accent-ink backdrop-blur-md">
                 <ImageIcon className="w-3 h-3" strokeWidth={1.75} />
                 {chapterCode} · 纪念 CG
               </span>
-
-              <Button
-                variant={narrationEnabled ? 'tonal' : 'outline'}
-                size="xs"
-                leading={narrationEnabled ? Volume2 : VolumeX}
-                loading={narrationEnabled && voiceRuntime.loading}
-                onClick={() => setNarrationEnabled((v) => !v)}
-                className="rounded-full bg-surface/90 backdrop-blur-md"
-                title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
-              >
-                {narrationEnabled
-                  ? voiceRuntime.loading
-                    ? '合成语音中...'
-                    : 'AI 朗读中'
-                  : 'AI 轻声朗读'}
-              </Button>
+              {readerToolbar}
             </div>
 
             <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between gap-2 text-[11px]">
@@ -696,35 +880,27 @@ function StoryChapterReader({
           />
           {currentLine.speaker === '小屿' && (
             <img
-              src={portraitSrc}
+              src={xiaoyuPortraitSrc}
               alt="小屿"
               className="pointer-events-none hidden sm:block absolute right-2 bottom-0 h-[118%] w-auto object-contain object-bottom opacity-95 drop-shadow-md"
             />
           )}
+          {currentLine.speaker === '绘里' && (
+            <img
+              src={eriPortraitSrc}
+              alt="绘里"
+              className="pointer-events-none hidden sm:block absolute right-4 bottom-0 h-[96%] w-auto object-contain object-bottom opacity-95 drop-shadow-md"
+            />
+          )}
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5 max-w-md">
               <div className="text-[11px] font-mono font-medium text-accent-ink">
                 {chapterCode} · {moodLabel}
               </div>
               <div className="text-xs text-ink">{chapter.subtitle}</div>
             </div>
-
-            <Button
-              variant={narrationEnabled ? 'tonal' : 'outline'}
-              size="xs"
-              leading={narrationEnabled ? Volume2 : VolumeX}
-              loading={narrationEnabled && voiceRuntime.loading}
-              onClick={() => setNarrationEnabled((v) => !v)}
-              className="rounded-full backdrop-blur-md"
-              title="开启后将压低背景 Lo-Fi 音量并用 AI 语音朗读当前剧情"
-            >
-              {narrationEnabled
-                ? voiceRuntime.loading
-                  ? '合成语音中...'
-                  : 'AI 朗读中'
-                : 'AI 轻声朗读'}
-            </Button>
+            {readerToolbar}
           </div>
 
           <div className="relative z-10 mt-8 flex items-center gap-3 text-[11px] text-muted">
@@ -733,6 +909,35 @@ function StoryChapterReader({
             </span>
             {alreadyRead && <span>· 已完成初次阅读</span>}
           </div>
+        </div>
+      )}
+
+      {/* Dialogue History Drawer */}
+      {historyOpen && (
+        <div className="rounded-card border border-edge bg-surface/95 p-3.5 space-y-2 max-h-48 overflow-y-auto">
+          <div className="flex items-center justify-between text-[11px] text-muted pb-1 border-b border-edge">
+            <span>本章对话回看（共 {lineIndex + 1} 句）</span>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(false)}
+              className="text-accent-ink hover:underline"
+            >
+              收起
+            </button>
+          </div>
+          {timeline.slice(0, lineIndex + 1).map((node, idx) => (
+            <div key={`${node.baseLineIdx}-${idx}`} className="text-xs leading-relaxed">
+              <span
+                className={cn(
+                  'inline-block rounded-full px-2 py-0.5 text-[10px] mr-1.5 font-medium',
+                  getSpeakerBadgeStyle(node.line.speaker),
+                )}
+              >
+                {node.line.speaker}
+              </span>
+              <span className="text-ink/90">{node.line.text}</span>
+            </div>
+          ))}
         </div>
       )}
 

@@ -1,8 +1,20 @@
-import { ArrowDownLeft, ArrowDownRight, Clock, PictureInPicture2 } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowDownRight,
+  Clock,
+  Keyboard,
+  PictureInPicture2,
+  Sparkles,
+} from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import { useSpaceStore } from '../../store';
-import type { CloseBehavior, CornerPosition, PetSizePreset } from '../../types';
-import { AnalogSlider, Button, SegmentedControl } from '../ui';
+import type {
+  CloseBehavior,
+  CornerPosition,
+  PetSizePreset,
+  StoryUnlockNoticeMode,
+} from '../../types';
+import { AnalogSlider, Button, SegmentedControl, TactileSwitch } from '../ui';
 
 const CLOCK_POSITIONS: Array<{
   value: CornerPosition;
@@ -25,6 +37,12 @@ const PET_SIZE_OPTIONS: Array<{ value: PetSizePreset; label: string }> = [
   { value: 'lg', label: '大' },
 ];
 
+const UNLOCK_NOTICE_OPTIONS: Array<{ value: StoryUnlockNoticeMode; label: string }> = [
+  { value: 'instant', label: '即时提示' },
+  { value: 'after-round', label: '本轮结束后' },
+  { value: 'silent', label: '静默收集' },
+];
+
 export function ClockIdleSection({
   palette,
   isDesktop = false,
@@ -39,6 +57,9 @@ export function ClockIdleSection({
   const idleFadeSeconds = useSpaceStore((s) => s.settings.idleFadeSeconds);
   const closeBehavior = useSpaceStore((s) => s.settings.closeBehavior ?? 'pet');
   const petSize = useSpaceStore((s) => s.settings.petSize ?? 'md');
+  const gentleNoNumberMode = useSpaceStore((s) => s.settings.gentleNoNumberMode ?? false);
+  const storySpoilerShield = useSpaceStore((s) => s.settings.storySpoilerShield ?? false);
+  const storyUnlockNoticeMode = useSpaceStore((s) => s.settings.storyUnlockNoticeMode ?? 'instant');
   const updateSettings = useSpaceStore((s) => s.updateSettings);
 
   return (
@@ -107,6 +128,67 @@ export function ClockIdleSection({
             立即缩成 Q 版桌宠伴学
           </Button>
         )}
+      </div>
+
+      {/* Immersion & Story Experience Preferences */}
+      <div className="pt-2 border-t border-edge/70 space-y-2">
+        <div className="inline-flex items-center gap-1.5 text-xs text-muted">
+          <Sparkles className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+          <span>沉浸与故事体验</span>
+        </div>
+
+        <TactileSwitch
+          label="温和无数字沉浸模式（隐藏剩余分钟与 EXP 压力）"
+          size="sm"
+          checked={gentleNoNumberMode}
+          onChange={(v) => updateSettings({ gentleNoNumberMode: v })}
+        />
+
+        <TactileSwitch
+          label="故事集防剧透（遮蔽未解锁章节标题与奖励）"
+          size="sm"
+          checked={storySpoilerShield}
+          onChange={(v) => updateSettings({ storySpoilerShield: v })}
+        />
+
+        <div className="space-y-1">
+          <div className="text-[11px] text-muted">里程碑解锁提示时机</div>
+          <SegmentedControl
+            value={storyUnlockNoticeMode}
+            onChange={(mode) => updateSettings({ storyUnlockNoticeMode: mode })}
+            options={UNLOCK_NOTICE_OPTIONS}
+            variant="groove"
+            size="xs"
+            block
+            aria-label="里程碑解锁提示时机"
+          />
+        </div>
+      </div>
+
+      {/* Keyboard Shortcuts Cheat Sheet */}
+      <div className="pt-2 border-t border-edge/70 space-y-1.5">
+        <div className="inline-flex items-center gap-1.5 text-xs text-muted">
+          <Keyboard className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+          <span>常用快捷键</span>
+        </div>
+        <div className="grid grid-cols-2 gap-1 text-[10.5px] text-muted">
+          <div className="flex items-center justify-between rounded border border-edge/70 bg-bg/60 px-2 py-1">
+            <span>启停计时</span>
+            <kbd className="font-mono text-[10px] text-ink">Space</kbd>
+          </div>
+          <div className="flex items-center justify-between rounded border border-edge/70 bg-bg/60 px-2 py-1">
+            <span>静音切换</span>
+            <kbd className="font-mono text-[10px] text-ink">M</kbd>
+          </div>
+          <div className="flex items-center justify-between rounded border border-edge/70 bg-bg/60 px-2 py-1">
+            <span>效率抽屉</span>
+            <kbd className="font-mono text-[10px] text-ink">T</kbd>
+          </div>
+          <div className="flex items-center justify-between rounded border border-edge/70 bg-bg/60 px-2 py-1">
+            <span>收起弹窗</span>
+            <kbd className="font-mono text-[10px] text-ink">Esc</kbd>
+          </div>
+        </div>
       </div>
     </div>
   );

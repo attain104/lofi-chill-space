@@ -60,7 +60,7 @@ import {
 
 const SAMPLE_SNAPSHOT: PetStateSnapshot = {
   packId: 'xiaoyu',
-  characterName: '小雨',
+  characterName: '小屿',
   timerMode: 'pomodoro',
   timerStatus: 'running',
   timerPhase: 'focus',

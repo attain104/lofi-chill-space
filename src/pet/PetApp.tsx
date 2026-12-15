@@ -2,6 +2,7 @@ import {
   BellRing,
   Coffee,
   Maximize2,
+  NotebookPen,
   Pause,
   Play,
   Power,
@@ -21,6 +22,7 @@ import type {
 import {
   emitPetCommand,
   isDesktopRuntime,
+  notifyPetWindowReady,
   startCurrentWindowDragging,
   subscribePetStateSync,
   subscribeSchedulerAlarms,
@@ -34,7 +36,7 @@ const SINGLE_CLICK_DELAY_MS = 220;
 const INTERACTION_POSE_DURATION_MS = 2400;
 
 const XIAOYU_GREETINGS = [
-  '小雨在桌角陪着你呢 ☕',
+  '小屿在桌角陪着你呢 ☕',
   '一步一步慢慢来，很棒啦 ✨',
   '累了就伸个懒腰再继续～',
 ];
@@ -101,11 +103,11 @@ function createInitialSnapshot(
   demoPack: CompanionPackId,
   demoState: string | null,
 ): PetStateSnapshot {
-  const characterName = demoPack === 'eri' ? '绘里' : '小雨';
+  const characterName = demoPack === 'eri' ? '绘里' : '小屿';
   if (!isDemo) {
     return {
       packId: 'xiaoyu',
-      characterName: '小雨',
+      characterName: '小屿',
       timerMode: 'pomodoro',
       timerStatus: 'idle',
       timerPhase: 'focus',
@@ -256,7 +258,7 @@ function FallbackChibiSvg({ packId, pose }: FallbackChibiProps) {
       viewBox="0 0 120 120"
       className="h-full w-full select-none pointer-events-none"
       role="img"
-      aria-label={isEri ? '绘里 Q 版桌宠' : '小雨 Q 版桌宠'}
+      aria-label={isEri ? '绘里 Q 版桌宠' : '小屿 Q 版桌宠'}
     >
       {/* Back hair silhouette */}
       {isEri ? (
@@ -440,6 +442,9 @@ export function PetApp() {
       playGentleChime('gentle');
     });
 
+    // Notify Rust backend that listeners are attached so cached snapshot & queued alarms flush immediately
+    void notifyPetWindowReady();
+
     return () => {
       unsubState();
       unsubAlarm();
@@ -538,7 +543,13 @@ export function PetApp() {
     (command: PetCommandPayload) => {
       setContextMenu(null);
       if (isDesktop) {
-        if (command.action === 'dismiss-alert') {
+        if (
+          command.action === 'dismiss-alert' ||
+          command.action === 'start-break' ||
+          command.action === 'next-focus' ||
+          command.action === 'open-main' ||
+          command.action === 'toggle-timer'
+        ) {
           setActiveAlarm(null);
         }
         void emitPetCommand(command);
@@ -599,7 +610,7 @@ export function PetApp() {
           return {
             ...prev,
             packId: nextPack,
-            characterName: nextPack === 'eri' ? '绘里' : '小雨',
+            characterName: nextPack === 'eri' ? '绘里' : '小屿',
           };
         });
         return;
@@ -753,7 +764,7 @@ export function PetApp() {
           ? '专注'
           : snapshot.timerStatus === 'paused'
             ? '暂停'
-            : snapshot.characterName || (packId === 'eri' ? '绘里' : '小雨');
+            : snapshot.characterName || (packId === 'eri' ? '绘里' : '小屿');
 
   const spriteAnimClass =
     activePose === 'alert'
@@ -819,14 +830,24 @@ export function PetApp() {
             {snapshot.timerStatus === 'completed' && (
               <div className="flex items-center justify-end gap-1">
                 {snapshot.timerPhase === 'focus' ? (
-                  <button
-                    type="button"
-                    onClick={() => sendCommand({ action: 'start-break' })}
-                    className="cs-btn cs-btn--primary !h-5 !px-2 !text-[10.5px] !rounded-full"
-                  >
-                    <Coffee className="!w-3 !h-3" />
-                    <span>去休息</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => sendCommand({ action: 'open-main', payload: 'focus-note' })}
+                      className="cs-btn cs-btn--outline !h-5 !px-2 !text-[10.5px] !rounded-full"
+                    >
+                      <NotebookPen className="!w-3 !h-3" />
+                      <span>记一句</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sendCommand({ action: 'start-break' })}
+                      className="cs-btn cs-btn--primary !h-5 !px-2 !text-[10.5px] !rounded-full"
+                    >
+                      <Coffee className="!w-3 !h-3" />
+                      <span>去休息</span>
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -965,7 +986,7 @@ export function PetApp() {
           <button
             type="button"
             aria-label="切换陪伴角色"
-            title="切换 小雨 ↔ 绘里"
+            title="切换 小屿 ↔ 绘里"
             onClick={() => sendCommand({ action: 'switch-pack' })}
             className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:text-ink hover:bg-hover active:bg-press transition-colors"
           >
@@ -989,7 +1010,13 @@ export function PetApp() {
         data-tauri-drag-region
         onDoubleClick={handleSpriteDoubleClick}
         className="cs-surface cs-surface--capsule mt-1.5 px-2.5 h-6 max-w-full flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing"
-        title={snapshot.activeTodoTitle ?? `${snapshot.characterName} · 窗前陪伴`}
+        title={[
+          snapshot.activeTodoTitle ?? `${snapshot.characterName} · 窗前陪伴`,
+          snapshot.todayPomodoros > 0 ? `今日已完成 ${snapshot.todayPomodoros} 颗番茄` : null,
+          snapshot.nextMilestoneLabel,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       >
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} />
         <span className="font-mono text-[12px] font-semibold leading-none tabular-nums whitespace-nowrap text-ink">
@@ -1004,12 +1031,22 @@ export function PetApp() {
       {contextMenu && (
         <div
           role="menu"
-          className="cs-surface cs-surface--dock fixed z-50 w-36 p-1 flex flex-col gap-0.5 text-[12px]"
+          className="cs-surface cs-surface--dock fixed z-50 w-44 p-1 flex flex-col gap-0.5 text-[12px]"
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
           onPointerDown={stopInteractiveEvent}
           onClick={stopInteractiveEvent}
           onDoubleClick={stopInteractiveEvent}
         >
+          {(snapshot.nextMilestoneLabel || snapshot.todayPomodoros > 0) && (
+            <div className="px-2 py-1 text-[10px] leading-snug text-muted border-b border-edge mb-0.5">
+              {snapshot.todayPomodoros > 0 && (
+                <div className="text-ink font-medium">今日收获番茄 × {snapshot.todayPomodoros}</div>
+              )}
+              {snapshot.nextMilestoneLabel && (
+                <div className="truncate">{snapshot.nextMilestoneLabel}</div>
+              )}
+            </div>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -1031,7 +1068,7 @@ export function PetApp() {
             className="w-full h-7 px-2 rounded-ctl flex items-center gap-2 text-left text-ink hover:bg-hover active:bg-press transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5 text-muted" />
-            <span>切换 小雨 / 绘里</span>
+            <span>切换 小屿 / 绘里</span>
           </button>
 
           <button

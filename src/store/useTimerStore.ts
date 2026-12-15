@@ -50,6 +50,12 @@ interface TimerStoreState {
   phase: PomodoroPhase;
   elapsedSec: number;
   remainingSec: number;
+  /** Frozen planned round duration (seconds) captured when the current focus/break round started */
+  plannedDurationSec: number;
+  /** Preserved sub-second ms remainder across rapid pause/resume so short fragments are not dropped */
+  pendingMsRemainder: number;
+  /** Fixed wall-clock deadline (ms) for active Pomodoro countdowns (stable across Rust scheduler syncs) */
+  roundDeadlineEpochMs: number | null;
   /** Wall-clock timestamp (ms) aligned to the last counted integer second while running */
   lastTickAt: number | null;
   /** Last confirmed user interaction timestamp (ms) for stopwatch idle-away guard */
@@ -61,7 +67,7 @@ interface TimerStoreState {
   updateSettings: (partial: Partial<TimerSettings>) => void;
   setMode: (mode: TimerMode) => void;
   startTimer: () => void;
-  pauseTimer: () => void;
+  pauseTimer: () => number;
   resumeTimer: () => void;
   resetTimer: () => void;
   startBreak: () => void;
@@ -82,6 +88,9 @@ export const useTimerStore = create<TimerStoreState>()(
       phase: 'focus',
       elapsedSec: 0,
       remainingSec: DEFAULT_TIMER_SETTINGS.pomodoroMinutes * 60,
+      plannedDurationSec: DEFAULT_TIMER_SETTINGS.pomodoroMinutes * 60,
+      pendingMsRemainder: 0,
+      roundDeadlineEpochMs: null,
       lastTickAt: null,
       lastInteractionAt: Date.now(),
       goalTriggered: false,
@@ -100,11 +109,15 @@ export const useTimerStore = create<TimerStoreState>()(
             remainingSec: shouldSyncRemaining
               ? nextSettings.pomodoroMinutes * 60
               : state.remainingSec,
+            plannedDurationSec: shouldSyncRemaining
+              ? nextSettings.pomodoroMinutes * 60
+              : state.plannedDurationSec,
           };
         }),
 
       setMode: (mode) => {
         const { settings } = get();
+        sessionTracker.setPausedForBreak?.(false);
         sessionTracker.setActiveTimerRunning(false);
         sessionTracker.setTrackingMode(mode);
         set({
@@ -113,6 +126,9 @@ export const useTimerStore = create<TimerStoreState>()(
           phase: 'focus',
           elapsedSec: 0,
           remainingSec: settings.pomodoroMinutes * 60,
+          plannedDurationSec: settings.pomodoroMinutes * 60,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: null,
           lastTickAt: null,
           lastInteractionAt: Date.now(),
           goalTriggered: false,
@@ -125,6 +141,11 @@ export const useTimerStore = create<TimerStoreState>()(
         const { settings } = get();
         if (settings.mode === 'passive') return;
         const now = Date.now();
+        const plannedSec =
+          settings.mode === 'pomodoro'
+            ? settings.pomodoroMinutes * 60
+            : settings.stopwatchGoalMinutes * 60;
+        sessionTracker.setPausedForBreak?.(false);
         sessionTracker.setTrackingMode(settings.mode);
         sessionTracker.setActiveTimerRunning(true);
         set({
@@ -132,6 +153,9 @@ export const useTimerStore = create<TimerStoreState>()(
           phase: 'focus',
           elapsedSec: 0,
           remainingSec: settings.pomodoroMinutes * 60,
+          plannedDurationSec: plannedSec,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: settings.mode === 'pomodoro' ? now + plannedSec * 1000 : null,
           lastTickAt: now,
           lastInteractionAt: now,
           goalTriggered: false,
@@ -141,19 +165,48 @@ export const useTimerStore = create<TimerStoreState>()(
       },
 
       pauseTimer: () => {
-        if (get().status !== 'running') return;
+        if (get().status !== 'running') return 0;
+        // Flush any whole seconds accumulated before pausing so rapid pause/resume never drops carry-over time
+        const creditedFocusSec = get().tick();
+        const state = get();
+        if (state.status !== 'running') return creditedFocusSec;
+        const now = Date.now();
+        const remainderMs =
+          state.lastTickAt !== null && now > state.lastTickAt
+            ? Math.min(999, now - state.lastTickAt)
+            : 0;
         sessionTracker.recordInterruption();
         sessionTracker.setActiveTimerRunning(false);
-        set({ status: 'paused', lastTickAt: null });
+        set({
+          status: 'paused',
+          lastTickAt: null,
+          roundDeadlineEpochMs: null,
+          pendingMsRemainder: remainderMs,
+        });
+        return creditedFocusSec;
       },
 
       resumeTimer: () => {
-        if (get().status !== 'paused') return;
+        const state = get();
+        // Never allow resumeTimer to silently bypass an unresolved away/sleep verification guard
+        if (state.status !== 'paused' || state.awayCheck !== null) return;
         const now = Date.now();
-        sessionTracker.setActiveTimerRunning(true);
+        const isBreak = state.phase === 'break';
+        if (isBreak) {
+          sessionTracker.setPausedForBreak?.(true);
+          sessionTracker.setActiveTimerRunning(false);
+        } else {
+          sessionTracker.setPausedForBreak?.(false);
+          sessionTracker.setActiveTimerRunning(true);
+        }
         set({
           status: 'running',
-          lastTickAt: now,
+          lastTickAt: now - state.pendingMsRemainder,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs:
+            state.settings.mode === 'pomodoro' && state.remainingSec > 0
+              ? now + state.remainingSec * 1000 - state.pendingMsRemainder
+              : null,
           lastInteractionAt: now,
           awayCheck: null,
         });
@@ -161,12 +214,16 @@ export const useTimerStore = create<TimerStoreState>()(
 
       resetTimer: () => {
         const { settings } = get();
+        sessionTracker.setPausedForBreak?.(false);
         sessionTracker.setActiveTimerRunning(false);
         set({
           status: 'idle',
           phase: 'focus',
           elapsedSec: 0,
           remainingSec: settings.pomodoroMinutes * 60,
+          plannedDurationSec: settings.pomodoroMinutes * 60,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: null,
           lastTickAt: null,
           lastInteractionAt: Date.now(),
           goalTriggered: false,
@@ -178,12 +235,18 @@ export const useTimerStore = create<TimerStoreState>()(
       startBreak: () => {
         const { settings } = get();
         const now = Date.now();
-        sessionTracker.setActiveTimerRunning(true);
+        const breakSec = settings.breakMinutes * 60;
+        // Rest duration must NEVER be recorded as focus time in SessionTracker
+        sessionTracker.setActiveTimerRunning(false);
+        sessionTracker.setPausedForBreak?.(true);
         set({
           status: 'running',
           phase: 'break',
           elapsedSec: 0,
-          remainingSec: settings.breakMinutes * 60,
+          remainingSec: breakSec,
+          plannedDurationSec: breakSec,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: now + breakSec * 1000,
           lastTickAt: now,
           lastInteractionAt: now,
           goalTriggered: false,
@@ -195,12 +258,18 @@ export const useTimerStore = create<TimerStoreState>()(
       startNextFocus: () => {
         const { settings } = get();
         const now = Date.now();
+        const focusSec = settings.pomodoroMinutes * 60;
+        sessionTracker.setPausedForBreak?.(false);
+        sessionTracker.setTrackingMode(settings.mode);
         sessionTracker.setActiveTimerRunning(true);
         set({
           status: 'running',
           phase: 'focus',
           elapsedSec: 0,
-          remainingSec: settings.pomodoroMinutes * 60,
+          remainingSec: focusSec,
+          plannedDurationSec: focusSec,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: settings.mode === 'pomodoro' ? now + focusSec * 1000 : null,
           lastTickAt: now,
           lastInteractionAt: now,
           goalTriggered: false,
@@ -251,10 +320,22 @@ export const useTimerStore = create<TimerStoreState>()(
 
         const trimSec = Math.min(state.elapsedSec, Math.max(0, check.suggestedTrimSec));
         if (action === 'discard-and-resume') {
+          const remainingElapsed = Math.max(0, state.elapsedSec - trimSec);
+          const goalSec = state.settings.stopwatchGoalMinutes * 60;
+          const revokeGoal = goalSec > 0 && remainingElapsed < goalSec;
+          if (trimSec > 0 || revokeGoal) {
+            void sessionTracker.trimCurrentSession?.(
+              trimSec,
+              revokeGoal,
+              false,
+              check.countedElapsedSec,
+            );
+          }
           sessionTracker.setActiveTimerRunning(true);
           set({
             status: 'running',
-            elapsedSec: Math.max(0, state.elapsedSec - trimSec),
+            elapsedSec: remainingElapsed,
+            goalTriggered: revokeGoal ? false : state.goalTriggered,
             lastTickAt: now,
             lastInteractionAt: now,
             awayCheck: null,
@@ -263,12 +344,28 @@ export const useTimerStore = create<TimerStoreState>()(
         }
 
         // 'trim-and-stop'
+        const remainingElapsed = Math.max(0, state.elapsedSec - trimSec);
+        const goalSec = state.settings.stopwatchGoalMinutes * 60;
+        const revokeGoal = trimSec > 0 && (goalSec <= 0 || remainingElapsed < goalSec);
         sessionTracker.setActiveTimerRunning(false);
+        if (trimSec > 0 || revokeGoal) {
+          void sessionTracker.trimCurrentSession?.(
+            trimSec,
+            revokeGoal,
+            true,
+            check.countedElapsedSec,
+          );
+        } else {
+          void sessionTracker.sealCurrentSession?.();
+        }
         set({
           status: 'idle',
           phase: 'focus',
           elapsedSec: 0,
           remainingSec: state.settings.pomodoroMinutes * 60,
+          plannedDurationSec: state.settings.pomodoroMinutes * 60,
+          pendingMsRemainder: 0,
+          roundDeadlineEpochMs: null,
           lastTickAt: null,
           lastInteractionAt: now,
           goalTriggered: false,
@@ -320,6 +417,10 @@ export const useTimerStore = create<TimerStoreState>()(
             sessionTracker.setActiveTimerRunning(false);
             if (phase === 'focus') {
               sessionTracker.markCompletedGoal();
+              // Seal the completed Pomodoro round immediately so subsequent rounds persist independently
+              void sessionTracker.sealCurrentSession?.(now);
+            } else {
+              sessionTracker.setPausedForBreak?.(false);
             }
             if (settings.enableAmbientChime) {
               playGentleChime(settings.reminderStyle);
@@ -327,18 +428,24 @@ export const useTimerStore = create<TimerStoreState>()(
             if (settings.reminderStyle === 'gentle') {
               audioEngine.pulseGentleCue();
             }
+            const roundMinutes = Math.max(
+              1,
+              Math.round((state.plannedDurationSec || nextElapsed || settings.pomodoroMinutes * 60) / 60),
+            );
             set({
               elapsedSec: nextElapsed,
               remainingSec: 0,
               status: 'completed',
               lastTickAt: null,
+              roundDeadlineEpochMs: null,
+              pendingMsRemainder: 0,
               activeReminder: {
                 style: settings.reminderStyle,
                 phase,
                 title: phase === 'focus' ? '收获一颗饱满番茄' : '小憩时光结束',
                 subtitle:
                   phase === 'focus'
-                    ? `已并肩专注 ${settings.pomodoroMinutes} 分钟，喝口水歇一歇，或开启下一段时光。`
+                    ? `已并肩专注 ${roundMinutes} 分钟，喝口水歇一歇，或开启下一段时光。`
                     : '休息充能完成，随时准备进入下一轮专注。',
               },
             });
@@ -382,7 +489,8 @@ export const useTimerStore = create<TimerStoreState>()(
                 reason: 'idle-away',
                 pendingDeltaSec: 0,
                 countedElapsedSec: elapsedSec,
-                suggestedTrimSec: Math.min(elapsedSec, idleSec),
+                // Subtract uncounted `deltaSec` so we only trim idle seconds already included in `elapsedSec`
+                suggestedTrimSec: Math.min(elapsedSec, Math.max(0, idleSec - deltaSec)),
                 detectedAt: now,
               },
             });

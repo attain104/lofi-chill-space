@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Coffee, NotebookPen, Play, Square, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, Coffee, NotebookPen, Play, Sparkles, Square, X } from 'lucide-react';
+import {
+  computeRoundSettlement,
+  formatRemainingCountdown,
+} from '../config/milestones';
 import type { ThemePalette } from '../config/themes';
 import {
   FOCUS_LOG_NOTE_MAX,
   useAmbienceStore,
+  useBondStore,
   useProductivityStore,
   useSpaceStore,
   useTimerStore,
@@ -26,12 +31,20 @@ function formatAwaySpan(sec: number): string {
   return remMins > 0 ? `${hrs} 小时 ${remMins} 分` : `${hrs} 小时`;
 }
 
+function formatCompactMinutes(sec: number): string {
+  const mins = sec / 60;
+  if (Number.isInteger(mins)) return `${mins}m`;
+  return `${mins.toFixed(1)}m`;
+}
+
 export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlayProps) {
   void palette;
   const reminder = useTimerStore((s) => s.activeReminder);
   const awayCheck = useTimerStore((s) => s.awayCheck);
   const mode = useTimerStore((s) => s.settings.mode);
   const pomodoroMinutes = useTimerStore((s) => s.settings.pomodoroMinutes);
+  const plannedDurationSec = useTimerStore((s) => s.plannedDurationSec);
+  const elapsedSec = useTimerStore((s) => s.elapsedSec);
   const startBreak = useTimerStore((s) => s.startBreak);
   const startNextFocus = useTimerStore((s) => s.startNextFocus);
   const dismissReminder = useTimerStore((s) => s.dismissReminder);
@@ -44,12 +57,37 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
   );
   const activeSceneId = useAmbienceStore((s) => s.settings.builtinImageId);
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
+  const gentleNoNumber = useSpaceStore((s) => s.settings.gentleNoNumberMode ?? false);
+  const bondProgress = useBondStore((s) => s.progress);
 
   const [quickNote, setQuickNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
   const savedLockRef = useRef(false);
+  const quickNoteInputRef = useRef<HTMLInputElement | null>(null);
 
   const reminderKey = reminder ? `${reminder.style}-${reminder.phase}-${reminder.title}` : null;
+  const actualRoundSec = Math.max(
+    60,
+    plannedDurationSec > 0 ? plannedDurationSec : elapsedSec > 0 ? elapsedSec : pomodoroMinutes * 60,
+  );
+
+  const settlement = useMemo(() => {
+    if (!reminder || mode !== 'pomodoro' || reminder.phase !== 'focus') return null;
+    return computeRoundSettlement({
+      mode: 'pomodoro',
+      actualSec: actualRoundSec,
+      verifiedFocusSecAfter: bondProgress.verifiedFocusSec ?? 0,
+      unlockedMilestones: bondProgress.unlockedMilestones ?? [],
+      pomodoroMinutes,
+    });
+  }, [
+    reminder,
+    mode,
+    actualRoundSec,
+    bondProgress.verifiedFocusSec,
+    bondProgress.unlockedMilestones,
+    pomodoroMinutes,
+  ]);
 
   useEffect(() => {
     setQuickNote('');
@@ -57,13 +95,24 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
     savedLockRef.current = false;
   }, [reminderKey]);
 
+  // Allow Q-Pet "记一句" button to jump focus directly into the quick-note field
+  useEffect(() => {
+    const onFocusNote = () => {
+      window.setTimeout(() => {
+        quickNoteInputRef.current?.focus();
+      }, 60);
+    };
+    window.addEventListener('chillspace:focus-note', onFocusNote);
+    return () => window.removeEventListener('chillspace:focus-note', onFocusNote);
+  }, []);
+
   const persistQuickNoteIfNeeded = () => {
     const trimmed = quickNote.trim();
     if (!trimmed || savedLockRef.current) return;
     savedLockRef.current = true;
     setNoteSaved(true);
     void addFocusLog({
-      durationSec: Math.max(60, pomodoroMinutes * 60),
+      durationSec: actualRoundSec,
       mode: 'pomodoro',
       note: trimmed,
       linkedTodoId: activeTodoId ?? undefined,
@@ -72,6 +121,44 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
       companionPack,
     });
   };
+
+  // Allow Escape to dismiss gentle/strict reminder overlays (awayCheck requires explicit resolution)
+  useEffect(() => {
+    if (!reminder || awayCheck) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        const trimmed = quickNote.trim();
+        if (trimmed && !savedLockRef.current) {
+          savedLockRef.current = true;
+          setNoteSaved(true);
+          void addFocusLog({
+            durationSec: actualRoundSec,
+            mode: 'pomodoro',
+            note: trimmed,
+            linkedTodoId: activeTodoId ?? undefined,
+            linkedTodoTitle: activeTodoTitle,
+            sceneId: activeSceneId,
+            companionPack,
+          });
+        }
+        dismissReminder();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    reminder,
+    awayCheck,
+    quickNote,
+    actualRoundSec,
+    activeTodoId,
+    activeTodoTitle,
+    activeSceneId,
+    companionPack,
+    addFocusLog,
+    dismissReminder,
+  ]);
 
   const handleStartBreak = () => {
     persistQuickNoteIfNeeded();
@@ -239,10 +326,26 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
               />
             </div>
 
+            {isPomodoroHarvest && settlement && (
+              <div className="flex items-center gap-1.5 rounded-ctl border border-accent/35 bg-selected/65 px-2.5 py-1 text-[10.5px] text-ink">
+                <Sparkles className="w-3 h-3 shrink-0 text-accent-ink" strokeWidth={1.75} />
+                <span className="truncate">
+                  {gentleNoNumber
+                    ? settlement.nextMilestoneTitle
+                      ? `已将本轮专注记入陪伴册，距离「${settlement.nextMilestoneTitle}」又近了一步`
+                      : '已将本轮专注记入百时余韵，感谢安静相伴'
+                    : settlement.nextMilestoneTitle
+                      ? `本轮 ${formatCompactMinutes(settlement.actualSec)} + 1.5× 加成 ${formatCompactMinutes(settlement.bonusSec)} → 距「${settlement.nextMilestoneTitle}」还差 ${formatRemainingCountdown(settlement.remainingSecAfter)}`
+                      : `本轮 ${formatCompactMinutes(settlement.actualSec)} + 1.5× 加成 ${formatCompactMinutes(settlement.bonusSec)} 已入账`}
+                </span>
+              </div>
+            )}
+
             {isPomodoroHarvest && (
               <div className="flex items-center gap-2 rounded-ctl border border-edge bg-bg/75 px-2.5 py-1.5">
                 <NotebookPen className="w-3.5 h-3.5 shrink-0 text-accent-ink" strokeWidth={1.75} />
                 <input
+                  ref={quickNoteInputRef}
                   value={quickNote}
                   maxLength={FOCUS_LOG_NOTE_MAX}
                   disabled={noteSaved}
@@ -298,11 +401,37 @@ export function ReminderOverlay({ palette, onResolveAwayCheck }: ReminderOverlay
         <h3 className="font-serif text-xl font-medium mb-2 text-ink">{reminder.title}</h3>
         <p className="text-sm leading-relaxed mb-4 text-muted">{reminder.subtitle}</p>
 
+        {isPomodoroHarvest && settlement && (
+          <div className="mb-3 rounded-ctl border border-accent/35 bg-selected/65 px-3 py-2 text-[11px] leading-relaxed text-ink">
+            <div className="flex items-center gap-1.5 text-accent-ink font-medium mb-0.5">
+              <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>本轮专注结算</span>
+            </div>
+            {gentleNoNumber ? (
+              <p className="text-muted">
+                {settlement.nextMilestoneTitle
+                  ? `这一段专注已经妥善收好，下一幕「${settlement.nextMilestoneTitle}」正静静靠近。`
+                  : '这一段安静的时光已续写进百时余韵。'}
+              </p>
+            ) : (
+              <p className="font-mono text-[10.5px] tabular-nums text-ink">
+                专注 {formatCompactMinutes(settlement.actualSec)} + 番茄 {settlement.multiplier}× 加成{' '}
+                {formatCompactMinutes(settlement.bonusSec)} = 有效{' '}
+                {formatCompactMinutes(settlement.totalCreditedSec)}
+                {settlement.nextMilestoneTitle
+                  ? ` · 距 ${settlement.nextMilestoneHoursLabel ?? ''}「${settlement.nextMilestoneTitle}」还差 ${formatRemainingCountdown(settlement.remainingSecAfter)}`
+                  : ''}
+              </p>
+            )}
+          </div>
+        )}
+
         {isPomodoroHarvest && (
           <div className="mb-5 space-y-1.5">
             <div className="flex items-center gap-2 rounded-ctl border border-edge bg-bg/75 px-3 py-2">
               <NotebookPen className="w-3.5 h-3.5 shrink-0 text-accent-ink" strokeWidth={1.75} />
               <input
+                ref={quickNoteInputRef}
                 value={quickNote}
                 maxLength={FOCUS_LOG_NOTE_MAX}
                 disabled={noteSaved}

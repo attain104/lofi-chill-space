@@ -14,7 +14,7 @@ import {
   MILESTONE_TRACK,
 } from '../config/milestones';
 import { db, getCompanionProgress, saveCompanionProgress } from '../db';
-import type { CompanionProgress, FocusSession } from '../types';
+import type { CompanionProgress, FocusSession, StoryUnlockNoticeMode } from '../types';
 
 export interface BondLevelUpNotice {
   level: number;
@@ -69,14 +69,21 @@ interface BondStoreState {
   loaded: boolean;
   progress: CompanionProgress;
   levelUpQueue: BondLevelUpNotice[];
+  deferredNotices: BondLevelUpNotice[];
 
   load: (existingSessions?: FocusSession[]) => Promise<void>;
   grantExp: (
     deltaExp: number,
-    options?: { isPomodoro?: boolean },
+    options?: { isPomodoro?: boolean; noticeMode?: StoryUnlockNoticeMode },
   ) => Promise<void>;
-  syncFocusMinutes: (totalFocusSec: number) => Promise<void>;
-  evaluateProgressFromSessions: (sessions: FocusSession[]) => Promise<void>;
+  syncFocusMinutes: (
+    totalFocusSec: number,
+    options?: { noticeMode?: StoryUnlockNoticeMode },
+  ) => Promise<void>;
+  evaluateProgressFromSessions: (
+    sessions: FocusSession[],
+    options?: { noticeMode?: StoryUnlockNoticeMode },
+  ) => Promise<void>;
   recordStoryChoice: (
     chapterId: string,
     lineIdx: number,
@@ -84,6 +91,7 @@ interface BondStoreState {
   ) => Promise<void>;
   markChapterRead: (chapterId: string) => Promise<void>;
   dismissLevelUp: () => void;
+  flushDeferredNotices: () => void;
 }
 
 function buildLevelUpNotices(prevLevel: number, nextLevel: number): BondLevelUpNotice[] {
@@ -104,8 +112,6 @@ function buildLevelUpNotices(prevLevel: number, nextLevel: number): BondLevelUpN
 }
 
 function normalizeProgress(raw: CompanionProgress): CompanionProgress {
-  const levelSpec = computeBondLevel(raw.bondExp);
-  const level = Math.max(1, levelSpec.level);
   const verifiedFocusSec = Math.max(
     0,
     Number.isFinite(raw.verifiedFocusSec) ? Math.floor(raw.verifiedFocusSec!) : 0,
@@ -122,6 +128,15 @@ function normalizeProgress(raw: CompanionProgress): CompanionProgress {
   ]);
   const milestoneRewards = getUnlockedRewards(unlockedMilestones);
 
+  // Align Bond Level cleanly with the 11-tier 0h->100h milestone ladder while
+  // staying strictly compatible with early EXP thresholds (Lv.1..Lv.3).
+  const expLevel = computeBondLevel(raw.bondExp).level;
+  const reachedMainCount = MILESTONE_TRACK.filter((m) =>
+    unlockedMilestones.includes(m.id),
+  ).length;
+  const milestoneTier = Math.max(1, Math.min(BOND_LEVELS.length, reachedMainCount));
+  const level = Math.max(1, expLevel, milestoneTier);
+
   const unlockedHiddenChapters = dedupeStrings([
     ...(raw.unlockedHiddenChapters ?? []),
     ...milestoneRewards.hiddenChapters,
@@ -133,11 +148,14 @@ function normalizeProgress(raw: CompanionProgress): CompanionProgress {
     ...(raw.unlockedScenes ?? []),
   ]);
 
+  // Plan A conservative compatibility: preserve any legacy unlocked/read chapters
+  // without re-locking old saves, while new unlocks obey the milestone ladder.
   const unlockedChapters = dedupeStrings([
     ...getUnlockedChaptersForLevel(level),
     ...milestoneRewards.chapters,
     ...unlockedHiddenChapters,
     ...(raw.unlockedChapters ?? []),
+    ...(raw.readChapters ?? []),
   ]);
 
   const unlockedTracks = dedupeStrings([
@@ -173,6 +191,29 @@ function normalizeProgress(raw: CompanionProgress): CompanionProgress {
   };
 }
 
+function enqueueNotices(
+  state: Pick<BondStoreState, 'levelUpQueue' | 'deferredNotices'>,
+  incoming: BondLevelUpNotice[],
+  noticeMode: StoryUnlockNoticeMode = 'instant',
+): Pick<BondStoreState, 'levelUpQueue' | 'deferredNotices'> {
+  if (incoming.length === 0 || noticeMode === 'silent') {
+    return {
+      levelUpQueue: state.levelUpQueue,
+      deferredNotices: state.deferredNotices,
+    };
+  }
+  if (noticeMode === 'after-round') {
+    return {
+      levelUpQueue: state.levelUpQueue,
+      deferredNotices: [...state.deferredNotices, ...incoming],
+    };
+  }
+  return {
+    levelUpQueue: [...state.levelUpQueue, ...incoming],
+    deferredNotices: state.deferredNotices,
+  };
+}
+
 /**
  * Serializes read-modify-write updates against IndexedDB so concurrent calls
  * or background tabs cannot overwrite newer `bondExp`, `unlockedMilestones`, or `readChapters`.
@@ -194,6 +235,7 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
   loaded: false,
   progress: DEFAULT_PROGRESS,
   levelUpQueue: [],
+  deferredNotices: [],
 
   load: async (existingSessions = []) => {
     const stored = await getCompanionProgress();
@@ -287,12 +329,11 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
 
     set((s) => ({
       progress: updated,
-      levelUpQueue:
-        newNotices.length > 0 ? [...s.levelUpQueue, ...newNotices] : s.levelUpQueue,
+      ...enqueueNotices(s, newNotices, options?.noticeMode),
     }));
   },
 
-  syncFocusMinutes: async (totalFocusSec) => {
+  syncFocusMinutes: async (totalFocusSec, options) => {
     if (!get().loaded) return;
     const safeSec = Number.isFinite(totalFocusSec) && totalFocusSec > 0 ? Math.floor(totalFocusSec) : 0;
     const totalMins = Math.floor(safeSec / 60);
@@ -329,12 +370,11 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
 
     set((s) => ({
       progress: updated,
-      levelUpQueue:
-        newNotices.length > 0 ? [...s.levelUpQueue, ...newNotices] : s.levelUpQueue,
+      ...enqueueNotices(s, newNotices, options?.noticeMode),
     }));
   },
 
-  evaluateProgressFromSessions: async (sessions) => {
+  evaluateProgressFromSessions: async (sessions, options) => {
     const milestoneNotices: BondLevelUpNotice[] = [];
 
     const updated = await updateCompanionInDb((latest) => {
@@ -348,7 +388,7 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
       for (const m of evalRes.newlyUnlockedMain) {
         if (m.id === 'm-00h') continue;
         milestoneNotices.push({
-          level: latest.bondLevel,
+          level: Math.max(latest.bondLevel, m.order + 1),
           title: `${m.hoursLabel} · ${m.title}`,
           rewardLabel: describeMilestoneRewards(m.rewards).join(' · ') || m.subtitle,
           unlockedChapterId: m.rewards.chapters?.[0],
@@ -393,10 +433,7 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
 
     set((s) => ({
       progress: updated,
-      levelUpQueue:
-        milestoneNotices.length > 0
-          ? [...s.levelUpQueue, ...milestoneNotices]
-          : s.levelUpQueue,
+      ...enqueueNotices(s, milestoneNotices, options?.noticeMode),
     }));
   },
 
@@ -436,4 +473,14 @@ export const useBondStore = create<BondStoreState>((set, get) => ({
     set((s) => ({
       levelUpQueue: s.levelUpQueue.slice(1),
     })),
+
+  flushDeferredNotices: () =>
+    set((s) =>
+      s.deferredNotices.length === 0
+        ? s
+        : {
+            levelUpQueue: [...s.levelUpQueue, ...s.deferredNotices],
+            deferredNotices: [],
+          },
+    ),
 }));

@@ -6,6 +6,10 @@ const trackerMocks = vi.hoisted(() => ({
   setTrackingMode: vi.fn(),
   recordInteraction: vi.fn(),
   setActiveTimerRunning: vi.fn(),
+  setPausedForBreak: vi.fn(),
+  sealCurrentSession: vi.fn(),
+  trimCurrentSession: vi.fn(),
+  discardCurrentSession: vi.fn(),
   recordInterruption: vi.fn(),
   markCompletedGoal: vi.fn(),
 }));

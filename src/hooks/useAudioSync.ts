@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { getBuiltinTrack, isBuiltinTrackId } from '../config/lofiTracks';
 import { getAmbienceAsset } from '../db';
 import { audioEngine } from '../engines/audioEngine';
@@ -8,11 +8,17 @@ import { useAmbienceStore } from '../store';
 export function useAudioSync(): void {
   const ambienceSettings = useAmbienceStore((s) => s.settings);
   const nextMusicTrack = useAmbienceStore((s) => s.nextMusicTrack);
+  const applySceneSoundMemoryIfSaved = useAmbienceStore((s) => s.applySceneSoundMemoryIfSaved);
+  const prevSceneRef = useRef(ambienceSettings.builtinImageId);
 
-  // Sync active window scene with sessionTracker
+  // Sync active window scene with sessionTracker & smoothly restore saved per-scene soundscape memory
   useEffect(() => {
     sessionTracker.setSceneId(ambienceSettings.builtinImageId);
-  }, [ambienceSettings.builtinImageId]);
+    if (prevSceneRef.current !== ambienceSettings.builtinImageId) {
+      prevSceneRef.current = ambienceSettings.builtinImageId;
+      applySceneSoundMemoryIfSaved(ambienceSettings.builtinImageId);
+    }
+  }, [ambienceSettings.builtinImageId, applySceneSoundMemoryIfSaved]);
 
   // Sync decoupled audioEngine tracks, volumes, and presets
   useEffect(() => {
@@ -25,12 +31,14 @@ export function useAudioSync(): void {
       musicVolume: ambienceSettings.musicVolume,
       speechVolume: ambienceSettings.speechVolume,
       duckingRatio: ambienceSettings.duckingRatio,
+      duckAmbient: ambienceSettings.duckAmbient ?? false,
     });
   }, [
     ambienceSettings.ambientVolume,
     ambienceSettings.musicVolume,
     ambienceSettings.speechVolume,
     ambienceSettings.duckingRatio,
+    ambienceSettings.duckAmbient,
   ]);
 
   useEffect(() => {

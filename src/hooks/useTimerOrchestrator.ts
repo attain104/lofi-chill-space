@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  buildFocusCompleteDialogue,
   buildFocusStartDialogue,
   buildTodoDoneDialogue,
   type CompanionDialogue,
@@ -20,11 +21,17 @@ import type { PetStateSnapshot } from '../types/ui';
 import { toLocalDateKey } from '../utils/date';
 import {
   broadcastPetSnapshot,
+  exitDesktopPetMode,
   isDesktopRuntime,
   subscribePetCommands,
   subscribeSchedulerAlarms,
   syncDesktopScheduler,
 } from '../utils/desktopWindow';
+
+export interface TimerOrchestratorOptions {
+  /** Real completed goals for today (sourced from useInsightsSync) for Pet snapshot accuracy. */
+  todayPomodoros?: number;
+}
 
 export interface TimerOrchestratorResult {
   companionWhisper: CompanionDialogue | null;
@@ -33,7 +40,18 @@ export interface TimerOrchestratorResult {
   handleResolveAwayCheck: (action: AwayCheckAction) => void;
 }
 
-export function useTimerOrchestrator(): TimerOrchestratorResult {
+function parseHhmmToMinutes(hhmm: string): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+export function useTimerOrchestrator(
+  options: TimerOrchestratorOptions = {},
+): TimerOrchestratorResult {
   const timerMode = useTimerStore((s) => s.settings.mode);
   const timerStatus = useTimerStore((s) => s.status);
   const startTimer = useTimerStore((s) => s.startTimer);
@@ -49,6 +67,8 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
 
   const [companionWhisper, setCompanionWhisper] = useState<CompanionDialogue | null>(null);
   const petAlertTitleRef = useRef<string | null>(null);
+  const todayPomodorosRef = useRef<number>(options.todayPomodoros ?? 0);
+  todayPomodorosRef.current = options.todayPomodoros ?? 0;
 
   const pushExternalWhisper = useCallback((dialogue: CompanionDialogue) => {
     setCompanionWhisper(dialogue);
@@ -73,7 +93,9 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
       : '已达成 100h 全程里程碑';
     const totalSec =
       t.settings.mode === 'pomodoro'
-        ? (t.phase === 'focus' ? t.settings.pomodoroMinutes : t.settings.breakMinutes) * 60
+        ? t.plannedDurationSec > 0
+          ? t.plannedDurationSec
+          : (t.phase === 'focus' ? t.settings.pomodoroMinutes : t.settings.breakMinutes) * 60
         : t.settings.stopwatchGoalMinutes * 60;
 
     return {
@@ -89,9 +111,24 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
       bubbleText: t.activeReminder?.title ?? null,
       alertTitle: petAlertTitleRef.current ?? t.activeReminder?.title ?? null,
       nextMilestoneLabel,
-      todayPomodoros: b.completedPomodoros,
+      todayPomodoros: todayPomodorosRef.current,
     };
   }, []);
+
+  // Unified tick pipeline used by interval, visibilitychange, and Rust timer alarms
+  // so background-settled Pomodoros never drop To-Do focus seconds.
+  const runTimerTick = useCallback(() => {
+    const creditedFocusSec = tickTimer();
+    if (creditedFocusSec > 0) {
+      creditFocus(creditedFocusSec);
+      if (useTimerStore.getState().status !== 'running') {
+        void useProductivityStore.getState().flushFocus();
+      }
+    }
+    if (isDesktopRuntime()) {
+      void broadcastPetSnapshot(buildCurrentPetSnapshot());
+    }
+  }, [tickTimer, creditFocus, buildCurrentPetSnapshot]);
 
   // Keep sessionTracker trackingMode aligned whenever timerMode changes
   useEffect(() => {
@@ -121,37 +158,26 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
   // Drive wall-clock-accurate Pomodoro / Stopwatch tick (resistant to background throttling)
   useEffect(() => {
     if (timerStatus !== 'running') return;
-    const syncTick = () => {
-      const creditedFocusSec = tickTimer();
-      if (creditedFocusSec > 0) {
-        creditFocus(creditedFocusSec);
-        if (useTimerStore.getState().status !== 'running') {
-          void useProductivityStore.getState().flushFocus();
-        }
-      }
-      if (isDesktopRuntime()) {
-        void broadcastPetSnapshot(buildCurrentPetSnapshot());
-      }
-    };
-    const id = window.setInterval(syncTick, 500);
+    const id = window.setInterval(runTimerTick, 500);
     const onVisibility = () => {
-      if (!document.hidden) syncTick();
+      if (!document.hidden) runTimerTick();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [timerStatus, tickTimer, creditFocus, buildCurrentPetSnapshot]);
+  }, [timerStatus, runTimerTick]);
 
   // Sync timer target & schedules to Rust background scheduler + push pet snapshot on state changes
   const syncSchedulerAndPet = useCallback(() => {
     if (!isDesktopRuntime()) return;
     const t = useTimerStore.getState();
     const p = useProductivityStore.getState();
+    const todayKey = toLocalDateKey();
     const timerTargetEpochMs =
       t.status === 'running' && t.settings.mode === 'pomodoro' && t.remainingSec > 0
-        ? Date.now() + t.remainingSec * 1000
+        ? (t.roundDeadlineEpochMs ?? Date.now() + t.remainingSec * 1000)
         : null;
     void syncDesktopScheduler({
       timerTargetEpochMs,
@@ -167,10 +193,18 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
         enabled: s.enabled,
         remindWithVoice: s.remindWithVoice,
         lastTriggeredDate: s.lastTriggeredDate ?? null,
+        completedDate: s.completedDates?.includes(todayKey) ? todayKey : null,
       })),
     });
     void broadcastPetSnapshot(buildCurrentPetSnapshot());
   }, [buildCurrentPetSnapshot]);
+
+  // Re-broadcast snapshot whenever today's real pomodoro count changes
+  useEffect(() => {
+    if (isDesktopRuntime()) {
+      void broadcastPetSnapshot(buildCurrentPetSnapshot());
+    }
+  }, [options.todayPomodoros, buildCurrentPetSnapshot]);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return;
@@ -208,8 +242,14 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
     return subscribePetCommands((cmd) => {
       const t = useTimerStore.getState();
       if (cmd.action === 'toggle-timer') {
+        if (t.awayCheck !== null) {
+          // Surface main window so the user can confirm/trim the unresolved awayCheck
+          void exitDesktopPetMode();
+          return;
+        }
         if (t.status === 'running') {
-          t.pauseTimer();
+          const credited = t.pauseTimer();
+          if (credited > 0) creditFocus(credited);
         } else if (t.status === 'paused') {
           t.resumeTimer();
         } else if (t.settings.mode === 'passive') {
@@ -217,6 +257,11 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
           useTimerStore.getState().startTimer();
         } else {
           t.startTimer();
+        }
+      } else if (cmd.action === 'open-main') {
+        petAlertTitleRef.current = null;
+        if (cmd.payload === 'focus-note') {
+          window.dispatchEvent(new CustomEvent('chillspace:focus-note'));
         }
       } else if (cmd.action === 'start-break') {
         petAlertTitleRef.current = null;
@@ -238,9 +283,17 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
 
   // Shared helper to fire a scheduled reminder alarm cleanly
   const triggerScheduleReminder = useCallback(
-    (scheduleId: string | undefined, title: string, timeOfDay?: string) => {
+    (
+      scheduleId: string | undefined,
+      title: string,
+      timeOfDay?: string,
+      remindWithVoice?: boolean,
+    ) => {
       const todayKey = toLocalDateKey();
       const prod = useProductivityStore.getState();
+      const matchedItem = scheduleId
+        ? (prod.schedules ?? []).find((item) => item.id === scheduleId)
+        : undefined;
       if (scheduleId && typeof prod.markScheduleTriggeredToday === 'function') {
         void prod.markScheduleTriggeredToday(scheduleId, todayKey);
       }
@@ -250,6 +303,10 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
         playGentleChime(timerSettings.reminderStyle);
       }
       const packId = useSpaceStore.getState().settings.companionPack ?? 'xiaoyu';
+      const shouldSpeak =
+        remindWithVoice !== undefined
+          ? remindWithVoice
+          : (matchedItem?.remindWithVoice ?? true);
       const line =
         packId === 'eri'
           ? `${timeOfDay ? `${timeOfDay} 到了` : '时间到了'}。日程「${title}」，别错过节点。`
@@ -258,6 +315,9 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
         id: `schedule-${scheduleId ?? Date.now()}-${todayKey}`,
         tag: timeOfDay ? `日程 · ${timeOfDay}` : '日程提醒',
         text: line,
+        voiceMode: shouldSpeak ? 'force' : 'silent',
+        scheduleId,
+        snoozeMinutes: 5,
       });
       pluginHost.emit('schedule:trigger', {
         scheduleId: scheduleId ?? 'ad-hoc',
@@ -276,15 +336,19 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
     if (!isDesktopRuntime()) return;
     return subscribeSchedulerAlarms((alarm) => {
       if (alarm.kind === 'schedule') {
-        triggerScheduleReminder(alarm.scheduleId, alarm.title, alarm.timeOfDay);
+        triggerScheduleReminder(
+          alarm.scheduleId,
+          alarm.title,
+          alarm.timeOfDay,
+          alarm.remindWithVoice,
+        );
       } else if (alarm.kind === 'timer') {
-        useTimerStore.getState().tick();
-        void broadcastPetSnapshot(buildCurrentPetSnapshot());
+        runTimerTick();
       }
     });
-  }, [triggerScheduleReminder, buildCurrentPetSnapshot]);
+  }, [triggerScheduleReminder, runTimerTick]);
 
-  // Web browser fallback: check due schedules every 15 seconds when not running inside Tauri
+  // Web browser fallback: check due schedules immediately and every 15 seconds (2-minute grace window)
   useEffect(() => {
     if (isDesktopRuntime()) return;
     const checkSchedules = () => {
@@ -292,19 +356,25 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
       if (!prod.loaded || !Array.isArray(prod.schedules) || prod.schedules.length === 0) return;
       const now = new Date();
       const todayKey = toLocalDateKey(now);
-      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
       const dayOfWeek = now.getDay(); // 0 Sun .. 6 Sat
       const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
 
       for (const item of prod.schedules) {
-        if (!item.enabled || item.timeOfDay !== hhmm) continue;
+        if (!item.enabled) continue;
+        const itemMinutes = parseHhmmToMinutes(item.timeOfDay);
+        if (itemMinutes === null) continue;
+        // Allow up to a 2-minute catch-up window in case the browser throttled timers
+        const deltaMin = nowMinutes - itemMinutes;
+        if (deltaMin < 0 || deltaMin > 2) continue;
         if (item.lastTriggeredDate === todayKey) continue;
         if (item.completedDates?.includes(todayKey)) continue;
         if (item.repeat === 'once' && item.date && item.date !== todayKey) continue;
         if (item.repeat === 'weekdays' && !isWeekday) continue;
-        triggerScheduleReminder(item.id, item.title, item.timeOfDay);
+        triggerScheduleReminder(item.id, item.title, item.timeOfDay, item.remindWithVoice);
       }
     };
+    checkSchedules();
     const id = window.setInterval(checkSchedules, 15_000);
     return () => window.clearInterval(id);
   }, [triggerScheduleReminder]);
@@ -353,12 +423,30 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
         state.settings.mode === 'pomodoro'
       ) {
         void productivity.creditPomodoro();
-        const expGain = Math.max(15, Math.round(state.settings.pomodoroMinutes * 1.5));
-        void grantBondExp(expGain, { isPomodoro: true });
+        const roundSec =
+          state.plannedDurationSec > 0
+            ? state.plannedDurationSec
+            : state.elapsedSec > 0
+              ? state.elapsedSec
+              : state.settings.pomodoroMinutes * 60;
+        const roundMinutes = roundSec / 60;
+        const expGain = Math.max(15, Math.round(roundMinutes * 1.5));
+        const noticeMode = useSpaceStore.getState().settings.storyUnlockNoticeMode ?? 'instant';
+        void grantBondExp(
+          expGain,
+          noticeMode === 'instant'
+            ? { isPomodoro: true }
+            : { isPomodoro: true, noticeMode },
+        );
+        if (noticeMode === 'after-round') {
+          useBondStore.getState().flushDeferredNotices();
+        }
+        const packId = useSpaceStore.getState().settings.companionPack ?? 'xiaoyu';
+        setCompanionWhisper(buildFocusCompleteDialogue(roundMinutes, activeTitle, packId));
         pluginHost.emit('timer:complete', {
           mode: 'pomodoro',
           phase: 'focus',
-          durationSec: state.elapsedSec || state.settings.pomodoroMinutes * 60,
+          durationSec: roundSec,
           todoTitle: activeTitle,
         });
       }
@@ -367,7 +455,18 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
         !prev.goalTriggered &&
         state.goalTriggered
       ) {
-        void grantBondExp(25, { isPomodoro: true });
+        // Stopwatch goals receive 1.25x credit via sessionTracker; do NOT mark isPomodoro: true
+        // (which would falsely add +12.5m fallback pomodoro bonus).
+        const noticeMode = useSpaceStore.getState().settings.storyUnlockNoticeMode ?? 'instant';
+        void grantBondExp(
+          25,
+          noticeMode === 'instant'
+            ? { isPomodoro: false }
+            : { isPomodoro: false, noticeMode },
+        );
+        if (noticeMode === 'after-round') {
+          useBondStore.getState().flushDeferredNotices();
+        }
         pluginHost.emit('timer:complete', {
           mode: 'stopwatch',
           phase: 'focus',
@@ -420,13 +519,14 @@ export function useTimerOrchestrator(): TimerOrchestratorResult {
 
   const handleQuickToggleTimer = useCallback(() => {
     if (timerStatus === 'running') {
-      pauseTimer();
+      const credited = pauseTimer();
+      if (credited > 0) creditFocus(credited);
     } else if (timerStatus === 'paused') {
       resumeTimer();
     } else {
       startTimer();
     }
-  }, [timerStatus, pauseTimer, resumeTimer, startTimer]);
+  }, [timerStatus, pauseTimer, creditFocus, resumeTimer, startTimer]);
 
   const handleResolveAwayCheck = useCallback(
     (action: AwayCheckAction) => {

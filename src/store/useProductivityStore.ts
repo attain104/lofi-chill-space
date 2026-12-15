@@ -19,6 +19,7 @@ import {
   upsertMemo,
   upsertSchedule,
   upsertTodo,
+  updateTodoTitle,
 } from '../db';
 import { sessionTracker } from '../engines/sessionTracker';
 import type {
@@ -128,6 +129,7 @@ interface ProductivityStoreState {
   toggleScheduleEnabled: (id: string) => Promise<void>;
   markScheduleDoneToday: (id: string, dateKey?: string) => Promise<void>;
   markScheduleTriggeredToday: (id: string, dateKey?: string) => Promise<void>;
+  snoozeSchedule: (id: string, minutes?: number) => Promise<string | null>;
   removeSchedule: (id: string) => Promise<void>;
 
   addFocusLog: (input: AddFocusLogInput) => Promise<FocusLogEntry | null>;
@@ -268,7 +270,12 @@ export const useProductivityStore = create<ProductivityStoreState>()(
         if (!target || !title || title === target.title) return;
         const updated: TodoItem = { ...target, title };
         set((s) => ({ todos: s.todos.map((t) => (t.id === id ? updated : t)) }));
-        await upsertTodo(updated);
+        if (typeof updateTodoTitle === 'function') {
+          await updateTodoTitle(id, title);
+        } else {
+          await get().flushFocus();
+          await upsertTodo(updated);
+        }
       },
 
       removeTodo: async (id) => {
@@ -572,6 +579,27 @@ export const useProductivityStore = create<ProductivityStoreState>()(
           schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
         }));
         await upsertSchedule(updated);
+      },
+
+      snoozeSchedule: async (id, minutes = 5) => {
+        const target = get().schedules.find((item) => item.id === id);
+        if (!target) return null;
+        const snoozeDate = new Date(Date.now() + Math.max(1, minutes) * 60_000);
+        const hhmm = `${String(snoozeDate.getHours()).padStart(2, '0')}:${String(snoozeDate.getMinutes()).padStart(2, '0')}`;
+        const dateKey = toLocalDateKey(snoozeDate);
+        const updated: ScheduleItem = {
+          ...target,
+          timeOfDay: hhmm,
+          date: target.repeat === 'once' ? dateKey : target.date,
+          lastTriggeredDate: undefined,
+          enabled: true,
+          updatedAt: Date.now(),
+        };
+        set((s) => ({
+          schedules: sortSchedules(s.schedules.map((item) => (item.id === id ? updated : item))),
+        }));
+        await upsertSchedule(updated);
+        return hhmm;
       },
 
       removeSchedule: async (id) => {

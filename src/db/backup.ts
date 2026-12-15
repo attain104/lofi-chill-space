@@ -45,6 +45,35 @@ export interface BackupImportSummary {
   bondLevel: number | null;
 }
 
+export interface LocalDataCounts {
+  sessionsCount: number;
+  todosCount: number;
+  memosCount: number;
+  diariesCount: number;
+  schedulesCount: number;
+  focusLogsCount: number;
+}
+
+export async function getLocalDataCounts(): Promise<LocalDataCounts> {
+  const [sessionsCount, todosCount, memosCount, diariesCount, schedulesCount, focusLogsCount] =
+    await Promise.all([
+      db.sessions.count(),
+      db.todos.count(),
+      db.memos.count(),
+      db.diaries.count(),
+      db.schedules ? db.schedules.count() : Promise.resolve(0),
+      db.focusLogs ? db.focusLogs.count() : Promise.resolve(0),
+    ]);
+  return {
+    sessionsCount,
+    todosCount,
+    memosCount,
+    diariesCount,
+    schedulesCount,
+    focusLogsCount,
+  };
+}
+
 export async function exportLocalBackup(preferences?: {
   spaceSettings?: SpaceSettings;
   timerSettings?: TimerSettings;
@@ -112,18 +141,71 @@ export function parseAndValidateBackup(rawJson: string): ChillSpaceBackupPayload
     throw new Error('这不是 Lo-Fi Chill Space 的备份文件');
   }
 
+  if (
+    obj.schemaVersion !== undefined &&
+    (typeof obj.schemaVersion !== 'number' ||
+      !Number.isFinite(obj.schemaVersion) ||
+      obj.schemaVersion < 1 ||
+      obj.schemaVersion > BACKUP_SCHEMA_VERSION)
+  ) {
+    throw new Error('不支持的备份文件版本，请升级应用后再导入');
+  }
+
   const data = obj.data;
   if (!data || typeof data !== 'object') {
     throw new Error('备份文件缺少核心数据段');
   }
 
-  const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-  const todos = Array.isArray(data.todos) ? data.todos : [];
-  const memos = Array.isArray(data.memos) ? data.memos : [];
-  const diaries = Array.isArray(data.diaries) ? data.diaries : [];
-  const achievements = Array.isArray(data.achievements) ? data.achievements : [];
+  const requiredTables: Array<keyof ChillSpaceBackupPayload['data']> = [
+    'sessions',
+    'todos',
+    'memos',
+    'diaries',
+    'achievements',
+  ];
+  for (const key of requiredTables) {
+    if (!Array.isArray(data[key])) {
+      throw new Error(`备份文件结构不完整：缺少核心数据表「${key}」`);
+    }
+  }
+
+  const isRecordWithStringKey = (item: unknown, key: string): boolean => {
+    if (!item || typeof item !== 'object') return false;
+    const val = (item as Record<string, unknown>)[key];
+    return typeof val === 'string' && val.trim().length > 0;
+  };
+
+  const sessions = data.sessions as FocusSession[];
+  const todos = data.todos as TodoItem[];
+  const memos = data.memos as MemoNote[];
+  const diaries = data.diaries as DiaryEntry[];
+  const achievements = data.achievements as AchievementRecord[];
+  if (
+    !sessions.every((item) => isRecordWithStringKey(item, 'sessionId')) ||
+    !todos.every((item) => isRecordWithStringKey(item, 'id')) ||
+    !memos.every((item) => isRecordWithStringKey(item, 'id')) ||
+    !diaries.every((item) => isRecordWithStringKey(item, 'date')) ||
+    !achievements.every((item) => isRecordWithStringKey(item, 'id'))
+  ) {
+    throw new Error('备份文件包含损坏或缺少主键的记录，已中止导入以保护本地数据');
+  }
+
+  if (data.schedules !== undefined && !Array.isArray(data.schedules)) {
+    throw new Error('备份文件中的日程数据格式无效');
+  }
+  if (data.focusLogs !== undefined && !Array.isArray(data.focusLogs)) {
+    throw new Error('备份文件中的专注记录格式无效');
+  }
+
   const schedules = Array.isArray(data.schedules) ? data.schedules : [];
   const focusLogs = Array.isArray(data.focusLogs) ? data.focusLogs : [];
+  if (
+    !schedules.every((item) => isRecordWithStringKey(item, 'id')) ||
+    !focusLogs.every((item) => isRecordWithStringKey(item, 'id'))
+  ) {
+    throw new Error('备份文件中的日程或专注流水记录缺少主键，已中止导入');
+  }
+
   const companion =
     data.companion && typeof data.companion === 'object' && data.companion.id === 'default'
       ? data.companion

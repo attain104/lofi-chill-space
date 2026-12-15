@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil } from 'lucide-react';
+import { BookMarked, Pencil, X } from 'lucide-react';
 import type { CompanionDialogue } from '../../config/companionDialogues';
+import { STORY_KEEPSAKES } from '../../config/milestones';
 import type { ThemePalette } from '../../config/themes';
 import {
   getRigManifest,
@@ -21,7 +22,7 @@ import {
   type RigMotionType,
   type RigPoseId,
 } from '../../engines/companionRigTypes';
-import { useAmbienceStore, useBondStore, useSpaceStore } from '../../store';
+import { useAmbienceStore, useBondStore, useProductivityStore, useSpaceStore } from '../../store';
 import type {
   AmbiencePresetId,
   BuiltinBackgroundId,
@@ -29,6 +30,7 @@ import type {
   SpaceTheme,
   TimerMode,
 } from '../../types';
+import { toLocalDateKey } from '../../utils/date';
 import { CompanionRigCanvas, type RigHitTarget } from '../CompanionRigCanvas';
 import { Button } from '../ui';
 import { CompanionBubble } from './CompanionBubble';
@@ -50,11 +52,13 @@ export interface CompanionStageProps {
   timerPhase: 'focus' | 'break';
   /** External ephemeral dialogue (e.g., focus start or To-Do completion) */
   whisperEvent: CompanionDialogue | null;
+  todayPomodoros?: number;
   weatherLabel?: string | null;
   debugOpen: boolean;
   onDebugOpenChange: (open: boolean) => void;
   onToggleLamp: (nextLit: boolean) => void;
   onBreakReply?: () => void;
+  onOpenStoryChapter?: (chapterId: string) => void;
 }
 
 function resolveLampLit(
@@ -72,6 +76,9 @@ function resolveLampLit(
     sceneId === 'hearth-cabin' ||
     sceneId === 'urban-neon-rain' ||
     sceneId === 'midnight-snow-tower' ||
+    sceneId === 'summer-fireworks-town' ||
+    sceneId === 'blue-hour-harbor' ||
+    sceneId === 'midnight-film-skyline' ||
     hour >= 19 ||
     hour < 6
   );
@@ -90,21 +97,25 @@ export const CompanionStage = memo(function CompanionStage({
   timerStatus,
   timerPhase,
   whisperEvent,
+  todayPomodoros = 0,
   weatherLabel = null,
   debugOpen,
   onDebugOpenChange,
   onToggleLamp,
   onBreakReply,
+  onOpenStoryChapter,
 }: CompanionStageProps) {
   const [assets, setAssets] = useState<LoadedRigAssets>({ images: new Map(), ready: false });
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
   const deskPropStates = useSpaceStore((s) => s.settings.deskPropStates);
+  const hiddenStoryKeepsakes = useSpaceStore((s) => s.settings.hiddenStoryKeepsakes ?? []);
   const updateSpaceSettings = useSpaceStore((s) => s.updateSettings);
   const setDeskPropState = useSpaceStore((s) => s.setDeskPropState);
   const unlockedMilestones = useBondStore((s) => s.progress.unlockedMilestones);
   const unlockedProps = useBondStore((s) => s.progress.unlockedProps);
+  const readChapters = useBondStore((s) => s.progress.readChapters);
   const activeManifest = useMemo(() => getRigManifest(companionPack), [companionPack]);
   const availablePacks = useMemo(() => listRigPacks(), []);
 
@@ -266,12 +277,57 @@ export const CompanionStage = memo(function CompanionStage({
     presetId,
     sceneId,
     musicPlaying,
+    todayPomodoros,
     weatherLabel,
     whisperEvent: mergedWhisperEvent,
     onTriggerMotion: handleDialogueMotion,
     onAiExpression: setAiExprOverride,
     onBreakReply,
   });
+
+  const handleCompleteSchedule = useCallback(
+    (scheduleId: string) => {
+      void useProductivityStore.getState().markScheduleDoneToday(scheduleId, toLocalDateKey());
+      handleCloseBubble();
+    },
+    [handleCloseBubble],
+  );
+
+  const handleSnoozeSchedule = useCallback(
+    (scheduleId: string, minutes: number) => {
+      void useProductivityStore.getState().snoozeSchedule(scheduleId, minutes);
+      handleCloseBubble();
+      setMergedWhisperEvent({
+        id: `snooze-ack-${Date.now()}`,
+        tag: '已推迟提醒',
+        text:
+          activeManifest.id === 'eri'
+            ? `收到，${minutes} 分钟后再叫你一次。`
+            : `好呀，那我 ${minutes} 分钟后再轻声提醒你哦。`,
+        voiceMode: 'silent',
+      });
+    },
+    [handleCloseBubble, activeManifest.id],
+  );
+
+  const visibleKeepsakes = useMemo(() => {
+    const readSet = new Set(readChapters ?? []);
+    const hiddenSet = new Set(hiddenStoryKeepsakes);
+    return STORY_KEEPSAKES.filter(
+      (k) =>
+        (k.packId === activeManifest.id || k.packId === 'shared') &&
+        readSet.has(k.chapterId) &&
+        !hiddenSet.has(k.id),
+    ).slice(-3);
+  }, [activeManifest.id, readChapters, hiddenStoryKeepsakes]);
+
+  const handleHideKeepsake = useCallback(
+    (keepsakeId: string) => {
+      const next = Array.from(new Set([...hiddenStoryKeepsakes, keepsakeId]));
+      updateSpaceSettings({ hiddenStoryKeepsakes: next });
+    },
+    [hiddenStoryKeepsakes, updateSpaceSettings],
+  );
 
   const autoExpression: RigExpressionId = useMemo(() => {
     if (isDoze) return 'sleepy';
@@ -498,8 +554,44 @@ export const CompanionStage = memo(function CompanionStage({
           onToggleSpeak={handleToggleSpeak}
           onChangeTopic={handleOpenChat}
           onChooseReply={handleChooseReply}
+          onCompleteSchedule={handleCompleteSchedule}
+          onSnoozeSchedule={handleSnoozeSchedule}
           onClose={handleCloseBubble}
         />
+      )}
+
+      {/* Subtle Story Keepsake Badges along bottom-center (click to revisit milestone chapter) */}
+      {!debugOpen && !isIdle && visibleKeepsakes.length > 0 && onOpenStoryChapter && (
+        <div
+          aria-label="已读故事书桌留痕"
+          className="hidden md:flex fixed bottom-5 left-1/2 -translate-x-1/2 z-[15] items-center gap-1.5"
+        >
+          {visibleKeepsakes.map((k) => (
+            <div
+              key={k.id}
+              className="group cs-surface cs-surface--capsule flex items-center gap-1 pl-2.5 pr-1.5 py-1 text-[11px] text-ink/90 hover:border-accent/60 transition-colors"
+              title={`${k.milestoneLabel} · ${k.title}：「${k.quote}」（点击重温本章）`}
+            >
+              <button
+                type="button"
+                onClick={() => onOpenStoryChapter(k.chapterId)}
+                className="inline-flex items-center gap-1 text-left"
+              >
+                <BookMarked className="w-3 h-3 text-accent-ink shrink-0" strokeWidth={1.75} />
+                <span className="font-serif">{k.title}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={`隐藏留痕 ${k.title}`}
+                title="从桌面隐藏此留痕"
+                onClick={() => handleHideKeepsake(k.id)}
+                className="opacity-0 group-hover:opacity-80 hover:opacity-100 rounded-full p-0.5 text-muted hover:text-ink transition-opacity"
+              >
+                <X className="w-2.5 h-2.5" strokeWidth={2} />
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Contextual Hover Tag ("✎ 装扮") beside companion after 600ms hover (SPEC §3.1) */}
