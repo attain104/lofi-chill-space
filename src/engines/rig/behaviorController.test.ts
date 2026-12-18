@@ -214,16 +214,69 @@ describe('RigBehaviorController (blink, lip-sync & motion impulses)', () => {
       expect(out.adjustGlassesWeight).toBe(0);
     }
 
-    // adjust_glasses produces smooth 0..1 adjustGlassesWeight curve returning to 0 when glassesOn is true
+    // adjust_glasses produces smooth 0..1 adjustGlassesWeight, monotonic glintProgress, and glassesLiftY when idle + glassesOn
     ctrl.triggerMotion('adjust_glasses');
     let maxWeight = 0;
     let finalWeight = 1;
+    let minGlassesLiftY = 0;
+    let lastGlintProgress = -1;
+    let maxGlintAlpha = 0;
     for (let i = 131; i <= 200; i++) {
-      const out = ctrl.step(0.025, i * 0.025, makeState({ glassesOn: true }));
+      const out = ctrl.step(0.025, i * 0.025, makeState({ pose: 'idle', glassesOn: true }));
       maxWeight = Math.max(maxWeight, out.adjustGlassesWeight);
       finalWeight = out.adjustGlassesWeight;
+      minGlassesLiftY = Math.min(minGlassesLiftY, out.glassesLiftY);
+      maxGlintAlpha = Math.max(maxGlintAlpha, out.glintAlpha);
+      if (out.glintAlpha > 0) {
+        expect(out.glintProgress).toBeGreaterThanOrEqual(lastGlintProgress);
+        lastGlintProgress = out.glintProgress;
+      }
     }
     expect(maxWeight).toBeGreaterThan(0.85);
     expect(finalWeight).toBe(0);
+    expect(minGlassesLiftY).toBeLessThan(-1);
+    expect(maxGlintAlpha).toBeGreaterThan(0.3);
+
+    // Mid-motion glasses removal aborts cleanly without ever resurrecting if glassesOn turns back true
+    ctrl.triggerMotion('adjust_glasses');
+    for (let i = 1; i <= 20; i++) {
+      ctrl.step(0.025, 10 + i * 0.025, makeState({ pose: 'idle', glassesOn: true }));
+    }
+    // Toggle glasses off -> smoothly fades to 0
+    for (let i = 21; i <= 35; i++) {
+      ctrl.step(0.025, 10 + i * 0.025, makeState({ pose: 'idle', glassesOn: false }));
+    }
+    const afterReenable = ctrl.step(0.025, 11, makeState({ pose: 'idle', glassesOn: true }));
+    expect(afterReenable.adjustGlassesArmWeight).toBe(0);
+
+    // Break pose suppresses raised-arm adjust_glasses (hands hold tea mug), and doze cancels active motions + lip-sync
+    ctrl.triggerMotion('adjust_glasses');
+    for (let i = 1; i <= 30; i++) {
+      const out = ctrl.step(0.025, 20 + i * 0.025, makeState({ pose: 'break', glassesOn: true }));
+      expect(out.adjustGlassesArmWeight).toBe(0);
+    }
+
+    ctrl.triggerMotion('adjust_glasses');
+    ctrl.step(0.025, 30, makeState({ pose: 'idle', glassesOn: true }));
+    // Enter doze -> immediately clears active motion & silences speaking mouth
+    const dozeOut = ctrl.step(0.025, 30.025, makeState({ pose: 'doze', glassesOn: true, speaking: true, speechLevel: 0.9 }));
+    expect(dozeOut.adjustGlassesArmWeight).toBe(0);
+    expect(dozeOut.talkVowel).toBe('closed');
+    expect(dozeOut.activeMotion).toBe('none');
+    // Waking back to idle must NOT resurrect the cancelled adjust_glasses motion mid-way
+    const wakeOut = ctrl.step(0.025, 30.05, makeState({ pose: 'idle', glassesOn: true }));
+    expect(wakeOut.adjustGlassesArmWeight).toBe(0);
+    expect(wakeOut.activeMotion).toBe('none');
+
+    // Eri strict 0 blush invariant even with reactionBoost = 1 during cool/smirk/calm
+    const eriZeroBlush = new RigBehaviorController(ERI_COOL_BEHAVIOR_PROFILE);
+    for (let i = 1; i <= 20; i++) {
+      const out = eriZeroBlush.step(
+        0.025,
+        i * 0.025,
+        makeState({ pose: 'idle', expression: 'cool', reactionBoost: 1 }),
+      );
+      expect(out.params.blush).toBe(0);
+    }
   });
 });

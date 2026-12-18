@@ -18,7 +18,15 @@ export interface BehaviorStepOutput {
   hopOffsetY: number;
   extraBreeze: number;
   adjustGlassesWeight: number;
+  adjustGlassesArmWeight: number;
+  adjustGlassesArmLift: number;
+  adjustGlassesContact: number;
+  glassesLiftY: number;
+  glintProgress: number;
+  glintAlpha: number;
   writingSpeakWeight: number;
+  isBlinking: boolean;
+  activeMotion: 'none' | RigMotionType;
 }
 
 export class RigBehaviorController {
@@ -58,7 +66,18 @@ export class RigBehaviorController {
   // Pointer activity detector so mouse follow smoothly hands back to organic idle life
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private pointerVelX = 0;
+  private pointerVelY = 0;
   private pointerIdleAge = 10;
+
+  // Natural micro-saccades so idle eyes feel genuinely alive without shifting head
+  private microSaccadeTimer = 1.6;
+  private microSaccadeX = 0;
+  private microSaccadeY = 0;
+
+  // Pose transition tracker for crisp settling when entering doze or switching stances
+  private lastPose: CompanionRuntimeState['pose'] | null = null;
+  private poseSettleRemaining = 0;
 
   // Natural multi-vowel speech lip-sync state machine (zero alpha ghosting!)
   private talkVowel: TalkVowel = 'closed';
@@ -69,10 +88,13 @@ export class RigBehaviorController {
   private audioLipHoldTimer = 0;
   private audioMidAlt = false;
 
-  // One-shot reaction impulses
+  // One-shot reaction impulses & adjust_glasses arbitration
   private motionType: 'none' | RigMotionType = 'none';
   private motionAge = 0;
   private motionDuration = 0;
+  private adjustGlassesMode: 'pending' | 'active' | 'fallback-nod' = 'pending';
+  private adjustGlassesAborted = false;
+  private adjustGlassesAbortFade = 1;
 
   constructor(profile: RigBehaviorProfile = DEFAULT_WARM_BEHAVIOR_PROFILE) {
     this.profile = profile;
@@ -86,8 +108,20 @@ export class RigBehaviorController {
     // Cool/rational personas suppress playful hops in favor of a calm subtle nod
     const effectiveType: RigMotionType =
       type === 'hop' && !this.profile.allowHop ? 'subtle_nod' : type;
+    // Prevent redundant spam-restarting the exact same adjust_glasses gesture during its active raise/contact phase
+    if (
+      effectiveType === 'adjust_glasses' &&
+      this.motionType === 'adjust_glasses' &&
+      !this.adjustGlassesAborted &&
+      this.motionAge < this.motionDuration * 0.72
+    ) {
+      return;
+    }
     this.motionType = effectiveType;
     this.motionAge = 0;
+    this.adjustGlassesMode = 'pending';
+    this.adjustGlassesAborted = false;
+    this.adjustGlassesAbortFade = 1;
     switch (effectiveType) {
       case 'nod':
         this.motionDuration = 0.95;
@@ -111,6 +145,14 @@ export class RigBehaviorController {
         this.motionDuration = 2.2;
         break;
     }
+  }
+
+  getActiveMotion(): 'none' | RigMotionType {
+    return this.motionType;
+  }
+
+  isBlinkingNow(): boolean {
+    return this.blinkPhase > 0;
   }
 
   getSnapshotParams(): RigParams {
@@ -311,24 +353,54 @@ export class RigBehaviorController {
       1 - Math.exp(-8 * dt),
     );
 
-    // Track pointer motion age so active cursor movement gets crisp 2.5D follow,
+    // Track pose switches so head settles rapidly into doze without lagging behind body-doze
+    if (this.lastPose !== null && this.lastPose !== state.pose) {
+      this.poseSettleRemaining = state.pose === 'doze' ? 0.35 : 0.22;
+    }
+    this.lastPose = state.pose;
+    if (this.poseSettleRemaining > 0) {
+      this.poseSettleRemaining = Math.max(0, this.poseSettleRemaining - dt);
+    }
+
+    // Track pointer motion age & velocity for crisp eye-lead 2.5D follow,
     // while a parked cursor gracefully hands control back to organic idle glances.
+    const safeDt = Math.max(0.004, dt);
     if (state.pointerActive) {
-      if (
-        Math.abs(state.pointerX - this.lastPointerX) > 0.004 ||
-        Math.abs(state.pointerY - this.lastPointerY) > 0.004
-      ) {
+      const dpx = state.pointerX - this.lastPointerX;
+      const dpy = state.pointerY - this.lastPointerY;
+      if (Math.abs(dpx) > 0.004 || Math.abs(dpy) > 0.004) {
         this.pointerIdleAge = 0;
+        this.pointerVelX = lerp(this.pointerVelX, clamp(dpx / safeDt, -4, 4), 0.35);
+        this.pointerVelY = lerp(this.pointerVelY, clamp(dpy / safeDt, -4, 4), 0.35);
         this.lastPointerX = state.pointerX;
         this.lastPointerY = state.pointerY;
       } else {
         this.pointerIdleAge += dt;
+        const decay = Math.exp(-10 * dt);
+        this.pointerVelX *= decay;
+        this.pointerVelY *= decay;
       }
     } else {
       this.pointerIdleAge = Math.min(10, this.pointerIdleAge + dt * 2.5);
+      const decay = Math.exp(-10 * dt);
+      this.pointerVelX *= decay;
+      this.pointerVelY *= decay;
     }
 
     const motionScale = state.reducedMotion ? 0.45 : 1;
+
+    // Subtle physiological micro-saccades in idle / break (never moves head, disabled in focus/doze/manual)
+    if (!manualMode && (state.pose === 'idle' || state.pose === 'break')) {
+      this.microSaccadeTimer -= dt;
+      if (this.microSaccadeTimer <= 0) {
+        this.microSaccadeTimer = 1.45 + Math.random() * 1.85;
+        this.microSaccadeX = (Math.random() - 0.5) * 0.11 * motionScale;
+        this.microSaccadeY = (Math.random() - 0.5) * 0.065 * motionScale;
+      }
+    } else {
+      this.microSaccadeX = 0;
+      this.microSaccadeY = 0;
+    }
 
     // Autonomous behavior when not manually locked
     if (!manualMode) {
@@ -448,8 +520,10 @@ export class RigBehaviorController {
           -0.3,
           0.3,
         );
-        target.gazeX = clamp(px * 0.88 * ptrW + this.idleGazeX * idleW, -1, 1);
-        target.gazeY = clamp(py * 0.72 * ptrW + this.idleGazeY * idleW, -1, 1);
+        const eyeLeadX = clamp(this.pointerVelX * 0.055, -0.16, 0.16) * ptrW;
+        const eyeLeadY = clamp(this.pointerVelY * 0.04, -0.1, 0.1) * ptrW;
+        target.gazeX = clamp(px * 0.88 * ptrW + eyeLeadX + this.idleGazeX * idleW + this.microSaccadeX, -1, 1);
+        target.gazeY = clamp(py * 0.72 * ptrW + eyeLeadY + this.idleGazeY * idleW + this.microSaccadeY, -1, 1);
         target.breeze = 0.32 * motionScale;
         target.writingMotion = 0;
       } else if (state.pose === 'doze') {
@@ -489,8 +563,10 @@ export class RigBehaviorController {
           -0.3,
           0.3,
         );
-        target.gazeX = clamp(px * 0.92 * ptrW + this.idleGazeX * idleW, -1, 1);
-        target.gazeY = clamp(py * 0.78 * ptrW + this.idleGazeY * idleW, -1, 1);
+        const eyeLeadX = clamp(this.pointerVelX * 0.055, -0.16, 0.16) * ptrW;
+        const eyeLeadY = clamp(this.pointerVelY * 0.04, -0.1, 0.1) * ptrW;
+        target.gazeX = clamp(px * 0.92 * ptrW + eyeLeadX + this.idleGazeX * idleW + this.microSaccadeX, -1, 1);
+        target.gazeY = clamp(py * 0.78 * ptrW + eyeLeadY + this.idleGazeY * idleW + this.microSaccadeY, -1, 1);
         target.breeze = 0.34 * motionScale;
         target.writingMotion = 0;
       }
@@ -534,8 +610,11 @@ export class RigBehaviorController {
         profile.blushMax,
       );
 
-      // Real-time AI voice waveform lip-sync when audio plays; organic procedural cadence otherwise
-      if (typeof state.speechLevel === 'number') {
+      // Suppress lip-sync while sleeping in doze pose so closed-eye character never flaps mouth
+      if (state.pose === 'doze') {
+        this.smoothedSpeechLevel = 0;
+        target.mouthOpen = this.stepLipSync(dt, false);
+      } else if (typeof state.speechLevel === 'number') {
         target.mouthOpen = this.stepAudioDrivenLipSync(dt, state.speechLevel);
       } else {
         this.smoothedSpeechLevel = 0;
@@ -557,20 +636,38 @@ export class RigBehaviorController {
       }
     }
 
-    // One-shot motion impulses (pose-safe, desk-grounded, and reducedMotion-aware)
+    // One-shot motion impulses (pose-safe, desk-grounded, and reducedMotion-aware —
+    // physical pose gates apply in BOTH autonomous and manual debug modes!)
     let hopOffsetY = 0;
     let extraBreeze = 0;
     let adjustGlassesWeight = 0;
-    if (this.motionType !== 'none') {
-      this.motionAge += dt;
-      const u = clamp(this.motionAge / Math.max(0.01, this.motionDuration), 0, 1);
-      const env = Math.sin(u * Math.PI);
-      const env2 = env * env;
-      const gScale = motionScale;
-      const suppressAllInDoze = !manualMode && state.pose === 'doze';
-      const isFocusPose = !manualMode && state.pose === 'focus';
+    let adjustGlassesArmWeight = 0;
+    let adjustGlassesArmLift = 0;
+    let adjustGlassesContact = 0;
+    let glassesLiftY = 0;
+    let glintProgress = 0;
+    let glintAlpha = 0;
 
-      if (!suppressAllInDoze) {
+    if (this.motionType !== 'none') {
+      const isDozePose = state.pose === 'doze';
+      const isFocusPose = state.pose === 'focus';
+      const isBreakPose = state.pose === 'break';
+      const glassesVisible = state.glassesOn && (dbg ? dbg.visibility.glasses : true);
+
+      // Entering doze immediately cancels any pending one-shot motion so it never resurrects mid-way upon waking
+      if (isDozePose) {
+        this.motionType = 'none';
+        this.motionAge = 0;
+        this.adjustGlassesMode = 'pending';
+        this.adjustGlassesAborted = false;
+        this.adjustGlassesAbortFade = 1;
+      } else {
+        this.motionAge += dt;
+        const u = clamp(this.motionAge / Math.max(0.01, this.motionDuration), 0, 1);
+        const env = Math.sin(u * Math.PI);
+        const env2 = env * env;
+        const gScale = motionScale;
+
         if (this.motionType === 'nod') {
           // Smooth downward-only nod (never jerks the chin abruptly upward)
           const amp = isFocusPose ? 0.2 : 0.36;
@@ -594,14 +691,54 @@ export class RigBehaviorController {
             target.headZ = clamp(target.headZ + 0.06 * env * gScale, -1, 1);
           }
         } else if (this.motionType === 'adjust_glasses') {
-          if (state.glassesOn && !isFocusPose) {
-            adjustGlassesWeight = smoothstep(0, 0.26, u) * (1 - smoothstep(0.68, 1, u));
-            target.headY = clamp(target.headY + 0.14 * adjustGlassesWeight * gScale, -1, 1);
-            target.headZ = clamp(target.headZ - 0.06 * adjustGlassesWeight * gScale, -1, 1);
-            target.gazeY = clamp(target.gazeY - 0.12 * adjustGlassesWeight * gScale, -1, 1);
+          // Lock mode on the first active frame so mid-motion toggles never snap between curves
+          if (this.adjustGlassesMode === 'pending') {
+            this.adjustGlassesMode =
+              glassesVisible && !isFocusPose && !isBreakPose ? 'active' : 'fallback-nod';
+          }
+          if (this.adjustGlassesMode === 'active') {
+            if (!glassesVisible || isFocusPose || isBreakPose) {
+              this.adjustGlassesAborted = true;
+            }
+            if (this.adjustGlassesAborted) {
+              this.adjustGlassesAbortFade = Math.max(0, this.adjustGlassesAbortFade - dt / 0.18);
+            }
+            const fade = this.adjustGlassesAbortFade;
+            if (fade > 0.001) {
+              adjustGlassesArmLift =
+                smoothstep(0.06, 0.44, u) * (1 - smoothstep(0.7, 0.96, u)) * fade;
+              adjustGlassesArmWeight =
+                smoothstep(0.05, 0.13, u) * (1 - smoothstep(0.87, 0.95, u)) * fade;
+              adjustGlassesContact =
+                smoothstep(0.4, 0.5, u) * (1 - smoothstep(0.68, 0.76, u)) * fade;
+              adjustGlassesWeight = adjustGlassesArmLift;
+              glassesLiftY =
+                -2.2 *
+                smoothstep(0.46, 0.58, u) *
+                (1 - smoothstep(0.64, 0.76, u)) *
+                gScale *
+                fade;
+              // Strictly monotonic 0 -> 1 lens-glint sweep (never stalls or reverses!)
+              if (u >= 0.52 && u <= 0.82) {
+                glintProgress = clamp((u - 0.52) / 0.3, 0, 1);
+                glintAlpha =
+                  Math.sin(glintProgress * Math.PI) * (state.reducedMotion ? 0.24 : 0.48) * fade;
+              }
+              // Calm head stabilization while fingertips make contact with glasses bridge
+              if (!manualMode && adjustGlassesContact > 0.01) {
+                const damp = 1 - adjustGlassesContact * 0.55;
+                target.headX *= damp;
+                target.headZ *= damp;
+              }
+              target.headY = clamp(target.headY + 0.12 * adjustGlassesArmLift * gScale, -1, 1);
+              target.headZ = clamp(target.headZ - 0.05 * adjustGlassesArmLift * gScale, -1, 1);
+              target.gazeY = clamp(target.gazeY - 0.1 * adjustGlassesContact * gScale, -1, 1);
+            } else {
+              this.motionType = 'none';
+            }
           } else {
-            // Gracefully fall back to a calm subtle nod when glasses are off or during focus
-            target.headY = clamp(target.headY + env2 * 0.26 * gScale, -1, 1);
+            // Gracefully fall back to a calm subtle nod when glasses are off or hands are busy (focus/break)
+            target.headY = clamp(target.headY + env2 * 0.24 * gScale, -1, 1);
             target.gazeY = clamp(target.gazeY + 0.08 * env * gScale, -1, 1);
           }
         } else if (this.motionType === 'hop' && this.profile.allowHop && !isFocusPose) {
@@ -611,14 +748,25 @@ export class RigBehaviorController {
         } else if (this.motionType === 'breeze') {
           extraBreeze = env * 1.35 * gScale;
         }
+
+        if (u >= 1) {
+          this.motionType = 'none';
+          this.adjustGlassesMode = 'pending';
+          this.adjustGlassesAborted = false;
+          this.adjustGlassesAbortFade = 1;
+        }
       }
-      if (u >= 1) this.motionType = 'none';
     }
 
-    // 2) Smooth parameter interpolation (unhurried transitions in focus mode)
-    const smoothFast = 1 - Math.exp(-14 * dt);
+    // 2) Smooth parameter interpolation (eye-lead gaze faster than head; crisp settle entering doze)
+    const smoothFast = 1 - Math.exp(-16 * dt);
     const smoothMed = 1 - Math.exp(-7.5 * dt);
-    const smoothHead = !manualMode && state.pose === 'focus' ? 1 - Math.exp(-3.4 * dt) : smoothMed;
+    const smoothHead =
+      !manualMode && state.pose === 'doze' && this.poseSettleRemaining > 0
+        ? 1 - Math.exp(-14 * dt)
+        : !manualMode && state.pose === 'focus'
+          ? 1 - Math.exp(-3.4 * dt)
+          : smoothMed;
     const smoothGaze =
       !manualMode && state.pose === 'focus' && this.focusGlanceRemaining <= 0 && !state.speaking
         ? 1 - Math.exp(-4.5 * dt)
@@ -651,7 +799,15 @@ export class RigBehaviorController {
       hopOffsetY,
       extraBreeze,
       adjustGlassesWeight,
+      adjustGlassesArmWeight,
+      adjustGlassesArmLift,
+      adjustGlassesContact,
+      glassesLiftY,
+      glintProgress,
+      glintAlpha,
       writingSpeakWeight: this.writingSpeakWeight,
+      isBlinking: activelyBlinking,
+      activeMotion: this.motionType,
     };
   }
 }

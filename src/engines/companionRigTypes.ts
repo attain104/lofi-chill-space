@@ -27,11 +27,15 @@ export interface RigMotionEnvelope {
   headPitchUpScale?: number;
   maxHeadRotRad: number;
   maxHeadSkewX: number;
+  /** Optional combined lateral shift ceiling at head/jaw level (translation + rotation + skew) */
+  maxJawCompositeShiftX?: number;
   maxBodyShiftX?: number;
   maxBodyRotRad?: number;
   /** Fraction of head shift carried by foreground doze palm to prevent chin clipping */
   dozeHandHeadFollowX?: number;
   dozeHandHeadFollowY?: number;
+  /** Wrist pivot for subtle wrist-anchored doze palm tilt so wrist never detaches from sleeve */
+  dozeHandPivot?: RigPoint;
 }
 
 export interface RigBehaviorProfile {
@@ -114,6 +118,8 @@ export interface RigHitRegions {
 }
 
 export interface RigForegroundArms {
+  /** Isolated resting right forearm + hand paired with bodies.idleBase during adjust_glasses transition */
+  idleRightArm?: string;
   /** Isolated writing hand + fountain pen animated over bodies.focusBase */
   focusPen?: string;
   /** Wrist/cuff pivot for gentle cursive pen-writing oscillation */
@@ -122,6 +128,12 @@ export interface RigForegroundArms {
   dozeHand?: string;
   /** Optional glasses-adjusting foreground hand overlay for cool/rational reaction */
   adjustGlasses?: string;
+  /** Elbow pivot (in logical 1344x756 body space) for smooth raised-arm adjust_glasses swing */
+  adjustGlassesPivot?: RigPoint;
+  /** Rest fingertip anchor on arm-adjust-glasses.webp (logical 1344x756) */
+  adjustGlassesTipAnchor?: RigPoint;
+  /** Target nose-bridge contact anchor on acc-glasses.webp (head-local 1344x756) */
+  glassesBridgeAnchor?: RigPoint;
 }
 
 export interface RigParams {
@@ -176,6 +188,8 @@ export interface RigDebugOverrides {
   autoBreath: boolean;
   mouseTracking: boolean;
   autoTalk: boolean;
+  /** Optional lightweight canvas guide overlay showing pivots, eye clips & desk edge */
+  showGuides?: boolean;
   params: RigParams;
   visibility: RigLayerVisibility;
 }
@@ -229,7 +243,15 @@ export interface RigManifest {
     ry: number;
     maxGazeX: number;
     maxGazeY: number;
+    /** Vertical offset (px) applied to eye socket clip center relative to pivots.leftEye/rightEye (default 4) */
+    clipOffsetY?: number;
+    /** Optional glasses lens clip ellipse radii & vertical offset for adjust_glasses diagonal glint */
+    lensClipRx?: number;
+    lensClipRy?: number;
+    lensClipOffsetY?: number;
   };
+  /** Optional body-space horizontal clip Y for left side-hair in doze pose (tucks behind raised wrist/forearm) */
+  dozeSideHairClipY?: number;
   staticLayers: {
     roomDesk: string;
     /** Optional relit room-desk layer smoothly cross-faded when lampLit is true */
@@ -239,6 +261,8 @@ export interface RigManifest {
     mugDesk: string;
   };
   bodies: Record<RigPoseId, string> & {
+    /** Optional idle torso with resting right forearm removed, paired with foregroundArms.idleRightArm / adjustGlasses */
+    idleBase?: string;
     /** Optional pen-free focus torso paired with foregroundArms.focusPen */
     focusBase?: string;
   };

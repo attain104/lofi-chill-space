@@ -34,6 +34,7 @@ interface RigDebugPanelProps {
   onInteractProp?: (prop: DeskPropSpec) => void;
   overrides: RigDebugOverrides;
   fps: number;
+  getLiveParams?: () => RigParams;
   onChangePose: (pose: RigPoseId) => void;
   onChangeExpression: (expr: RigExpressionId) => void;
   onChangeHairstyle: (hair: RigHairstyleId) => void;
@@ -146,6 +147,7 @@ export function RigDebugPanel({
   onInteractProp,
   overrides,
   fps,
+  getLiveParams,
   onChangePose,
   onChangeExpression,
   onChangeHairstyle,
@@ -173,16 +175,27 @@ export function RigDebugPanel({
   };
 
   const handleReset = () => {
+    const defaultBlush = manifest?.behaviorProfile?.idleBlush ?? DEFAULT_RIG_PARAMS.blush;
     onUpdateOverrides({
       ...overrides,
-      params: { ...DEFAULT_RIG_PARAMS },
+      params: { ...DEFAULT_RIG_PARAMS, blush: defaultBlush },
       visibility: { ...DEFAULT_LAYER_VISIBILITY, glasses: glassesOn },
     });
   };
 
   const handleCopyJson = () => {
+    const liveParams = getLiveParams ? getLiveParams() : overrides.params;
     const payload = JSON.stringify(
-      { pose, expression, hairstyle, glassesOn, lampLit, params: overrides.params },
+      {
+        packId: manifest?.id ?? packId,
+        pose,
+        expression,
+        hairstyle,
+        glassesOn,
+        lampLit,
+        manualMode: overrides.enabled,
+        params: liveParams,
+      },
       null,
       2,
     );
@@ -319,6 +332,24 @@ export function RigDebugPanel({
             }`}
           >
             口型测试
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateOverrides({
+                ...overrides,
+                enabled: overrides.showGuides ? overrides.enabled : true,
+                showGuides: !overrides.showGuides,
+              })
+            }
+            className={`px-2 py-1 rounded-lg text-[11px] border transition ${
+              overrides.showGuides
+                ? 'bg-violet-400/25 border-violet-300/50 text-violet-100'
+                : 'bg-ink/5 border-white/10 text-stone-400'
+            }`}
+            title="在画布上叠加显示枢轴点、眼眶裁剪框与桌沿参考线"
+          >
+            辅助线
           </button>
         </div>
 

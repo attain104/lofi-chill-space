@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { audioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
@@ -7,15 +7,19 @@ import {
   XIAOYU_RIG_MANIFEST,
   type LoadedRigAssets,
 } from '../engines/companionRigEngine';
-import type {
-  DeskPropSpec,
-  RigDebugOverrides,
-  RigExpressionId,
-  RigHairstyleId,
-  RigHitRect,
-  RigManifest,
-  RigMotionType,
-  RigPoseId,
+import {
+  DEFAULT_LAYER_VISIBILITY,
+  DEFAULT_RIG_PARAMS,
+  type DeskPropSpec,
+  type RigDebugOverrides,
+  type RigExpressionId,
+  type RigHairstyleId,
+  type RigHitRect,
+  type RigLayerVisibility,
+  type RigManifest,
+  type RigMotionType,
+  type RigParams,
+  type RigPoseId,
 } from '../engines/companionRigTypes';
 import { useTimerStore } from '../store';
 import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
@@ -35,10 +39,11 @@ interface CompanionRigCanvasProps {
   isIdle?: boolean;
   filterCss: string;
   debugOverrides: RigDebugOverrides | null;
-  pendingMotion: { id: number; type: RigMotionType } | null;
+  pendingMotion: { id: number; type: RigMotionType; packId?: string } | null;
   deskPropStates?: Record<string, string>;
   unlockedPropIds?: ReadonlySet<string>;
   timerProgress?: number | null;
+  snapshotGetterRef?: MutableRefObject<(() => RigParams) | null>;
   onHitTarget: (target: RigHitTarget) => void;
   onHitProp?: (prop: DeskPropSpec) => void;
   onHoverTargetChange?: (target: RigHitTarget) => void;
@@ -86,18 +91,22 @@ function hitTestCoreRigCoords(
   ry: number,
   pose: RigPoseId,
   manifest: RigManifest,
+  assets: LoadedRigAssets,
+  vis: RigLayerVisibility,
 ): RigHitTarget {
   const regions = manifest.hitRegions ?? XIAOYU_RIG_MANIFEST.hitRegions!;
-  if (inHitRect(rx, ry, regions.lamp)) {
+  if (vis.lamp && inHitRect(rx, ry, regions.lamp)) {
     return 'lamp';
   }
-  if (inHitRect(rx, ry, regions.companion)) {
+  if ((vis.body || vis.headBase) && inHitRect(rx, ry, regions.companion)) {
     return 'companion';
   }
-  if (inHitRect(rx, ry, regions.notebook)) {
+  if (vis.roomDesk && inHitRect(rx, ry, regions.notebook)) {
     return 'notebook';
   }
-  if (pose !== 'break' && inHitRect(rx, ry, regions.mug)) {
+  const hasBreakBody = hasRigAsset(assets, manifest.bodies.break);
+  const deskMugVisible = vis.mugDesk && !(pose === 'break' && hasBreakBody);
+  if (deskMugVisible && inHitRect(rx, ry, regions.mug)) {
     return 'mug';
   }
   return 'none';
@@ -109,33 +118,38 @@ function resolveHitAtCoords(
   pose: RigPoseId,
   manifest: RigManifest,
   assets: LoadedRigAssets,
+  vis: RigLayerVisibility,
   unlockedPropIds?: ReadonlySet<string>,
   deskPropStates?: Record<string, string>,
 ): { target: RigHitTarget; prop: DeskPropSpec | null } {
-  const frontProp = hitTestDeskPropLayer(
-    rx,
-    ry,
-    manifest,
-    assets,
-    'front-desk',
-    unlockedPropIds,
-    deskPropStates,
-  );
-  if (frontProp) return { target: 'none', prop: frontProp };
+  if (vis.roomDesk) {
+    const frontProp = hitTestDeskPropLayer(
+      rx,
+      ry,
+      manifest,
+      assets,
+      'front-desk',
+      unlockedPropIds,
+      deskPropStates,
+    );
+    if (frontProp) return { target: 'none', prop: frontProp };
+  }
 
-  const coreTarget = hitTestCoreRigCoords(rx, ry, pose, manifest);
+  const coreTarget = hitTestCoreRigCoords(rx, ry, pose, manifest, assets, vis);
   if (coreTarget !== 'none') return { target: coreTarget, prop: null };
 
-  const backProp = hitTestDeskPropLayer(
-    rx,
-    ry,
-    manifest,
-    assets,
-    'behind-body',
-    unlockedPropIds,
-    deskPropStates,
-  );
-  if (backProp) return { target: 'none', prop: backProp };
+  if (vis.roomDesk) {
+    const backProp = hitTestDeskPropLayer(
+      rx,
+      ry,
+      manifest,
+      assets,
+      'behind-body',
+      unlockedPropIds,
+      deskPropStates,
+    );
+    if (backProp) return { target: 'none', prop: backProp };
+  }
 
   return { target: 'none', prop: null };
 }
@@ -197,6 +211,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   deskPropStates,
   unlockedPropIds,
   timerProgress,
+  snapshotGetterRef,
   onHitTarget,
   onHitProp,
   onHoverTargetChange,
@@ -265,24 +280,44 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   const propFlipAtRef = useRef<Record<string, number>>({});
   const reactionRef = useRef(0);
   const lastMotionIdRef = useRef<number>(0);
+  const queuedMotionRef = useRef<{ id: number; type: RigMotionType; packId?: string } | null>(null);
   const motionBoostUntilRef = useRef<number>(0);
   const fpsCallbackRef = useRef(onFpsUpdate);
   fpsCallbackRef.current = onFpsUpdate;
 
-  // Trigger one-shot motions from debug viewer or app interactions
+  // Expose live smoothed rig snapshot for RigDebugPanel JSON export
+  useEffect(() => {
+    if (!snapshotGetterRef) return;
+    snapshotGetterRef.current = () =>
+      engineRef.current?.engine.getSnapshotParams() ?? { ...DEFAULT_RIG_PARAMS };
+    return () => {
+      snapshotGetterRef.current = null;
+    };
+  }, [snapshotGetterRef]);
+
+  // Trigger one-shot motions from debug viewer or app interactions — queue safely if engine isn't created yet
   useEffect(() => {
     if (!pendingMotion || pendingMotion.id === lastMotionIdRef.current) return;
     lastMotionIdRef.current = pendingMotion.id;
     motionBoostUntilRef.current = performance.now() + 2600;
-    engineRef.current?.engine.triggerMotion(pendingMotion.type);
+
+    const current = engineRef.current;
+    if (current && (!pendingMotion.packId || current.packId === pendingMotion.packId)) {
+      current.engine.triggerMotion(pendingMotion.type);
+      queuedMotionRef.current = null;
+    } else {
+      queuedMotionRef.current = pendingMotion;
+    }
+
     if (
-      pendingMotion.type === 'nod' ||
-      pendingMotion.type === 'hop' ||
-      pendingMotion.type === 'subtle_nod'
+      (manifest.behaviorProfile?.reactionBlushScale ?? 0) > 0 &&
+      (pendingMotion.type === 'nod' ||
+        pendingMotion.type === 'hop' ||
+        pendingMotion.type === 'subtle_nod')
     ) {
       reactionRef.current = 1;
     }
-  }, [pendingMotion]);
+  }, [pendingMotion, manifest]);
 
   // Global gentle pointer tracking for natural eye gaze & head 2.5D follow
   useEffect(() => {
@@ -317,6 +352,13 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
       engineRef.current = { packId: manifest.id, engine: new CompanionRigEngine(manifest) };
     }
     const { engine } = engineRef.current;
+    // Flush any motion triggered before the engine was initialized or during pack switch
+    const queued = queuedMotionRef.current;
+    if (queued && (!queued.packId || queued.packId === manifest.id)) {
+      engine.triggerMotion(queued.type);
+      motionBoostUntilRef.current = performance.now() + 2600;
+      queuedMotionRef.current = null;
+    }
     const hasHourglassProp = Boolean(
       manifest.deskProps?.some((prop) => prop.ambientEffect === 'hourglass-sand'),
     );
@@ -362,26 +404,27 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         lampTransitionUntil = now + 1200;
       }
 
-      const speechLevel = audioEngine.getSpeechLevel();
       const pointerRecentlyMoved =
         pointerRef.current.active && now - pointerRef.current.lastMoveMs < 1800;
       const isHighActivity =
         Boolean(s.debugOverrides?.enabled) ||
         s.speaking ||
-        speechLevel !== null ||
         pointerRecentlyMoved ||
         reactionRef.current > 0.01 ||
         now < motionBoostUntilRef.current ||
         now < lampTransitionUntil ||
-        s.hoveredPropId !== null;
+        s.hoveredPropId !== null ||
+        engine.needsHighFramerate();
 
-      // 60fps cap when actively interacting/animating; 30fps when calm/unfocused/idle/reduced-motion
+      // Refresh-rate-friendly gating:
+      // - High activity / blink / motion: 12ms floor (full 60fps on 60Hz, 75fps on 75Hz, 60-72fps on 120/144Hz; never drops to 37.5fps!)
+      // - Calm / idle / unfocused / reduced-motion: ~30fps power-saving cadence
       const targetIntervalMs =
         prefersReducedMotion || !visState.focused || (s.isIdle && !isHighActivity)
-          ? 32
+          ? 28
           : isHighActivity
-            ? 15.2
-            : 23.5;
+            ? 12
+            : 28;
 
       const elapsedMs = now - lastRenderTs;
       if (elapsedMs < targetIntervalMs) {
@@ -389,8 +432,12 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         return;
       }
 
-      const rawDt = Math.min(0.05, Math.max(0.001, elapsedMs / 1000));
+      const realElapsedSec = Math.min(1, Math.max(0.001, elapsedMs / 1000));
+      const rawDt = Math.min(0.05, realElapsedSec);
       lastRenderTs = now;
+
+      // Sample audio speech RMS ONLY on rendered frames (never on skipped high-Hz rAF ticks)
+      const speechLevel = audioEngine.getSpeechLevel();
 
       // Decay temporary interaction blush impulse
       if (reactionRef.current > 0.001) {
@@ -433,7 +480,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
 
       if (fpsCallbackRef.current) {
         fpsFrames += 1;
-        fpsAccum += rawDt;
+        fpsAccum += realElapsedSec;
         if (fpsAccum >= 0.45) {
           fpsCallbackRef.current(Math.round(fpsFrames / fpsAccum));
           fpsFrames = 0;
@@ -490,12 +537,14 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
       setHoveredProp((prev) => (prev === null ? prev : null));
       return;
     }
+    const vis = debugOverrides?.visibility ?? DEFAULT_LAYER_VISIBILITY;
     const { target, prop } = resolveHitAtCoords(
       pt.x,
       pt.y,
       pose,
       manifest,
       assets,
+      vis,
       unlockedPropIds,
       deskPropStates,
     );
@@ -521,12 +570,14 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const pt = toRigPoint(e.clientX, e.clientY);
     if (!pt) return;
+    const vis = debugOverrides?.visibility ?? DEFAULT_LAYER_VISIBILITY;
     const { target, prop } = resolveHitAtCoords(
       pt.x,
       pt.y,
       pose,
       manifest,
       assets,
+      vis,
       unlockedPropIds,
       deskPropStates,
     );
@@ -540,7 +591,9 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     }
     if (target === 'none') return;
     if (target === 'companion') {
-      reactionRef.current = 1;
+      if ((manifest.behaviorProfile?.reactionBlushScale ?? 0) > 0) {
+        reactionRef.current = 1;
+      }
       motionBoostUntilRef.current = performance.now() + 2600;
       engineRef.current?.engine.triggerMotion(
         manifest.behaviorProfile?.defaultOpenChatMotion ?? 'nod',

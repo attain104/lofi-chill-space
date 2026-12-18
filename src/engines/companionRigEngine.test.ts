@@ -756,7 +756,7 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
       }
     }
 
-    // Fallback: when eyeCool is missing, cool expression falls back subtly to eyeHalf
+    // Fallback: when eyeCool is missing, cool expression falls back cleanly to opaque aperture eyeHalf (zero 0.32 ghosting)
     const noCoolImages = new Map(eriImages);
     noCoolImages.delete(ERI_RIG_MANIFEST.head.eyeCool!);
     resetDraws();
@@ -768,12 +768,15 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     );
     const halfFallback = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.eyeHalf);
     expect(halfFallback).toBeDefined();
-    expect(halfFallback!.alpha).toBeCloseTo(0.32, 2);
+    expect(halfFallback!.alpha).toBe(1);
 
-    // adjust_glasses triggers glasses lens-glint shimmer without drawing a 3rd-arm overlay over body-idle
+    // adjust_glasses uses clean split body-idle-base + foreground arm-adjust-glasses (rendered AFTER glasses & bangs)
+    // and NEVER draws body-idle alongside arm-adjust-glasses (zero 3rd-arm invariant!)
     engine.triggerMotion('adjust_glasses');
-    let sawGlasses = false;
-    for (let i = 0; i < 40; i++) {
+    let sawSplitIdleBase = false;
+    let sawRaisedAdjustArm = false;
+    let sawGlassesLift = false;
+    for (let i = 0; i < 60; i++) {
       resetDraws();
       engine.stepAndRender(
         ctx,
@@ -781,14 +784,60 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
         baseState({ pose: 'idle', expression: 'cool', glassesOn: true }),
         0.025,
       );
-      const glassesDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.accessories.glasses);
-      const thirdArmDraw = draws.find(
+      const fullIdleDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.bodies.idle);
+      const idleBaseDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.bodies.idleBase);
+      const adjustArmDraw = draws.find(
         (d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.adjustGlasses,
       );
-      if (glassesDraw) sawGlasses = true;
-      expect(thirdArmDraw).toBeUndefined();
+      const glassesDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.accessories.glasses);
+      const scleraDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.sclera);
+
+      if (adjustArmDraw) {
+        sawRaisedAdjustArm = true;
+        // CRITICAL 0-third-arm invariant: body-idle must NEVER coexist with arm-adjust-glasses!
+        expect(fullIdleDraw).toBeUndefined();
+        expect(idleBaseDraw).toBeDefined();
+        sawSplitIdleBase = true;
+        // Raised arm must render AFTER glasses & bangs
+        const armIdx = draws.indexOf(adjustArmDraw);
+        const glassesIdx = glassesDraw ? draws.indexOf(glassesDraw) : -1;
+        const bangsIdx = draws.findIndex((d) => d.url === ERI_RIG_MANIFEST.hairstyles.bun.bangs);
+        expect(armIdx).toBeGreaterThan(glassesIdx);
+        expect(armIdx).toBeGreaterThan(bangsIdx);
+      }
+      if (glassesDraw && scleraDraw && glassesDraw.matrix[5] < scleraDraw.matrix[5] - 0.5) {
+        sawGlassesLift = true;
+      }
     }
-    expect(sawGlasses).toBe(true);
+    expect(sawSplitIdleBase).toBe(true);
+    expect(sawRaisedAdjustArm).toBe(true);
+    expect(sawGlassesLift).toBe(true);
+
+    // Missing eyeClosed asset must NOT suppress open irises/eyeRim (prevents blank sclera sockets)
+    const noClosedImages = new Map(eriImages);
+    noClosedImages.delete(ERI_RIG_MANIFEST.head.eyeClosed);
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      { images: noClosedImages, ready: true },
+      baseState({ pose: 'doze', expression: 'sleepy', speaking: false }),
+      0.025,
+    );
+    expect(draws.find((d) => d.url === ERI_RIG_MANIFEST.head.irises)).toBeDefined();
+    expect(draws.find((d) => d.url === ERI_RIG_MANIFEST.head.eyeRim)).toBeDefined();
+
+    // Xiaoyu clips sideLeft in BOTH bun and long hairstyles when in doze pose (tucks behind raised wrist/forearm)
+    const xyEngine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+    const xyAssets = createMockAssets();
+    for (const hair of ['bun', 'long'] as const) {
+      resetDraws();
+      xyEngine.stepAndRender(ctx, xyAssets, baseState({ pose: 'doze', hairstyle: hair }), 0.025);
+      const sideLUrl = XIAOYU_RIG_MANIFEST.hairstyles[hair].sideLeft!;
+      const sideLDraw = draws.find((d) => d.url === sideLUrl);
+      expect(sideLDraw).toBeDefined();
+      expect(sideLDraw!.clipRects).toHaveLength(1);
+      expect(sideLDraw!.clipRects[0]!.h).toBe(XIAOYU_RIG_MANIFEST.dozeSideHairClipY);
+    }
 
     // Happy expression suppresses open irises/eyeRim underneath and renders opaque eyeHappy
     resetDraws();

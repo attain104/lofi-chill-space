@@ -37,7 +37,7 @@ export const ERI_COOL_BEHAVIOR_PROFILE: RigBehaviorProfile = {
   speakingBlush: 0,
   happyBlush: 0.12,
   blushMax: 0.25,
-  reactionBlushScale: 0.08,
+  reactionBlushScale: 0,
   allowHop: false,
   pointerHeadScale: 0.56,
   pointerTiltScale: 0.36,
@@ -59,29 +59,32 @@ export const DEFAULT_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
   maxHeadSkewX: 0.018,
   maxBodyShiftX: 4.0,
   maxBodyRotRad: 0.022,
-  dozeHandHeadFollowX: 0.68,
-  dozeHandHeadFollowY: 0.62,
+  dozeHandHeadFollowX: 0.38,
+  dozeHandHeadFollowY: 0.36,
+  dozeHandPivot: { x: 582, y: 356 },
 };
 
 /**
  * Anatomically measured safe bone envelope for Eri:
- * - head-base jaw tip terminates at (671, 334); body-* neck stub rises to y=295 with baked
- *   dark chin contour y=312..334 and crisp shirt collar starting at y=328 (x=628..720).
- * - Keeping upward pitch strongly damped (headPitchUpScale=0.22), lateral shift <= 3.6px,
- *   and roll <= 0.078 rad prevents double-chin exposure or collar gap.
- * - Coupling C5 dozeHand (0.72x/0.65y) keeps raised palm (x=554..631, y=235..339) snugly
- *   seated against cheek overlap (x=585..601, y=241..271) without clipping.
+ * - head-base jaw tip terminates at (671, 334); body-* neck stub rises cleanly to y=295
+ *   (hard chin outline softened in v0.8.0) and crisp shirt collar starts at y=328 (x=628..720).
+ * - Keeping upward pitch damped (headPitchUpScale=0.22), lateral shift <= 3.6px, roll <= 0.072 rad,
+ *   and composite jaw displacement bounded prevents collar gaps at every extreme angle.
+ * - Coupling C5 dozeHand around wrist pivot (582, 334) keeps raised palm seated against the cheek
+ *   with zero duplicate fingers or wrist step.
  */
 export const ERI_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
   maxHeadShiftX: 3.6,
   maxHeadShiftY: 3.8,
   headPitchUpScale: 0.22,
-  maxHeadRotRad: 0.078,
-  maxHeadSkewX: 0.016,
+  maxHeadRotRad: 0.072,
+  maxHeadSkewX: 0.014,
+  maxJawCompositeShiftX: 6.4,
   maxBodyShiftX: 4.0,
   maxBodyRotRad: 0.022,
-  dozeHandHeadFollowX: 0.72,
-  dozeHandHeadFollowY: 0.65,
+  dozeHandHeadFollowX: 0.38,
+  dozeHandHeadFollowY: 0.36,
+  dozeHandPivot: { x: 582, y: 334 },
 };
 
 const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
@@ -499,7 +502,12 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
     ry: 15,
     maxGazeX: 5.2,
     maxGazeY: 2.6,
+    clipOffsetY: 4,
+    lensClipRx: 25,
+    lensClipRy: 21,
+    lensClipOffsetY: 2,
   },
+  dozeSideHairClipY: 355,
   staticLayers: {
     roomDesk: '/art/rig/room-desk.webp',
     roomDeskLit: '/art/rig/room-desk-lit.webp',
@@ -663,6 +671,10 @@ export const ERI_RIG_MANIFEST: RigManifest = {
     ry: 11,
     maxGazeX: 4.5,
     maxGazeY: 1.9,
+    clipOffsetY: 0,
+    lensClipRx: 26,
+    lensClipRy: 19,
+    lensClipOffsetY: 5,
   },
   staticLayers: {
     roomDesk: '/art/packs/eri/room-desk.webp',
@@ -673,16 +685,21 @@ export const ERI_RIG_MANIFEST: RigManifest = {
   },
   bodies: {
     idle: '/art/packs/eri/body-idle.webp',
+    idleBase: '/art/packs/eri/body-idle-base.webp',
     focus: '/art/packs/eri/body-focus.webp',
     focusBase: '/art/packs/eri/body-focus-base.webp',
     break: '/art/packs/eri/body-break.webp',
     doze: '/art/packs/eri/body-doze.webp',
   },
   foregroundArms: {
+    idleRightArm: '/art/packs/eri/arm-idle-right.webp',
     focusPen: '/art/packs/eri/arm-focus-pen.webp',
     focusPenPivot: { x: 528, y: 638 },
     dozeHand: '/art/packs/eri/hand-doze-front.webp',
     adjustGlasses: '/art/packs/eri/arm-adjust-glasses.webp',
+    adjustGlassesPivot: { x: 488, y: 610 },
+    adjustGlassesTipAnchor: { x: 656, y: 244 },
+    glassesBridgeAnchor: { x: 662, y: 242 },
   },
   motionEnvelope: ERI_RIG_MOTION_ENVELOPE,
   behaviorProfile: ERI_COOL_BEHAVIOR_PROFILE,
@@ -832,8 +849,14 @@ export function collectManifestUrls(manifest: RigManifest): string[] {
   if (manifest.staticLayers.roomDeskLit) {
     urls.add(manifest.staticLayers.roomDeskLit);
   }
+  if (manifest.bodies.idleBase) {
+    urls.add(manifest.bodies.idleBase);
+  }
   if (manifest.bodies.focusBase) {
     urls.add(manifest.bodies.focusBase);
+  }
+  if (manifest.foregroundArms?.idleRightArm) {
+    urls.add(manifest.foregroundArms.idleRightArm);
   }
   if (manifest.foregroundArms?.focusPen) {
     urls.add(manifest.foregroundArms.focusPen);
@@ -935,7 +958,10 @@ async function loadRigAssetsInternal(manifest: RigManifest): Promise<LoadedRigAs
   };
   result.ready =
     hasRigAsset(result, manifest.staticLayers.roomDesk) &&
-    hasRigAsset(result, manifest.head.base);
+    hasRigAsset(result, manifest.head.base) &&
+    hasRigAsset(result, manifest.bodies.idle) &&
+    hasRigAsset(result, manifest.hairstyles.bun.back) &&
+    hasRigAsset(result, manifest.hairstyles.bun.bangs);
   return result;
 }
 

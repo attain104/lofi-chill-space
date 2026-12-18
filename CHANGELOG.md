@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Fixed & Upgraded
+- **绘里「推眼镜（`adjust_glasses`）」真抬手动作完整修复**：拆分新增 `body-idle-base.webp` 与 `arm-idle-right.webp` 并清净 `arm-adjust-glasses.webp` 边缘黑边，在 `rigRenderer.ts` 与 `behaviorController.ts` 中落地归属躯干骨骼的肘部抬手交接、鼻梁动态追踪、镜框轻推上移（`glassesLiftY`）、严格单调斜角镜片高光扫光，以及覆盖自动/手动模式的姿态与摘镜中断门控（杜绝“第三只手”与反光倒放）。
+- **2.5D 骨骼资产精修与全量 P0/P1/P2 修复**：
+  - 将小屿与绘里 5 张眼部表情贴片（`half` / `cool` / `think`）改造为透明眼裂镂空并参数化眼眶裁剪偏移（`clipOffsetY`），恢复全表情 360° 实时视线追踪，消除小屿下缘漏瞳、绘里顶切虹膜及 `cool` 0.32 半透明鬼影。
+  - 修补绘里 `body-focus-base.webp` 矩形挖空与 `arm-focus-pen.webp` 残留马甲色块；柔化绘里全套躯干颈部预烤 V 形下颌线并增加组合下颌位移约束；清理双人 `body-doze.webp` 重复掌指，并在 Body 骨骼空间统一裁剪小屿丸子头/长发托腮侧发防止穿腕。
+  - 修复切包加载失败停帧、切包串状态、首动作丢失、旧 `whisperEvent` 重复触发、`doze` 态张嘴说话、绘里点击/调参仍微脸红、高刷屏（75/90/144Hz）帧率量化掉帧、音频 RMS 采样时机、浮尘帧率依赖、`hairPhysics=0` 残余惯性与沙漏周期跳变；新增自然微扫视、视线先行及调参面板实时参数导出与画布辅助线（31 套件 168 项单测全绿）。
+
 ---
 
 ## [0.7.2] - 2026-12-15

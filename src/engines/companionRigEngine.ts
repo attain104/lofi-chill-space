@@ -93,6 +93,15 @@ export class CompanionRigEngine {
     return this.behavior.getSnapshotParams();
   }
 
+  /** Returns true while an autonomous blink or one-shot gesture requires smooth 60fps frames */
+  needsHighFramerate(): boolean {
+    return this.behavior.isBlinkingNow() || this.behavior.getActiveMotion() !== 'none';
+  }
+
+  getActiveMotion(): 'none' | RigMotionType {
+    return this.behavior.getActiveMotion();
+  }
+
   stepAndRender(
     ctx: CanvasRenderingContext2D,
     assets: LoadedRigAssets,
@@ -113,6 +122,12 @@ export class CompanionRigEngine {
       hopOffsetY,
       extraBreeze,
       adjustGlassesWeight,
+      adjustGlassesArmWeight,
+      adjustGlassesArmLift,
+      adjustGlassesContact,
+      glassesLiftY,
+      glintProgress,
+      glintAlpha,
       writingSpeakWeight,
     } = this.behavior.step(dt, this.time, state);
 
@@ -150,7 +165,7 @@ export class CompanionRigEngine {
       this.staticBackdrop = createStaticBackdropCache(this.manifest.width, this.manifest.height);
     }
 
-    const { hasBreakBody, hasLitDesk } = renderRigHierarchy({
+    const { hasBreakBody, hasLitDesk, bodyBreathDelta } = renderRigHierarchy({
       ctx,
       manifest: this.manifest,
       assets,
@@ -161,6 +176,12 @@ export class CompanionRigEngine {
       talkVowel,
       hopOffsetY,
       adjustGlassesWeight,
+      adjustGlassesArmWeight,
+      adjustGlassesArmLift,
+      adjustGlassesContact,
+      glassesLiftY,
+      glintProgress,
+      glintAlpha,
       writingSpeakWeight,
       time: this.time,
       lampFade: this.lampFade,
@@ -170,6 +191,15 @@ export class CompanionRigEngine {
     });
 
     // ---- LAYER D: Warm desk lamp light cone, subtle rim warmth & live tea steam ----
-    this.atmosphere.renderDeskAtmosphere(ctx, this.time, state, dt, hasBreakBody, hasLitDesk);
+    this.atmosphere.renderDeskAtmosphere(
+      ctx,
+      this.time,
+      state,
+      dt,
+      hasBreakBody,
+      hasLitDesk,
+      vis,
+      bodyBreathDelta,
+    );
   }
 }

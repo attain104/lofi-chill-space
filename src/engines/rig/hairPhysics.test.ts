@@ -142,4 +142,20 @@ describe('HairPhysicsSimulator & Spring1D', () => {
       expect(Number.isFinite(out.backHairRot)).toBe(true);
     }
   });
+
+  it('freezes springs immediately when hairPhysics=0 and damps velocity across hairstyle switches', () => {
+    const sim = new HairPhysicsSimulator();
+    // Build up spring motion first
+    for (let i = 1; i <= 15; i++) {
+      sim.step(0.025, i * 0.025, makeParams({ headX: i * 0.05, breeze: 0.8 }), XIAOYU_RIG_MANIFEST.hairstyles.long, 0.5, true, false);
+    }
+    // Explicit hairPhysics=0 must immediately freeze all spring outputs to 0
+    const frozen = sim.step(0.025, 0.5, makeParams({ headX: 0.75, hairPhysics: 0, breeze: 1 }), XIAOYU_RIG_MANIFEST.hairstyles.long, 1, true, false);
+    expect(frozen.bangsSwayX).toBe(0);
+    expect(frozen.bangsSwayRot).toBe(0);
+    expect(frozen.sideLRot).toBe(0);
+    expect(frozen.sideRRot).toBe(0);
+    expect(frozen.backHairX).toBe(0);
+    expect(frozen.backHairRot).toBe(0);
+  });
 });

@@ -173,11 +173,17 @@
 
 ---
 
-## 三、下个阶段待办清单（v0.8+ 可选演进）
+## 三、下个阶段待办清单（v0.8+ 后续开发展望）
 
-1. **v0.7.1 GitHub Release 发布与桌面端安装包分发（立即可做）**
-   - 推送 `master` 与 `v0.7.1` Tag 至远端仓库，并附带上传 Windows x64 NSIS（`Lo-Fi Chill Space_0.7.1_x64-setup.exe`）与 MSI（`Lo-Fi Chill Space_0.7.1_x64_en-US.msi`）安装包。
-2. **第二轮深度性能与续航优化（按需）**
+1. **✅ 2.5D 骨骼系统的 Bug 修复与整体升级（2026-12-18 已完成）**
+   - 经实图分层像素诊断与 Codex（`gpt-6.3-astra`）独立交叉审计，全量闭环切包失败回滚与舞台原子状态、小屿长发/丸子头双发型 `doze` 躯干空间防穿腕裁剪、绘里专注马甲撕裂修补与颈部下颌线柔化、双角色 `body-doze` 去重掌、5 张眼部表情贴片透明眼裂镂空（恢复全表情实时视线追踪并消除小屿漏瞳/绘里顶切）、绘里严格零腮红隔离、动作队列防丢失与旧对白去重、高刷屏帧率量化修复及微扫视/视线先行/调试辅助线升级。
+2. **✅ 修复「推眼镜」动作 Bug（2026-12-18 已完成）**
+   - 拆出绘里 [body-idle-base.webp](../../public/art/packs/eri/body-idle-base.webp) 与 [arm-idle-right.webp](../../public/art/packs/eri/arm-idle-right.webp) 并清净 [arm-adjust-glasses.webp](../../public/art/packs/eri/arm-adjust-glasses.webp) 黑边，在 [rigRenderer.ts](../../src/engines/rig/rigRenderer.ts) 与 [behaviorController.ts](../../src/engines/rig/behaviorController.ts) 落地归属躯干骨骼的肘部抬手交接、鼻梁接触动态追踪、镜框微升回弹、严格单调斜角镜片反光与 `idle/focus/break/doze` + 摘镜中断门控（`body-idle` 与 `arm-adjust-glasses` 永不同帧共存，彻底消除“第三只手”）。
+3. **双人联机陪伴番茄钟（远期规划）**
+   - 支持好友跨设备同步番茄钟起止与窗前陪伴状态，增强共同学习参与感。
+4. **更多实用专注插件生态（基于 `PluginHost`）**
+   - 在 `builtin.quick-translate` 基础上，继续扩展查公式、速记灵感、本地 MCP / AI Agent 联动或浏览器网页专注提醒等轻量插件。
+5. **第二轮深度性能与续航优化（按需）**
    - `src-tauri/Cargo.toml` Release LTO/strip 二进制瘦身、统计页 `Insights` 增量聚合缓存、低功耗/电池省电模式切换与实机 FPS / WebView2 内存基线观测。
-3. **更多实用专注插件生态（基于 `PluginHost`）**
-   - 在 `builtin.quick-translate` 基础上，继续扩展本地 MCP / AI Agent 联动、番茄白板速记或浏览器网页专注提醒等轻量插件。
+6. **GitHub Release 发布与桌面端安装包分发**
+   - 推送最新 `master` 与版本 Tag 至远端仓库，并附带上传 Windows x64 NSIS / MSI 与绿色单文件 `.exe` 产物。

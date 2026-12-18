@@ -71,6 +71,7 @@ export function useCompanionDialogue({
   aiSettingsRef.current = aiSettings;
 
   const lastTopicIdRef = useRef<string | null>(null);
+  const lastHandledWhisperIdRef = useRef<string | null>(null);
   const aiRequestSeqRef = useRef(0);
   const prevBreakActiveRef = useRef(false);
   const rewardedThisBreakRef = useRef(false);
@@ -385,6 +386,7 @@ export function useCompanionDialogue({
       setReplyText(null);
       setReplyChoiceIdx(null);
       onAiExpression?.(null);
+      lastHandledWhisperIdRef.current = null;
       prevBreakActiveRef.current = false;
       rewardedThisBreakRef.current = false;
     }
@@ -405,6 +407,7 @@ export function useCompanionDialogue({
       setReplyChoiceIdx(null);
       onAiExpression?.(null);
       lastTopicIdRef.current = null;
+      lastHandledWhisperIdRef.current = null;
     }
   }, [packId, cancelPendingAi, clearAutoHide, clearSpeakTimer, onAiExpression]);
 
@@ -435,8 +438,11 @@ export function useCompanionDialogue({
   }, [visible, isBreakActive, packId, tryAiDialogue, cancelPendingAi, clearAutoHide, onTriggerMotion, onAiExpression]);
 
   // Surface external whisper events (focus start / focus complete / To-Do completed / prop click / schedule)
+  // Guard by whisperEvent.id so theme/scene/weather/pomodoro changes never replay an already-consumed whisper.
   useEffect(() => {
     if (!visible || !whisperEvent) return;
+    if (lastHandledWhisperIdRef.current === whisperEvent.id) return;
+    lastHandledWhisperIdRef.current = whisperEvent.id;
     if (
       whisperEvent.triggerKind === 'focus-complete' &&
       aiSettingsRef.current?.enabled &&

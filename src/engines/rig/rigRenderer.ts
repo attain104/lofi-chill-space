@@ -113,6 +113,12 @@ export interface RenderRigHierarchyInput {
   talkVowel: TalkVowel;
   hopOffsetY: number;
   adjustGlassesWeight?: number;
+  adjustGlassesArmWeight?: number;
+  adjustGlassesArmLift?: number;
+  adjustGlassesContact?: number;
+  glassesLiftY?: number;
+  glintProgress?: number;
+  glintAlpha?: number;
   writingSpeakWeight?: number;
   time: number;
   lampFade: number;
@@ -124,6 +130,37 @@ export interface RenderRigHierarchyInput {
 export interface RenderRigHierarchyResult {
   hasBreakBody: boolean;
   hasLitDesk: boolean;
+  bodyBreathDelta: number;
+}
+
+type Affine2D = [number, number, number, number, number, number];
+
+function mulAffine(m1: Affine2D, m2: Affine2D): Affine2D {
+  const [a1, b1, c1, d1, e1, f1] = m1;
+  const [a2, b2, c2, d2, e2, f2] = m2;
+  return [
+    a1 * a2 + c1 * b2,
+    b1 * a2 + d1 * b2,
+    a1 * c2 + c1 * d2,
+    b1 * c2 + d1 * d2,
+    a1 * e2 + c1 * f2 + e1,
+    b1 * e2 + d1 * f2 + f1,
+  ];
+}
+
+function invertAffine(m: Affine2D): Affine2D | null {
+  const [a, b, c, d, e, f] = m;
+  const det = a * d - b * c;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-10) return null;
+  const inv = 1 / det;
+  return [d * inv, -b * inv, -c * inv, a * inv, (c * f - d * e) * inv, (b * e - a * f) * inv];
+}
+
+function applyAffinePoint(m: Affine2D, x: number, y: number): { x: number; y: number } {
+  return {
+    x: m[0] * x + m[2] * y + m[4],
+    y: m[1] * x + m[3] * y + m[5],
+  };
 }
 
 export function getActiveDeskProps(
@@ -543,15 +580,32 @@ function renderDeskPropsLayer(
       ctx.restore();
     }
 
-    // Check optional one-shot 180° physical flip animation (e.g. clicking the desk hourglass)
-    const flipAtMs =
-      prop.ambientEffect === 'hourglass-sand' ? (state.propFlipAtMs?.[prop.id] ?? 0) : 0;
-    const flipElapsedSec = flipAtMs > 0 ? (nowMs - flipAtMs) / 1000 : -1;
+    // Check optional one-shot 180° physical flip animation (click-flip OR smooth auto-flip at end of 36s ambient cycle)
     const FLIP_DURATION_SEC = 0.65;
-    const isFlipping = flipElapsedSec >= 0 && flipElapsedSec < FLIP_DURATION_SEC;
+    let flipProgress = -1;
+    if (prop.ambientEffect === 'hourglass-sand') {
+      const flipAtMs = state.propFlipAtMs?.[prop.id] ?? 0;
+      const flipElapsedSec = flipAtMs > 0 ? (nowMs - flipAtMs) / 1000 : -1;
+      if (flipElapsedSec >= 0 && flipElapsedSec < FLIP_DURATION_SEC) {
+        flipProgress = flipElapsedSec / FLIP_DURATION_SEC;
+      } else {
+        const hasActiveTimer =
+          typeof state.timerProgress === 'number' &&
+          Number.isFinite(state.timerProgress) &&
+          (flipElapsedSec < 0 || flipElapsedSec > 18);
+        if (!hasActiveTimer) {
+          const cycleSec = flipElapsedSec >= 0 ? flipElapsedSec : time;
+          const phaseSec = cycleSec % 36;
+          if (phaseSec >= 36 - FLIP_DURATION_SEC) {
+            flipProgress = (phaseSec - (36 - FLIP_DURATION_SEC)) / FLIP_DURATION_SEC;
+          }
+        }
+      }
+    }
+    const isFlipping = flipProgress >= 0 && flipProgress < 1;
 
     if (isFlipping) {
-      const u = flipElapsedSec / FLIP_DURATION_SEC;
+      const u = flipProgress;
       const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
       const liftY = -Math.sin(u * Math.PI) * (state.reducedMotion ? 3.5 : 10);
       const midY = dy + renderH * 0.5;
@@ -594,6 +648,12 @@ export function renderRigHierarchy({
   talkVowel,
   hopOffsetY,
   adjustGlassesWeight = 0,
+  adjustGlassesArmWeight = 0,
+  adjustGlassesArmLift = 0,
+  adjustGlassesContact = 0,
+  glassesLiftY = 0,
+  glintProgress = 0,
+  glintAlpha = 0,
   writingSpeakWeight = 1,
   time,
   lampFade,
@@ -606,7 +666,8 @@ export function renderRigHierarchy({
   const H = manifest.height;
   const deskBackEdgeY = manifest.deskBackEdgeY ?? DESK_BACK_EDGE_Y;
   const useSprites = isRealCanvasContext(ctx);
-  const nowMs = state.propFlipAtMs ? Date.now() : 0;
+  const hasAnyFlip = Boolean(state.propFlipAtMs && Object.keys(state.propFlipAtMs).length > 0);
+  const nowMs = hasAnyFlip ? Date.now() : 0;
   ctx.clearRect(0, 0, W, H);
 
   const drawImgTo = (targetCtx: CanvasRenderingContext2D, url: string, alpha = 1) => {
@@ -741,13 +802,44 @@ export function renderRigHierarchy({
   const rawHeadShiftY = cur.headY * maxHeadShiftY;
   const headShiftY =
     (rawHeadShiftY < 0 ? rawHeadShiftY * headPitchUpScale : rawHeadShiftY) + hopOffsetY * 0.45;
-  const headRotRad = cur.headZ * maxHeadRotRad;
+  let headRotRad = cur.headZ * maxHeadRotRad;
   // Subtle 2.5D foreshortening proportional to the character's lateral/vertical envelope
   const foreshortenXScale = clamp(maxHeadShiftX / 8.5, 0.4, 1);
   const foreshortenYScale = clamp(maxHeadShiftY / 7.8, 0.4, 1);
   const headScaleX = 1 - Math.abs(cur.headX) * 0.036 * foreshortenXScale;
   const headScaleY = 1 - Math.abs(cur.headY) * 0.026 * foreshortenYScale;
-  const headSkewX = -cur.headX * maxHeadSkewX;
+  let headSkewX = -cur.headX * maxHeadSkewX;
+
+  // Enforce composite jaw/head lateral shift ceiling when configured (prevents combined shift + rot + skew over-travel)
+  if (envelope.maxJawCompositeShiftX && envelope.maxJawCompositeShiftX > 0) {
+    const leverY = Math.max(24, pivots.neck.y - pivots.headCenter.y);
+    const rotLat = Math.sin(headRotRad) * leverY;
+    const skewLat = -headSkewX * leverY;
+    const combinedLat = Math.abs(headShiftX + rotLat + skewLat);
+    if (combinedLat > envelope.maxJawCompositeShiftX) {
+      const budget = Math.max(0.5, envelope.maxJawCompositeShiftX - Math.abs(headShiftX));
+      const angLat = Math.abs(rotLat + skewLat);
+      if (angLat > budget) {
+        const damp = budget / angLat;
+        headRotRad *= damp;
+        headSkewX *= damp;
+      }
+    }
+  }
+
+  // Exact local Head matrix inside Body space (shared by body-space hair occlusion & adjust_glasses IK!)
+  const cosH = Math.cos(headRotRad);
+  const sinH = Math.sin(headRotRad);
+  const headLocalMat: Affine2D = mulAffine(
+    mulAffine(
+      mulAffine(
+        [invBodyScaleX, 0, 0, invBodyScaleY, pivots.neck.x + headShiftX, pivots.neck.y + headShiftY],
+        [cosH, sinH, -sinH, cosH, 0, 0],
+      ),
+      [headScaleX, 0, headSkewX, headScaleY, 0, 0],
+    ),
+    [1, 0, 0, 1, -pivots.neck.x, -pivots.neck.y],
+  );
 
   // C1) Back Hair (behind torso & head — moves opposite in 2.5D depth parallax!)
   // Clipped in untransformed canvas space above the static wooden desk edge when the room desk is visible.
@@ -791,7 +883,7 @@ export function renderRigHierarchy({
   ctx.scale(bodyScaleX, bodyScaleY);
   ctx.translate(-pivots.torso.x, -pivots.torso.y);
 
-  // C2) Upper Body + Pose Arms (Idle / Focus Writing / Break Mug / Doze, with graceful fallback to idle)
+  // C2) Upper Body + Pose Arms (Idle / Adjust-Glasses Split Idle / Focus Writing / Break Mug / Doze)
   // NOTE: Never apply whole-body sine jitter for writingMotion — body-*.webp includes the neck,
   // shoulders, and both arms, so translating it detaches the neck from the head and looks robotic.
   // When focusBase + foregroundArms.focusPen are both available, animate ONLY the isolated writing hand!
@@ -806,8 +898,41 @@ export function renderRigHierarchy({
         hasRigAsset(assets, focusPenUrl),
     );
 
+  // Full raised-arm adjust_glasses uses clean split body-idle-base + arm-idle-right + arm-adjust-glasses
+  // so body-idle's resting forearm NEVER coexists with the raised arm (zero 3rd-arm bug!).
+  const idleBaseUrl = manifest.bodies.idleBase;
+  const idleRightArmUrl = manifest.foregroundArms?.idleRightArm;
+  const adjustGlassesArmUrl = manifest.foregroundArms?.adjustGlasses;
+  const effectiveAdjustArmWeight = adjustGlassesArmWeight;
+  const useFullAdjustGlassesArm =
+    vis.body &&
+    state.pose === 'idle' &&
+    state.glassesOn &&
+    vis.glasses &&
+    effectiveAdjustArmWeight > 0.005 &&
+    Boolean(
+      idleBaseUrl &&
+        adjustGlassesArmUrl &&
+        hasRigAsset(assets, idleBaseUrl) &&
+        hasRigAsset(assets, adjustGlassesArmUrl),
+    );
+  const adjustElbow = manifest.foregroundArms?.adjustGlassesPivot ?? { x: 488, y: 610 };
+
   if (vis.body) {
-    if (useAnimatedFocusPen && focusBaseUrl && focusPenUrl) {
+    if (useFullAdjustGlassesArm && idleBaseUrl) {
+      drawImg(idleBaseUrl);
+      // Smoothly lift & hand off the resting right forearm as the raised arm takes over
+      const restArmAlpha = clamp(1 - effectiveAdjustArmWeight * 1.65, 0, 1);
+      if (restArmAlpha > 0.005 && idleRightArmUrl && hasRigAsset(assets, idleRightArmUrl)) {
+        const restLiftRot = (1 - restArmAlpha) * 0.32;
+        ctx.save();
+        ctx.translate(adjustElbow.x, adjustElbow.y);
+        ctx.rotate(restLiftRot);
+        ctx.translate(-adjustElbow.x, -adjustElbow.y);
+        drawImg(idleRightArmUrl, restArmAlpha);
+        ctx.restore();
+      }
+    } else if (useAnimatedFocusPen && focusBaseUrl && focusPenUrl) {
       drawImg(focusBaseUrl);
 
       // Natural cursive handwriting cadence (~4.6s gentle stroke bursts separated by brief 1.4s think pauses)
@@ -871,27 +996,36 @@ export function renderRigHierarchy({
 
   // Determine opaque replacement eye state BEFORE drawing irises/eyeRim so closed or
   // happy-crescent eyes never bleed shifted irises or outer eyelash tips underneath!
+  // Guard BOTH eyeClosed & eyeHappy with hasRigAsset so a missing texture never leaves empty sclera sockets.
   const avgEyeOpen = (cur.eyeOpenL + cur.eyeOpenR) * 0.5;
-  const eyeClosedActive = vis.faceOverlay && avgEyeOpen < 0.24;
+  const eyeClosedActive =
+    vis.faceOverlay && avgEyeOpen < 0.24 && hasRigAsset(assets, manifest.head.eyeClosed);
   const eyeHappyActive =
     vis.faceOverlay &&
     !eyeClosedActive &&
     state.expression === 'happy' &&
     hasRigAsset(assets, manifest.head.eyeHappy);
-  const eyeHalfActive = vis.faceOverlay && !eyeClosedActive && !eyeHappyActive && avgEyeOpen < 0.72;
+  const eyeHalfActive =
+    vis.faceOverlay &&
+    !eyeClosedActive &&
+    !eyeHappyActive &&
+    avgEyeOpen < 0.72 &&
+    hasRigAsset(assets, manifest.head.eyeHalf);
   const suppressOpenEyeStack = eyeClosedActive || eyeHappyActive;
 
   // Real 60fps Live2D 3-layer eye stack: clean sclera -> shifted full iris -> exact hand-drawn eye-rim mask
+  // (half / cool / think patches now feature carved transparent eye-slit apertures, so live gaze tracks in ALL expressions!)
   if (vis.eyesPupils && hasGazeSplit && !suppressOpenEyeStack) {
     const { rx, ry, maxGazeX, maxGazeY } = manifest.eyeSocketRadii;
+    const clipOffsetY = manifest.eyeSocketRadii.clipOffsetY ?? 4;
     const gx = cur.gazeX * maxGazeX;
     const gy = cur.gazeY * maxGazeY;
     const hasEyeRim = hasRigAsset(assets, manifest.head.eyeRim);
 
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(pivots.leftEye.x, pivots.leftEye.y + 4, rx, ry, 0, 0, Math.PI * 2);
-    ctx.ellipse(pivots.rightEye.x, pivots.rightEye.y + 4, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(pivots.leftEye.x, pivots.leftEye.y + clipOffsetY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(pivots.rightEye.x, pivots.rightEye.y + clipOffsetY, rx, ry, 0, 0, Math.PI * 2);
     ctx.clip();
     ctx.translate(gx, gy);
     drawImg(manifest.head.irises);
@@ -939,8 +1073,9 @@ export function renderRigHierarchy({
     } else if (state.expression === 'cool') {
       if (manifest.head.eyeCool && hasRigAsset(assets, manifest.head.eyeCool)) {
         drawImg(manifest.head.eyeCool, 1);
-      } else {
-        drawImg(manifest.head.eyeHalf, 0.32);
+      } else if (hasRigAsset(assets, manifest.head.eyeHalf)) {
+        // Aperture eyelid patch renders cleanly at full opacity with live iris gaze (zero translucent ghosting!)
+        drawImg(manifest.head.eyeHalf, 1);
       }
     } else if (state.expression === 'think') {
       if (manifest.head.eyeThink && hasRigAsset(assets, manifest.head.eyeThink)) {
@@ -996,43 +1131,55 @@ export function renderRigHierarchy({
     }
   }
 
-  // Optional glasses (0px-locked to nose bridge & ears — never slides independently across the face!)
+  // Optional glasses (0px-locked to nose bridge & ears; smoothly lifts by glassesLiftY during adjust_glasses push!)
   if (vis.glasses && state.glassesOn) {
+    const hasGlassesLift = Math.abs(glassesLiftY) > 0.001;
+    if (hasGlassesLift) {
+      ctx.save();
+      ctx.translate(0, glassesLiftY);
+    }
     drawImg(manifest.accessories.glasses);
 
-    // Subtle crisp anime lens-glint shimmer during adjust_glasses (replaces floating 3rd-arm ghost!)
-    if (adjustGlassesWeight > 0.02) {
-      const glintAlpha = clamp(adjustGlassesWeight, 0, 1) * 0.42;
-      const sweep = (adjustGlassesWeight - 0.5) * 18;
+    // Monotonic crisp diagonal anime lens-glint sweep during adjust_glasses (never stalls or reverses!)
+    const effectiveGlintAlpha =
+      glintAlpha > 0.005
+        ? glintAlpha
+        : adjustGlassesWeight > 0.02 && glintProgress === 0 && !useFullAdjustGlassesArm
+          ? clamp(adjustGlassesWeight, 0, 1) * (state.reducedMotion ? 0.22 : 0.42)
+          : 0;
+    if (effectiveGlintAlpha > 0.005) {
+      const lensRx = manifest.eyeSocketRadii.lensClipRx ?? 24;
+      const lensRy = manifest.eyeSocketRadii.lensClipRy ?? 17;
+      const lensOffY = manifest.eyeSocketRadii.lensClipOffsetY ?? 3;
+      const sweep = (glintProgress * 2 - 1) * (lensRx + 14);
       const glintSprite = useSprites ? getRadialSprite('rig-lens-glint', 48, LENS_GLINT_STOPS) : null;
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       for (let i = 0; i < 2; i += 1) {
         const eyePt = i === 0 ? pivots.leftEye : pivots.rightEye;
+        const lensCy = eyePt.y + lensOffY;
         ctx.save();
         ctx.beginPath();
-        ctx.ellipse(eyePt.x, eyePt.y + 2, 23, 15, 0, 0, Math.PI * 2);
+        ctx.ellipse(eyePt.x, lensCy, lensRx, lensRy, 0, 0, Math.PI * 2);
         ctx.clip();
+        ctx.translate(eyePt.x + sweep, lensCy);
+        ctx.rotate(-0.46);
         if (glintSprite) {
-          ctx.globalAlpha = glintAlpha;
-          ctx.drawImage(glintSprite, eyePt.x - 30 + sweep, eyePt.y - 28, 48, 48);
+          ctx.globalAlpha = effectiveGlintAlpha;
+          ctx.drawImage(glintSprite, -14, -lensRy * 1.6, 28, lensRy * 3.2);
         } else {
-          const g = ctx.createRadialGradient(
-            eyePt.x - 6 + sweep,
-            eyePt.y - 4,
-            1,
-            eyePt.x - 6 + sweep,
-            eyePt.y - 4,
-            24,
-          );
-          g.addColorStop(0, `rgba(255, 252, 244, ${glintAlpha})`);
-          g.addColorStop(0.45, `rgba(232, 242, 255, ${glintAlpha * 0.45})`);
+          const g = ctx.createRadialGradient(0, 0, 1, 0, 0, lensRy * 1.4);
+          g.addColorStop(0, `rgba(255, 252, 244, ${effectiveGlintAlpha})`);
+          g.addColorStop(0.45, `rgba(232, 242, 255, ${effectiveGlintAlpha * 0.45})`);
           g.addColorStop(1, 'rgba(232, 242, 255, 0)');
           ctx.fillStyle = g;
-          ctx.fillRect(eyePt.x - 28, eyePt.y - 18, 56, 40);
+          ctx.fillRect(-16, -lensRy * 1.6, 32, lensRy * 3.2);
         }
         ctx.restore();
       }
+      ctx.restore();
+    }
+    if (hasGlassesLift) {
       ctx.restore();
     }
   }
@@ -1046,13 +1193,30 @@ export function renderRigHierarchy({
     const sideShearX = clamp(bangsSwayX * 0.006, -0.035, 0.035);
     const bangsShearX = clamp(bangsSwayX * 0.0095, -0.052, 0.052);
 
-    // Left dangling side lock (optional per hairstyle; clip dangling bun tip cleanly behind Xiaoyu's raised doze wrist)
+    // Left dangling side lock: in doze pose, clip cleanly in BODY space at manifest.dozeSideHairClipY
+    // so BOTH bun AND long side locks tuck behind the raised wrist/forearm without drifting with head turns!
     if (hairSpec.sideLeft && hairSpec.sideLeftPivot) {
       ctx.save();
-      if (manifest.id === 'xiaoyu' && state.pose === 'doze' && hairSpec.id === 'bun') {
-        ctx.beginPath();
-        ctx.rect(0, 0, W, 361);
-        ctx.clip();
+      if (state.pose === 'doze' && typeof manifest.dozeSideHairClipY === 'number') {
+        const invHead = invertAffine(headLocalMat);
+        if (invHead) {
+          ctx.transform(invHead[0], invHead[1], invHead[2], invHead[3], invHead[4], invHead[5]);
+          ctx.beginPath();
+          ctx.rect(0, 0, W, manifest.dozeSideHairClipY);
+          ctx.clip();
+          ctx.transform(
+            headLocalMat[0],
+            headLocalMat[1],
+            headLocalMat[2],
+            headLocalMat[3],
+            headLocalMat[4],
+            headLocalMat[5],
+          );
+        } else {
+          ctx.beginPath();
+          ctx.rect(0, 0, W, manifest.dozeSideHairClipY);
+          ctx.clip();
+        }
       }
       const sl = hairSpec.sideLeftPivot;
       ctx.translate(sl.x + frontShiftX, sl.y + frontShiftY);
@@ -1088,17 +1252,43 @@ export function renderRigHierarchy({
 
   ctx.restore(); // end Head bone
 
-  // C5) Foreground doze chin-rest palm (follows head shift softly via motionEnvelope so palm stays snugly coupled to cheek)
+  // C5) Foreground doze chin-rest palm (wrist-anchored subtle tilt + gentle head follow; duplicate palm removed from body-doze!)
   const dozeHandUrl = manifest.foregroundArms?.dozeHand;
   if (vis.body && state.pose === 'doze' && dozeHandUrl && hasRigAsset(assets, dozeHandUrl)) {
-    if (dozeHandFollowX !== 0 || dozeHandFollowY !== 0) {
+    const dozePivot = envelope.dozeHandPivot;
+    const wristTilt = headRotRad * 0.25;
+    if (dozeHandFollowX !== 0 || dozeHandFollowY !== 0 || (dozePivot && Math.abs(wristTilt) > 0.0005)) {
       ctx.save();
       ctx.translate(headShiftX * dozeHandFollowX, headShiftY * dozeHandFollowY);
+      if (dozePivot && Math.abs(wristTilt) > 0.0005) {
+        ctx.translate(dozePivot.x, dozePivot.y);
+        ctx.rotate(wristTilt);
+        ctx.translate(-dozePivot.x, -dozePivot.y);
+      }
       drawImg(dozeHandUrl);
       ctx.restore();
     } else {
       drawImg(dozeHandUrl);
     }
+  }
+
+  // C5.5) Foreground raised adjust_glasses arm (anchored in BODY bone, rendered AFTER Head + Glasses + Bangs!)
+  // Fingertips dynamically track the nose-bridge anchor in Body space during contact so head nods/turns stay 0px coupled.
+  if (useFullAdjustGlassesArm && adjustGlassesArmUrl) {
+    const bridgeAnchor = manifest.foregroundArms?.glassesBridgeAnchor ?? { x: 662, y: 242 };
+    const tipAnchor = manifest.foregroundArms?.adjustGlassesTipAnchor ?? { x: 656, y: 244 };
+    const bridgeInBody = applyAffinePoint(headLocalMat, bridgeAnchor.x, bridgeAnchor.y + glassesLiftY);
+    const tipDx = clamp((bridgeInBody.x - tipAnchor.x) * adjustGlassesContact, -8, 8);
+    const tipDy = clamp((bridgeInBody.y - tipAnchor.y) * adjustGlassesContact, -8, 8);
+    const swingRad = -(1 - adjustGlassesArmLift) * 0.34;
+    const liftDy = (1 - adjustGlassesArmLift) * 14;
+
+    ctx.save();
+    ctx.translate(adjustElbow.x + tipDx, adjustElbow.y + liftDy + tipDy);
+    ctx.rotate(swingRad);
+    ctx.translate(-adjustElbow.x, -adjustElbow.y);
+    drawImg(adjustGlassesArmUrl, clamp(effectiveAdjustArmWeight, 0, 1));
+    ctx.restore();
   }
 
   ctx.restore(); // end Body bone
@@ -1108,5 +1298,72 @@ export function renderRigHierarchy({
     renderDeskPropsLayer(ctx, manifest, assets, state, time, 'front-desk', useSprites, nowMs);
   }
 
-  return { hasBreakBody, hasLitDesk };
+  // Optional live visual calibration guides in RigDebugPanel (zero overhead when disabled)
+  if (manualMode && state.debug?.showGuides && typeof ctx.stroke === 'function') {
+    const clipOffY = manifest.eyeSocketRadii.clipOffsetY ?? 4;
+    ctx.save();
+    ctx.lineWidth = 1.25;
+    // Desk back edge reference line
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    ctx.beginPath();
+    ctx.rect(0, deskBackEdgeY, W, 0.5);
+    ctx.stroke();
+
+    // Eye socket clip ellipses (in transformed head space)
+    ctx.save();
+    ctx.translate(pivots.torso.x + bodyShiftX, pivots.torso.y + bodyShiftY);
+    ctx.rotate(bodyRotRad);
+    ctx.scale(bodyScaleX, bodyScaleY);
+    ctx.translate(-pivots.torso.x, -pivots.torso.y);
+    ctx.transform(
+      headLocalMat[0],
+      headLocalMat[1],
+      headLocalMat[2],
+      headLocalMat[3],
+      headLocalMat[4],
+      headLocalMat[5],
+    );
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+    ctx.beginPath();
+    ctx.ellipse(
+      pivots.leftEye.x,
+      pivots.leftEye.y + clipOffY,
+      manifest.eyeSocketRadii.rx,
+      manifest.eyeSocketRadii.ry,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(
+      pivots.rightEye.x,
+      pivots.rightEye.y + clipOffY,
+      manifest.eyeSocketRadii.rx,
+      manifest.eyeSocketRadii.ry,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.restore();
+
+    // Key bone pivots
+    const pivotPoints = [
+      { pt: pivots.torso, color: '#34d399' },
+      { pt: pivots.neck, color: '#f43f5e' },
+      ...(manifest.foregroundArms?.adjustGlassesPivot
+        ? [{ pt: manifest.foregroundArms.adjustGlassesPivot, color: '#a78bfa' }]
+        : []),
+    ];
+    for (const { pt, color } of pivotPoints) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  return { hasBreakBody, hasLitDesk, bodyBreathDelta: breathDelta };
 }

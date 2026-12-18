@@ -22,6 +22,7 @@ import {
   type RigExpressionId,
   type RigHairstyleId,
   type RigMotionType,
+  type RigParams,
   type RigPoseId,
 } from '../../engines/companionRigTypes';
 import {
@@ -152,14 +153,20 @@ export const CompanionStage = memo(function CompanionStage({
     autoBreath: true,
     mouseTracking: true,
     autoTalk: false,
-    params: { ...DEFAULT_RIG_PARAMS },
+    showGuides: false,
+    params: {
+      ...DEFAULT_RIG_PARAMS,
+      blush: activeManifest.behaviorProfile?.idleBlush ?? DEFAULT_RIG_PARAMS.blush,
+    },
     visibility: { ...DEFAULT_LAYER_VISIBILITY, glasses: true },
   }));
   const [fps, setFps] = useState<number>(60);
   const [pendingMotion, setPendingMotion] = useState<{
     id: number;
     type: RigMotionType;
+    packId: string;
   } | null>(null);
+  const liveParamsGetterRef = useRef<(() => RigParams) | null>(null);
   const motionSeqRef = useRef<number>(1);
   const propLineIdxRef = useRef<Record<string, number>>({});
   const suppressNextWhisperMotionRef = useRef(false);
@@ -185,7 +192,17 @@ export const CompanionStage = memo(function CompanionStage({
     setPropExprOverride(null);
     setAiExprOverride(null);
     setMergedWhisperEvent(null);
-  }, [activeManifest.id]);
+    // Keep manual debug baseline blush aligned with the active character persona (0 for Eri)
+    const defaultBlush = canvasManifest.behaviorProfile?.idleBlush ?? DEFAULT_RIG_PARAMS.blush;
+    setDebugOverrides((prev) =>
+      prev.enabled
+        ? prev
+        : {
+            ...prev,
+            params: { ...prev.params, blush: defaultBlush },
+          },
+    );
+  }, [canvasManifest.id, canvasManifest.behaviorProfile?.idleBlush]);
 
   useEffect(() => {
     return () => {
@@ -195,10 +212,13 @@ export const CompanionStage = memo(function CompanionStage({
     };
   }, []);
 
-  const triggerMotion = useCallback((type: RigMotionType) => {
-    motionSeqRef.current += 1;
-    setPendingMotion({ id: motionSeqRef.current, type });
-  }, []);
+  const triggerMotion = useCallback(
+    (type: RigMotionType) => {
+      motionSeqRef.current += 1;
+      setPendingMotion({ id: motionSeqRef.current, type, packId: canvasManifest.id });
+    },
+    [canvasManifest.id],
+  );
 
   const handleDialogueMotion = useCallback(
     (type: RigMotionType) => {
@@ -206,7 +226,7 @@ export const CompanionStage = memo(function CompanionStage({
         suppressNextWhisperMotionRef.current = false;
         return;
       }
-      const profile = activeManifest.behaviorProfile;
+      const profile = canvasManifest.behaviorProfile;
       if (type === 'nod' && profile?.defaultReplyMotion) {
         triggerMotion(profile.defaultReplyMotion);
         return;
@@ -217,11 +237,12 @@ export const CompanionStage = memo(function CompanionStage({
       }
       triggerMotion(type);
     },
-    [activeManifest, triggerMotion],
+    [canvasManifest, triggerMotion],
   );
 
   // Preload all 0px-aligned RGBA WebP rig layers for the active companion theme pack
-  // and commit `{ manifest, assets }` atomically so hot-switching packs never flashes a blank frame.
+  // and commit `{ manifest, assets }` atomically ONLY when minimum required assets are ready
+  // so a transient load failure preserves the healthy current pack instead of freezing the stage.
   const loadedAssetsRef = useRef<LoadedRigAssets | null>(null);
   useEffect(() => {
     let active = true;
@@ -231,10 +252,20 @@ export const CompanionStage = memo(function CompanionStage({
         return;
       }
       const prev = loadedAssetsRef.current;
+      if (!loaded.ready && prev?.ready) {
+        releaseRigAssets(loaded);
+        return;
+      }
       loadedAssetsRef.current = loaded;
       setRenderedPack({ manifest: activeManifest, assets: loaded });
       if (prev && prev !== loaded) {
-        releaseRigAssets(prev);
+        // Release old GPU ImageBitmaps on next animation frame after the new render loop takes over
+        const oldAssets = prev;
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => releaseRigAssets(oldAssets));
+        } else {
+          releaseRigAssets(oldAssets);
+        }
       }
     });
     return () => {
@@ -313,7 +344,7 @@ export const CompanionStage = memo(function CompanionStage({
     handleCloseBubble,
   } = useCompanionDialogue({
     visible,
-    packId: activeManifest.id,
+    packId: canvasManifest.id,
     isBreakActive,
     theme,
     presetId,
@@ -343,13 +374,13 @@ export const CompanionStage = memo(function CompanionStage({
         id: `snooze-ack-${Date.now()}`,
         tag: '已推迟提醒',
         text:
-          activeManifest.id === 'eri'
+          canvasManifest.id === 'eri'
             ? `收到，${minutes} 分钟后再叫你一次。`
             : `好呀，那我 ${minutes} 分钟后再轻声提醒你哦。`,
         voiceMode: 'silent',
       });
     },
-    [handleCloseBubble, activeManifest.id],
+    [handleCloseBubble, canvasManifest.id],
   );
 
   const visibleKeepsakes = useMemo(() => {
@@ -357,11 +388,11 @@ export const CompanionStage = memo(function CompanionStage({
     const hiddenSet = new Set(hiddenStoryKeepsakes);
     return STORY_KEEPSAKES.filter(
       (k) =>
-        (k.packId === activeManifest.id || k.packId === 'shared') &&
+        (k.packId === canvasManifest.id || k.packId === 'shared') &&
         readSet.has(k.chapterId) &&
         !hiddenSet.has(k.id),
     ).slice(-3);
-  }, [activeManifest.id, readChapters, hiddenStoryKeepsakes]);
+  }, [canvasManifest.id, readChapters, hiddenStoryKeepsakes]);
 
   const handleHideKeepsake = useCallback(
     (keepsakeId: string) => {
@@ -375,7 +406,7 @@ export const CompanionStage = memo(function CompanionStage({
     if (isDoze) return 'sleepy';
     if (propExprOverride) return propExprOverride;
     if (aiExprOverride && activeBubble) return aiExprOverride;
-    const profile = activeManifest.behaviorProfile;
+    const profile = canvasManifest.behaviorProfile;
     if (replyText) return profile?.defaultReplyExpression ?? 'happy';
     if (activeBubble) {
       return isBreakActive
@@ -384,7 +415,7 @@ export const CompanionStage = memo(function CompanionStage({
     }
     if (isBreakActive) return profile?.defaultBreakExpression ?? 'happy';
     return 'calm';
-  }, [isDoze, propExprOverride, aiExprOverride, activeManifest, replyText, activeBubble, isBreakActive]);
+  }, [isDoze, propExprOverride, aiExprOverride, canvasManifest, replyText, activeBubble, isBreakActive]);
 
   const activeExpression: RigExpressionId =
     debugOpen && debugExprOverride ? debugExprOverride : autoExpression;
@@ -392,11 +423,11 @@ export const CompanionStage = memo(function CompanionStage({
   const unlockedPropIds = useMemo(() => {
     const set = new Set<string>();
     const unlockAll = debugOpen && debugPreviewAllProps;
-    for (const prop of activeManifest.deskProps ?? []) {
+    for (const prop of canvasManifest.deskProps ?? []) {
       if (
         isDeskPropUnlocked(
           prop,
-          activeManifest.id,
+          canvasManifest.id,
           unlockedMilestones,
           unlockedProps,
           unlockAll,
@@ -406,38 +437,38 @@ export const CompanionStage = memo(function CompanionStage({
       }
     }
     return set;
-  }, [activeManifest, unlockedMilestones, unlockedProps, debugOpen, debugPreviewAllProps]);
+  }, [canvasManifest, unlockedMilestones, unlockedProps, debugOpen, debugPreviewAllProps]);
 
   const loadedPropIds = useMemo(() => {
     const set = new Set<string>();
-    for (const prop of activeManifest.deskProps ?? []) {
-      const stateKey = resolveDeskPropState(prop, activeManifest.id, deskPropStates);
+    for (const prop of canvasManifest.deskProps ?? []) {
+      const stateKey = resolveDeskPropState(prop, canvasManifest.id, deskPropStates);
       const url = prop.stateAssets[stateKey] ?? prop.stateAssets[prop.defaultState];
       if (url && hasRigAsset(assets, url)) {
         set.add(prop.id);
       }
     }
     return set;
-  }, [activeManifest, deskPropStates, assets]);
+  }, [canvasManifest, deskPropStates, assets]);
 
   const loadedBodyPoses = useMemo(() => {
     const set = new Set<RigPoseId>();
     const poseKeys: RigPoseId[] = ['idle', 'focus', 'break', 'doze'];
     for (const poseKey of poseKeys) {
-      if (hasRigAsset(assets, activeManifest.bodies[poseKey])) set.add(poseKey);
+      if (hasRigAsset(assets, canvasManifest.bodies[poseKey])) set.add(poseKey);
     }
     return set;
-  }, [assets, activeManifest]);
+  }, [assets, canvasManifest]);
 
   const loadedHairstyles = useMemo(() => {
     const set = new Set<RigHairstyleId>();
-    for (const [hairKey, spec] of Object.entries(activeManifest.hairstyles) as Array<
-      [RigHairstyleId, (typeof activeManifest.hairstyles)[RigHairstyleId]]
+    for (const [hairKey, spec] of Object.entries(canvasManifest.hairstyles) as Array<
+      [RigHairstyleId, (typeof canvasManifest.hairstyles)[RigHairstyleId]]
     >) {
       if (spec && hasRigAsset(assets, spec.back)) set.add(hairKey);
     }
     return set;
-  }, [assets, activeManifest]);
+  }, [assets, canvasManifest]);
 
   const handleSelectPack = useCallback(
     (nextPackId: string) => {
@@ -473,17 +504,17 @@ export const CompanionStage = memo(function CompanionStage({
 
   const handleHitProp = useCallback(
     (prop: DeskPropSpec) => {
-      const currentKey = resolveDeskPropState(prop, activeManifest.id, deskPropStates);
+      const currentKey = resolveDeskPropState(prop, canvasManifest.id, deskPropStates);
       const order = prop.stateOrder.length > 0 ? prop.stateOrder : [prop.defaultState];
       const curIdx = order.indexOf(currentKey);
       const nextKey = order[(curIdx + 1) % order.length] ?? prop.defaultState;
 
       if (order.length > 1) {
-        setDeskPropState(activeManifest.id, prop.id, nextKey);
+        setDeskPropState(canvasManifest.id, prop.id, nextKey);
       }
 
       const clickMotion =
-        prop.motionOnClick ?? activeManifest.behaviorProfile?.defaultReplyMotion ?? 'nod';
+        prop.motionOnClick ?? canvasManifest.behaviorProfile?.defaultReplyMotion ?? 'nod';
       triggerMotion(clickMotion);
 
       if (prop.expressionOnClick) {
@@ -500,20 +531,20 @@ export const CompanionStage = memo(function CompanionStage({
       const resolvedStateKey = prop.interactionLines?.[nextKey] ? nextKey : prop.defaultState;
       const lines = prop.interactionLines?.[resolvedStateKey];
       if (lines && lines.length > 0) {
-        const lineKey = `${activeManifest.id}:${prop.id}:${resolvedStateKey}`;
+        const lineKey = `${canvasManifest.id}:${prop.id}:${resolvedStateKey}`;
         const nextLineIdx = propLineIdxRef.current[lineKey] ?? 0;
         propLineIdxRef.current[lineKey] = (nextLineIdx + 1) % lines.length;
         const text = lines[nextLineIdx]!;
         suppressNextWhisperMotionRef.current = true;
         setMergedWhisperEvent({
-          id: `prop-${activeManifest.id}-${prop.id}-${resolvedStateKey}-${Date.now()}`,
+          id: `prop-${canvasManifest.id}-${prop.id}-${resolvedStateKey}-${Date.now()}`,
           audioClipId: `prop-${prop.id}-${resolvedStateKey}-${nextLineIdx}`,
           tag: prop.label,
           text,
         });
       }
     },
-    [activeManifest, deskPropStates, setDeskPropState, triggerMotion],
+    [canvasManifest, deskPropStates, setDeskPropState, triggerMotion],
   );
 
   if (!visible) return null;
@@ -548,6 +579,7 @@ export const CompanionStage = memo(function CompanionStage({
         pendingMotion={pendingMotion}
         deskPropStates={deskPropStates}
         unlockedPropIds={unlockedPropIds}
+        snapshotGetterRef={liveParamsGetterRef}
         onHitTarget={handleHitTarget}
         onHitProp={handleHitProp}
         onHoverTargetChange={setHoverTarget}
@@ -578,7 +610,7 @@ export const CompanionStage = memo(function CompanionStage({
       {/* Handwritten Stationery Dialogue Bubble floating cleanly beside companion */}
       {activeBubble && (
         <CompanionBubble
-          companionName={activeManifest.characterName}
+          companionName={canvasManifest.characterName}
           dialogue={activeBubble}
           replyText={replyText}
           bubbleSticky={bubbleSticky}
@@ -661,7 +693,7 @@ export const CompanionStage = memo(function CompanionStage({
       {debugOpen && (
         <Suspense fallback={null}>
           <LazyRigDebugPanel
-            manifest={activeManifest}
+            manifest={canvasManifest}
             packId={activeManifest.id}
             availablePacks={availablePacks}
             onChangePack={handleSelectPack}
@@ -680,6 +712,7 @@ export const CompanionStage = memo(function CompanionStage({
             onInteractProp={handleHitProp}
             overrides={debugOverrides}
             fps={fps}
+            getLiveParams={() => liveParamsGetterRef.current?.() ?? debugOverrides.params}
             onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
             onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
             onChangeHairstyle={(nextHair) =>

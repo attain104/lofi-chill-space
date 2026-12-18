@@ -716,14 +716,26 @@ describe('2.5D Rig Exhaustive Stress Suite (Xiaoyu + Eri)', () => {
       const snap = engine.getSnapshotParams();
       expect(snap.blush).toBe(0);
 
-      const bodyUrl =
+      const bodyDraw =
         pose === 'focus'
-          ? ERI_RIG_MANIFEST.bodies.focusBase!
-          : ERI_RIG_MANIFEST.bodies[pose];
-      const bodyDraw = draws.find((d) => d.url === bodyUrl);
+          ? draws.find((d) => d.url === ERI_RIG_MANIFEST.bodies.focusBase)
+          : pose === 'idle'
+            ? draws.find(
+                (d) =>
+                  d.url === ERI_RIG_MANIFEST.bodies.idle ||
+                  d.url === ERI_RIG_MANIFEST.bodies.idleBase,
+              )
+            : draws.find((d) => d.url === ERI_RIG_MANIFEST.bodies[pose]);
       const headDraw = draws.find((d) => d.url === ERI_RIG_MANIFEST.head.sclera);
       expect(bodyDraw).toBeDefined();
       expect(headDraw).toBeDefined();
+
+      // Hard invariant: full body-idle and raised arm-adjust-glasses must NEVER coexist in the same frame!
+      const hasFullIdle = draws.some((d) => d.url === ERI_RIG_MANIFEST.bodies.idle);
+      const hasRaisedArm = draws.some(
+        (d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.adjustGlasses,
+      );
+      expect(hasFullIdle && hasRaisedArm).toBe(false);
 
       // Local head transform relative to body bone: M_rel = inv(M_body) * M_head
       const relMat = multiplyMatrix(invertMatrix(bodyDraw!.matrix), headDraw!.matrix);

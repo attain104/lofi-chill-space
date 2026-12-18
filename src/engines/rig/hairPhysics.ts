@@ -39,6 +39,9 @@ export class HairPhysicsSimulator {
     backHairRot: 0,
   };
 
+  // Track active hairstyle so switching bun <-> long damps stale spring momentum cleanly
+  private lastHairId: string | null = null;
+
   step(
     dt: number,
     time: number,
@@ -52,12 +55,48 @@ export class HairPhysicsSimulator {
       return { ...this.lastOutput };
     }
 
+    if (this.lastHairId !== null && this.lastHairId !== hairSpec.id) {
+      // Dampen inherited spring velocity when switching hairstyles so long hair doesn't whip wildly
+      this.bangsSpringX.velocity *= 0.25;
+      this.bangsSpringRot.velocity *= 0.25;
+      this.sideLSpringRot.velocity *= 0.25;
+      this.sideRSpringRot.velocity *= 0.25;
+      this.backHairSpringX.velocity *= 0.25;
+      this.backHairSpringRot.velocity *= 0.25;
+    }
+    this.lastHairId = hairSpec.id;
+
     const headVelX = clamp((cur.headX - this.prevHeadX) / dt, -6, 6);
     const headVelZ = clamp((cur.headZ - this.prevHeadZ) / dt, -6, 6);
     const bodyVelX = clamp((cur.bodyX - this.prevBodyX) / dt, -4, 4);
     this.prevHeadX = cur.headX;
     this.prevHeadZ = cur.headZ;
     this.prevBodyX = cur.bodyX;
+
+    // Explicit hairPhysics=0 freeze: zero springs immediately so debug freeze has zero residual sway
+    if (cur.hairPhysics <= 0.001) {
+      this.bangsSpringX.value = 0;
+      this.bangsSpringX.velocity = 0;
+      this.bangsSpringRot.value = 0;
+      this.bangsSpringRot.velocity = 0;
+      this.sideLSpringRot.value = 0;
+      this.sideLSpringRot.velocity = 0;
+      this.sideRSpringRot.value = 0;
+      this.sideRSpringRot.velocity = 0;
+      this.backHairSpringX.value = 0;
+      this.backHairSpringX.velocity = 0;
+      this.backHairSpringRot.value = 0;
+      this.backHairSpringRot.velocity = 0;
+      this.lastOutput = {
+        bangsSwayX: 0,
+        bangsSwayRot: 0,
+        sideLRot: 0,
+        sideRRot: 0,
+        backHairX: 0,
+        backHairRot: 0,
+      };
+      return { ...this.lastOutput };
+    }
 
     // Intermittent natural window breeze gusts (smooth bell curve, calm stillness between gusts)
     let intermittentGust = 0;
@@ -127,8 +166,8 @@ export class HairPhysicsSimulator {
         -0.085,
         0.085,
       );
-      sideLRot = clamp(this.sideLSpringRot.step(targetSideLRot, k * 0.84, c * 0.82, subDt), -0.14, 0.14);
-      sideRRot = clamp(this.sideRSpringRot.step(targetSideRRot, k * 0.8, c * 0.8, subDt), -0.14, 0.14);
+      sideLRot = clamp(this.sideLSpringRot.step(targetSideLRot, k * 0.84, c * 0.82, subDt), -0.115, 0.115);
+      sideRRot = clamp(this.sideRSpringRot.step(targetSideRRot, k * 0.8, c * 0.8, subDt), -0.115, 0.115);
       backHairX = clamp(this.backHairSpringX.step(targetBackX, k * 0.7, c * 0.78, subDt), -6.5, 6.5);
       backHairRot = clamp(
         this.backHairSpringRot.step(targetBackRot, k * 0.68, c * 0.76, subDt),
