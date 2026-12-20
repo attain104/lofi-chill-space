@@ -15,7 +15,7 @@ import type {
 } from '../types';
 
 export const BACKUP_APP_ID = 'lofi-chill-space';
-export const BACKUP_APP_VERSION = '0.7.1';
+export const BACKUP_APP_VERSION = '0.7.3';
 export const BACKUP_SCHEMA_VERSION = 2;
 
 export interface ChillSpaceBackupPreferences {

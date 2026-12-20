@@ -17,6 +17,7 @@ import {
   ERI_COOL_BEHAVIOR_PROFILE,
   ERI_RIG_MANIFEST,
   ERI_RIG_MOTION_ENVELOPE,
+  estimateRigAssetsMemory,
   getRigManifest,
   hasRigAsset,
   isDeskPropUnlocked,
@@ -30,6 +31,7 @@ import {
   XIAOYU_RIG_MANIFEST,
   type CompanionRuntimeState,
   type LoadedRigAssets,
+  type RigAssetMemoryEstimate,
   type TrimmedRigBitmap,
 } from './rig/manifest';
 import { clamp } from './rig/mathAndSpring';
@@ -59,9 +61,11 @@ export {
   preloadRigAssets,
   prewarmRigAssets,
   clearPrewarmedRigAssets,
+  estimateRigAssetsMemory,
   releaseRigAssets,
   type CompanionRuntimeState,
   type LoadedRigAssets,
+  type RigAssetMemoryEstimate,
   type TrimmedRigBitmap,
 };
 

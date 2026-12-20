@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { BuiltinBackgroundId } from '../types';
 import { getRadialSprite } from '../utils/canvasSprites';
+import { getPowerState, subscribePowerState } from '../utils/powerMode';
 import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
 
 const MIST_CLOUD_SEA_STOPS = [
@@ -140,10 +141,13 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    // Soft background particles look crisp at <=1.25 DPR while cutting 4K/HiDPI fillrate by 2.5x+
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    let lowPower = getPowerState().lowPower;
+    // Soft background particles look crisp at <=1.25 DPR (or <=1.0 in low-power eco mode),
+    // cutting 4K/HiDPI fillrate by 2.5x–4x while preserving smooth ambient atmosphere.
+    const resolveDpr = () => Math.min(window.devicePixelRatio || 1, lowPower ? 1.0 : 1.25);
 
     const resize = () => {
+      const dpr = resolveDpr();
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -536,12 +540,18 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
       rafId = 0;
       if (disposed || visState.hidden) return;
 
-      // Adaptive cadence: 45fps for crisp rain streaks, 30fps for calm mist/snow/stars/petals, 20fps unfocused
-      const targetIntervalMs = !visState.focused
-        ? 48
-        : isRainScene || isMapleRainScene
-          ? 21.5
-          : 32;
+      // Adaptive cadence:
+      // - Low-power eco mode: 18fps focused / 12fps unfocused
+      // - Normal mode: 45fps rain streaks, 30fps calm mist/snow/stars/petals, 20fps unfocused
+      const targetIntervalMs = lowPower
+        ? !visState.focused
+          ? 82
+          : 54
+        : !visState.focused
+          ? 48
+          : isRainScene || isMapleRainScene
+            ? 21.5
+            : 32;
       const elapsedMs = now - lastFrameTs;
       if (elapsedMs < targetIntervalMs) {
         scheduleNext();
@@ -768,12 +778,14 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
         }
       }
 
-      // 3. Main particles per scene
+      // 3. Main particles per scene (stride by 2 in low-power eco mode to halve draw calls without reallocating)
       const windGust = Math.sin(tick * 0.45) * 0.38;
       const damp99 = Math.pow(0.99, stepScale);
       const damp985 = Math.pow(0.985, stepScale);
+      const particleStride = lowPower ? 2 : 1;
 
-      for (const p of particles) {
+      for (let pIdx = 0; pIdx < particles.length; pIdx += particleStride) {
+        const p = particles[pIdx]!;
         const isRainParticle = isRainScene || p.kind === 'drizzle';
         if (isInteractive && pointer.active && !isRainParticle) {
           const dx = p.x - pointer.x;
@@ -983,9 +995,11 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
 
       // 4. Foreground windowpane water droplets (window-rain, urban-neon-rain, autumn-maple-rain)
       if (hasGlassDrops) {
-        const trailChance = 1 - Math.pow(1 - 0.22, stepScale);
+        const trailChance = 1 - Math.pow(1 - (lowPower ? 0.1 : 0.22), stepScale);
         const stopChance = 1 - Math.pow(1 - 0.006, stepScale);
-        for (const d of glassDrops) {
+        const dropStride = lowPower ? 2 : 1;
+        for (let di = 0; di < glassDrops.length; di += dropStride) {
+          const d = glassDrops[di]!;
           if (!d.sliding) {
             d.waitTimer -= dt;
             if (d.waitTimer <= 0) {
@@ -1080,6 +1094,12 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
       }
     });
 
+    const unsubPower = subscribePowerState((nextPower) => {
+      if (nextPower.lowPower === lowPower) return;
+      lowPower = nextPower.lowPower;
+      resize();
+    });
+
     if (!visState.hidden) {
       scheduleNext();
     }
@@ -1091,6 +1111,7 @@ export const AmbientParticlesCanvas = memo(function AmbientParticlesCanvas({
         window.cancelAnimationFrame(resizeRafId);
       }
       unsubVisibility();
+      unsubPower();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);

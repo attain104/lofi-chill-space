@@ -6,10 +6,18 @@ export const SILENCE_SPLIT_MS = 5 * 60 * 1000;
 /** Single heartbeat gap over 15 min indicates OS sleep/hibernation; cap session at pre-sleep timestamp. */
 export const SESSION_SLEEP_GUARD_MS = 15 * 60 * 1000;
 
+export type SessionMutation =
+  | { seq: number; kind: 'upsert'; session: FocusSession }
+  | { seq: number; kind: 'delete'; sessionId: string };
+
+const MAX_RETAINED_MUTATIONS = 128;
+
 export interface SessionSnapshot {
   activeSession: FocusSession | null;
   lastFlushedAt: number | null;
   totalHeartbeats: number;
+  /** Monotonic sequence counter incremented on every persisted session upsert or delete. */
+  mutationSeq: number;
 }
 
 type SnapshotListener = (snapshot: SessionSnapshot) => void;
@@ -38,6 +46,8 @@ export class SessionTracker {
   private lastActivityAt = 0;
   private lastFlushedAt: number | null = null;
   private totalHeartbeats = 0;
+  private mutationSeq = 0;
+  private mutationLog: SessionMutation[] = [];
 
   private heartbeatTimerId: number | null = null;
   private silenceTimerId: number | null = null;
@@ -65,7 +75,28 @@ export class SessionTracker {
       activeSession: this.current ? { ...this.current } : null,
       lastFlushedAt: this.lastFlushedAt,
       totalHeartbeats: this.totalHeartbeats,
+      mutationSeq: this.mutationSeq,
     };
+  }
+
+  /**
+   * Returns all persisted session mutations since `sinceSeq` so incremental analytics caches
+   * can apply O(1) deltas without rescanning IndexedDB on every 30s heartbeat.
+   */
+  getMutationsSince(sinceSeq: number): {
+    overflow: boolean;
+    latestSeq: number;
+    mutations: SessionMutation[];
+  } {
+    if (sinceSeq >= this.mutationSeq) {
+      return { overflow: false, latestSeq: this.mutationSeq, mutations: [] };
+    }
+    const oldest = this.mutationLog[0];
+    if (!oldest || sinceSeq < oldest.seq - 1) {
+      return { overflow: true, latestSeq: this.mutationSeq, mutations: [] };
+    }
+    const pending = this.mutationLog.filter((m) => m.seq > sinceSeq);
+    return { overflow: false, latestSeq: this.mutationSeq, mutations: pending };
   }
 
   startSession(mode?: SessionTrackingMode, sceneId?: BuiltinBackgroundId): void {
@@ -253,11 +284,12 @@ export class SessionTracker {
       const doomedId = snapshot.sessionId;
       this.stopTimers();
       this.current = null;
-      this.lastFlushedAt = now;
-      this.emit();
       if (typeof deleteSession === 'function') {
         await deleteSession(doomedId).catch(() => {});
       }
+      this.recordMutation({ kind: 'delete', sessionId: doomedId });
+      this.lastFlushedAt = now;
+      this.emit();
       return;
     }
 
@@ -267,6 +299,7 @@ export class SessionTracker {
     }
 
     await upsertSession(snapshot);
+    this.recordMutation({ kind: 'upsert', session: snapshot });
     this.lastFlushedAt = now;
     this.emit();
   }
@@ -328,6 +361,7 @@ export class SessionTracker {
           this.lastActivityAt = now;
           if (prevSlice.durationSec >= 5 || prevSlice.completedGoal) {
             await upsertSession(prevSlice);
+            this.recordMutation({ kind: 'upsert', session: prevSlice });
             // Abort if this.current was sealed, discarded, or replaced while awaiting persistence
             if (this.current !== continuation) return;
           }
@@ -355,6 +389,7 @@ export class SessionTracker {
     this.totalHeartbeats += 1;
 
     await upsertSession(snapshot);
+    this.recordMutation({ kind: 'upsert', session: snapshot });
     this.emit();
   }
 
@@ -429,6 +464,7 @@ export class SessionTracker {
 
     if (sessionToSeal.durationSec >= 5 || sessionToSeal.completedGoal) {
       await upsertSession(sessionToSeal);
+      this.recordMutation({ kind: 'upsert', session: sessionToSeal });
       this.lastFlushedAt = Date.now();
       this.emit();
     }
@@ -519,6 +555,20 @@ export class SessionTracker {
     if (this.boundBeforeUnloadHandler) {
       window.removeEventListener('beforeunload', this.boundBeforeUnloadHandler);
       this.boundBeforeUnloadHandler = null;
+    }
+  }
+
+  private recordMutation(
+    mutation: { kind: 'upsert'; session: FocusSession } | { kind: 'delete'; sessionId: string },
+  ): void {
+    this.mutationSeq += 1;
+    const entry: SessionMutation =
+      mutation.kind === 'upsert'
+        ? { seq: this.mutationSeq, kind: 'upsert', session: { ...mutation.session } }
+        : { seq: this.mutationSeq, kind: 'delete', sessionId: mutation.sessionId };
+    this.mutationLog.push(entry);
+    if (this.mutationLog.length > MAX_RETAINED_MUTATIONS) {
+      this.mutationLog.splice(0, this.mutationLog.length - MAX_RETAINED_MUTATIONS);
     }
   }
 

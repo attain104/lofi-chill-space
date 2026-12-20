@@ -4,7 +4,13 @@
 
 ---
 
-## [Unreleased]
+## [0.7.3] - 2026-12-20
+
+### Performance & Power Saving
+- **Rust 桌面端二进制与依赖瘦身**：在 `src-tauri/Cargo.toml` 启用 Release 优化配置（`lto = true`、`codegen-units = 1`、`opt-level = "s"`、`strip = true`、`panic = "abort"`）并关闭 `tokio`/`chrono`/`uuid`/`base64` 冗余默认特性；Windows x64 独立 `.exe` 由 `44.89 MiB` 降至 **`37.53 MiB`**（净减 **7.36 MiB / -16.4%**，扣除内置 35.5 MiB 离线音画后纯 Rust/Tauri 代码段瘦身约 **80%**），MSI 由 `37.40 MiB` 降至 `35.71 MiB`，NSIS 由 `36.35 MiB` 降至 `35.31 MiB`。
+- **`Insights` 统计增量聚合缓存与单遍成就扫描**：新增 `FocusAnalyticsCache`（`src/engines/analyticsEngine.ts`）与 `SessionTracker` 持久化变更日志（`mutationSeq` / `getMutationsSince`），在 `useInsightsSync.ts` 消除每 30 秒心跳落盘及打开统计页时的全表 IndexedDB 扫描与 `O(N log N)` 全排序，改为 `O(1)` 增量更新、非破坏性活跃会话叠加与引用稳定快照缓存；`achievementEngine.ts` 将 13 次全表重复遍历合并为单遍零中间数组扫描；`handleDataRestored` 复用已读会话避免备份恢复双扫库。
+- **低功耗 / 电池省电模式联动（主窗 + Q 版桌宠）**：新增 `src/utils/powerMode.ts` 与持久化配置 `powerSaveMode`（`auto` 智能 / `on` 省电 / `off` 全效，默认 `auto` 在拔电且电量 ≤40% 或开启系统减动时自动激活），同步设置页「节能续航」切换与实时电池状态提示（`ClockIdleSection.tsx`）；省电态自动下调 2.5D 画布至 30/15fps（持续流畅不停帧）、减半台灯浮尘与背景粒子并降粒子 DPR 至 1.0、停用视差 rAF、压低和纸模糊半径至 `6px` 并暂停装饰性 CSS 无限动画（含 `pet.html` 桌宠同步）。
+- **调参面板实机 FPS 与内存基线观测**：为 `CompanionRigCanvas`、`CompanionStage` 与 `RigDebugPanel` 接入零常驻开销（仅打开调参面板时采样）的实机观测卡片，实时展示 FPS / 目标帧率、帧绘制 `avg/P95` 耗时、`ImageBitmap` 与回退图层解码显存估算（`estimateRigAssetsMemory`）及 Chromium/WebView2 JS 堆内存占用，并支持随参数 JSON 一键导出基线。
 
 ### Fixed & Upgraded
 - **绘里「推眼镜（`adjust_glasses`）」真抬手动作完整修复**：拆分新增 `body-idle-base.webp` 与 `arm-idle-right.webp` 并清净 `arm-adjust-glasses.webp` 边缘黑边，在 `rigRenderer.ts` 与 `behaviorController.ts` 中落地归属躯干骨骼的肘部抬手交接、鼻梁动态追踪、镜框轻推上移（`glassesLiftY`）、严格单调斜角镜片高光扫光，以及覆盖自动/手动模式的姿态与摘镜中断门控（杜绝“第三只手”与反光倒放）。

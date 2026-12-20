@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowDownRight,
+  BatteryCharging,
   Clock,
   PictureInPicture2,
 } from 'lucide-react';
@@ -10,7 +12,14 @@ import type {
   CloseBehavior,
   CornerPosition,
   PetSizePreset,
+  PowerSaveMode,
 } from '../../types';
+import {
+  formatPowerStatusLabel,
+  getPowerState,
+  subscribePowerState,
+  type PowerRuntimeState,
+} from '../../utils/powerMode';
 import { AnalogSlider, Button, SegmentedControl } from '../ui';
 
 const CLOCK_POSITIONS: Array<{
@@ -34,6 +43,12 @@ const PET_SIZE_OPTIONS: Array<{ value: PetSizePreset; label: string }> = [
   { value: 'lg', label: '大' },
 ];
 
+const POWER_SAVE_OPTIONS: Array<{ value: PowerSaveMode; label: string }> = [
+  { value: 'auto', label: '智能' },
+  { value: 'on', label: '省电' },
+  { value: 'off', label: '全效' },
+];
+
 export function ClockIdleSection({
   palette,
   isDesktop = false,
@@ -49,7 +64,14 @@ export function ClockIdleSection({
   const idleFadeSeconds = useSpaceStore((s) => s.settings.idleFadeSeconds);
   const closeBehavior = useSpaceStore((s) => s.settings.closeBehavior ?? 'pet');
   const petSize = useSpaceStore((s) => s.settings.petSize ?? 'md');
+  const powerSaveMode = useSpaceStore((s) => s.settings.powerSaveMode ?? 'auto');
   const updateSettings = useSpaceStore((s) => s.updateSettings);
+  const [powerState, setPowerState] = useState<PowerRuntimeState>(() => getPowerState());
+
+  useEffect(() => {
+    setPowerState(getPowerState());
+    return subscribePowerState(setPowerState);
+  }, []);
 
   return (
     <div className="pt-3 border-t border-edge space-y-2.5">
@@ -77,6 +99,26 @@ export function ClockIdleSection({
         format={(v) => (v > 0 ? `${v} 秒` : '常显')}
         onChange={(v) => updateSettings({ idleFadeSeconds: v })}
       />
+
+      <div className="pt-2 border-t border-edge/70 space-y-1.5">
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="inline-flex items-center gap-1.5 text-muted shrink-0">
+            <BatteryCharging className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+            <span>节能续航</span>
+          </span>
+          <SegmentedControl
+            value={powerSaveMode}
+            onChange={(mode) => updateSettings({ powerSaveMode: mode })}
+            options={POWER_SAVE_OPTIONS}
+            variant="groove"
+            size="xs"
+            aria-label="节能续航模式"
+          />
+        </div>
+        <p className="text-[10.5px] leading-relaxed text-muted">
+          {formatPowerStatusLabel(powerState)}
+        </p>
+      </div>
 
       <div className="pt-2 border-t border-edge/70 space-y-2">
         <div className="flex items-center justify-between text-xs gap-2">

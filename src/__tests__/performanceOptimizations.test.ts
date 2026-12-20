@@ -8,6 +8,7 @@ import { AudioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
   ERI_RIG_MANIFEST,
+  estimateRigAssetsMemory,
   releaseRigAssets,
   XIAOYU_RIG_MANIFEST,
   type LoadedRigAssets,
@@ -15,6 +16,14 @@ import {
 import { RIG_LAYER_BOUNDS } from '../engines/rig/layerBounds';
 import { __resetDedupedStorageCache } from '../store/dedupedStorage';
 import { useTimerStore } from '../store/useTimerStore';
+import {
+  __resetPowerStateForTests,
+  __setPowerSignalsForTests,
+  formatPowerStatusLabel,
+  getPowerState,
+  setPowerSavePreference,
+  subscribePowerState,
+} from '../utils/powerMode';
 import {
   __resetVisibilityForTests,
   getVisibilityState,
@@ -27,6 +36,7 @@ describe('Performance optimization invariants', () => {
   beforeEach(() => {
     __resetDedupedStorageCache();
     __resetVisibilityForTests();
+    __resetPowerStateForTests();
   });
 
   afterEach(() => {
@@ -379,5 +389,67 @@ describe('Performance optimization invariants', () => {
       'ch2-sakura-tea',
       'ch3-starlit-tape',
     ]);
+  });
+
+  it('coordinates auto/on/off low-power mode across battery, reduced-motion, and DOM data-power-save', () => {
+    const events: Array<{ lowPower: boolean; reason: string }> = [];
+    const unsub = subscribePowerState((s) =>
+      events.push({ lowPower: s.lowPower, reason: s.reason }),
+    );
+
+    expect(getPowerState().lowPower).toBe(false);
+    expect(document.documentElement.dataset.powerSave).toBe('false');
+
+    // Auto mode: battery at 35% and unplugged activates battery low-power
+    __setPowerSignalsForTests({ batterySupported: true, charging: false, batteryLevel: 0.35 });
+    expect(getPowerState().lowPower).toBe(true);
+    expect(getPowerState().reason).toBe('battery');
+    expect(document.documentElement.dataset.powerSave).toBe('true');
+    expect(formatPowerStatusLabel(getPowerState())).toContain('35%');
+
+    // Plugging charger back in immediately restores full effects
+    __setPowerSignalsForTests({ charging: true, batteryLevel: 0.35 });
+    expect(getPowerState().lowPower).toBe(false);
+    expect(document.documentElement.dataset.powerSave).toBe('false');
+
+    // Manual 'on' forces low-power even while charging at 100%
+    __setPowerSignalsForTests({ charging: true, batteryLevel: 1.0 });
+    setPowerSavePreference('on');
+    expect(getPowerState().lowPower).toBe(true);
+    expect(getPowerState().reason).toBe('manual');
+    expect(document.documentElement.dataset.powerSave).toBe('true');
+
+    // Manual 'off' stays full-effects even on low battery + reduced-motion
+    setPowerSavePreference('off');
+    __setPowerSignalsForTests({ charging: false, batteryLevel: 0.15, reducedMotion: true });
+    expect(getPowerState().lowPower).toBe(false);
+    expect(document.documentElement.dataset.powerSave).toBe('false');
+
+    // Switching back to 'auto' honors prefers-reduced-motion
+    setPowerSavePreference('auto');
+    expect(getPowerState().lowPower).toBe(true);
+    expect(getPowerState().reason).toBe('reduced-motion');
+
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    unsub();
+  });
+
+  it('estimates decoded RGBA VRAM accurately for trimmed ImageBitmaps and fallback HTMLImageElements without double-counting', () => {
+    const fakeBitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const assets: LoadedRigAssets = {
+      images: new Map([
+        ['shared-url', { naturalWidth: 1344, naturalHeight: 756 } as HTMLImageElement],
+        ['fallback-only', { naturalWidth: 200, naturalHeight: 100 } as HTMLImageElement],
+      ]),
+      bitmaps: new Map([
+        ['shared-url', { bitmap: fakeBitmap, x: 10, y: 20, w: 300, h: 400 }],
+      ]),
+      ready: true,
+    };
+
+    const mem = estimateRigAssetsMemory(assets, XIAOYU_RIG_MANIFEST);
+    expect(mem.bitmapCount).toBe(1);
+    expect(mem.fallbackImageCount).toBe(1);
+    expect(mem.estimatedRgbaBytes).toBe((300 * 400 + 200 * 100) * 4);
   });
 });

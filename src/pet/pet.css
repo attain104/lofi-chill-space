@@ -156,6 +156,12 @@ html[data-pet-window='true'] #pet-root {
   animation-play-state: paused !important;
 }
 
+/* Low-power eco mode: pause idle pet bobbing/sleep loops while keeping alert/cheer notifications active */
+[data-power-save='true'] .cs-pet-anim-breathe,
+[data-power-save='true'] .cs-pet-anim-sleep {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   @keyframes csPetBreatheReduced {
     0%,

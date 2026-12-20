@@ -10,7 +10,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.2 开源公开合规版 | 彻底移除 Edge TTS 逆向/LGPL 移植代码与依赖、完成代码与素材授权分离及文档去敏，并继承 v0.7.1 盲测加固与 v0.7.0 性能优化总基线 |
+| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.3 2.5D 精修与性能瘦身版 | 完成 2.5D 骨骼全量升级与绘里推眼镜真抬手修复，并落地 Rust Release LTO/strip 瘦身（.exe -7.36 MiB）、`Insights` 增量聚合缓存、智能省电模式与实时 FPS/显存观测 |
 | [PACK2_ERI_SCENES_PROMPTS.md](./art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) | ✅ 已入库 | 绘里（Eri）4 套现代都市电影感窗外风景的生图规范与 Prompt 手册（已完成入库，保留作三层视差扩展参考） |
 
 ---

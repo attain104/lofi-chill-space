@@ -13,6 +13,7 @@ import type {
   RigPoseId,
 } from '../engines/companionRigTypes';
 import { DEFAULT_LAYER_VISIBILITY, DEFAULT_RIG_PARAMS } from '../engines/companionRigTypes';
+import type { RigPerfSnapshot } from './CompanionRigCanvas';
 
 interface RigDebugPanelProps {
   manifest?: RigManifest;
@@ -34,6 +35,7 @@ interface RigDebugPanelProps {
   onInteractProp?: (prop: DeskPropSpec) => void;
   overrides: RigDebugOverrides;
   fps: number;
+  perfMetrics?: RigPerfSnapshot | null;
   getLiveParams?: () => RigParams;
   onChangePose: (pose: RigPoseId) => void;
   onChangeExpression: (expr: RigExpressionId) => void;
@@ -147,6 +149,7 @@ export function RigDebugPanel({
   onInteractProp,
   overrides,
   fps,
+  perfMetrics,
   getLiveParams,
   onChangePose,
   onChangeExpression,
@@ -194,6 +197,7 @@ export function RigDebugPanel({
         glassesOn,
         lampLit,
         manualMode: overrides.enabled,
+        perfBaseline: perfMetrics ?? { fps },
         params: liveParams,
       },
       null,
@@ -256,6 +260,54 @@ export function RigDebugPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
+        {/* Live FPS, Draw Latency & VRAM/Heap Telemetry Baseline */}
+        {perfMetrics && (
+          <section className="rounded-xl border border-amber-200/15 bg-stone-900/75 px-2.5 py-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-semibold uppercase tracking-wider text-stone-400">
+                性能与内存基线 (TELEMETRY)
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] ${
+                  perfMetrics.lowPower
+                    ? 'bg-amber-500/20 text-amber-200'
+                    : 'bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                {perfMetrics.lowPower ? `省电 · 目标 ${perfMetrics.targetFps}fps` : `全效 · 目标 ${perfMetrics.targetFps}fps`}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px] tabular-nums">
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">帧绘制 avg/p95</div>
+                <div className="text-stone-100">
+                  {perfMetrics.drawMsAvg.toFixed(1)}/{perfMetrics.drawMsP95.toFixed(1)}ms
+                </div>
+              </div>
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">图层显存</div>
+                <div className="text-stone-100">
+                  {perfMetrics.estimatedVramMb.toFixed(1)} MB
+                </div>
+              </div>
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">JS 堆内存</div>
+                <div className="text-stone-100">
+                  {perfMetrics.jsHeapUsedMb !== null ? `${perfMetrics.jsHeapUsedMb} MB` : 'N/A'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between text-[9.5px] text-stone-400 font-mono">
+              <span>
+                Bitmap {perfMetrics.bitmapCount} · Img {perfMetrics.fallbackImageCount}
+              </span>
+              {perfMetrics.jsHeapLimitMb !== null && (
+                <span>堆上限 {Math.round(perfMetrics.jsHeapLimitMb)} MB</span>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Multi-theme Companion Pack Switcher (auto-shown once 2+ packs are registered) */}
         {availablePacks && availablePacks.length > 1 && onChangePack && (
           <section className="space-y-1.5">

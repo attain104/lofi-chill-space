@@ -13,19 +13,19 @@
   - `src/hooks/**`（副作用与交互编排；禁止导入 `components/`）
   - `src/store/**`（Zustand 持久化状态；禁止导入 `hooks/`、`components/`）
   - `src/engines/**`（纯 TS 核心引擎：音频、AI 语音、AI 对话、2.5D 骨骼、插件 Host、统计、天气；零 React 依赖）
-  - `src/db/**`（Dexie v4 仓储与 JSON 备份；仅依赖 `types/` 与 `dexie`）
+  - `src/db/**`（Dexie v5 仓储、滚动快照与 JSON 备份；仅依赖 `types/` 与 `dexie`）
   - `src/types/**`、`src/utils/**`、`src/config/**`（基础类型、插件契约、纯函数、静态配置）
   - `src/pet/**` & `pet.html`（独立轻量 Q 版透明桌宠多页入口）
-- **桌面端后端**：`src-tauri/src/`（系统托盘、置顶同步、Q 版桌宠窗管理 `pet.rs`、后台防节流调度器 `scheduler.rs`、原生 HTTP TTS 代理 `tts.rs`、原生 AI 对话代理 `ai.rs`）；`scripts/viteTtsMiddleware.mjs` 与 `scripts/viteAiMiddleware.mjs` 为对应的 Web 开发态代理。
+- **桌面端后端**：`src-tauri/src/`（系统托盘、置顶同步、Q 版桌宠窗管理 `pet.rs`、原生原子存档 `save.rs`、后台防节流调度器 `scheduler.rs`、原生 HTTP TTS 代理 `tts.rs`、原生 AI 对话代理 `ai.rs`）；`scripts/viteTtsMiddleware.mjs` 与 `scripts/viteAiMiddleware.mjs` 为对应的 Web 开发态代理。
 
 ---
 
 ## 2. 不可破坏的红线（Invariants）
 
 1. **持久化兼容性**：
-   - `ChillSpaceDB`（`src/db/database.ts`）保持 **Dexie v1→v4** 既有 8 张 v3 表与索引完全兼容，新增表（`schedules`、`focusLogs`）须增量追加，不得破坏老用户本地数据。
+   - `ChillSpaceDB`（`src/db/database.ts`）保持 **Dexie v1→v5** 既有表与索引完全兼容，新增表（如 `schedules`、`focusLogs`、`saveSnapshots`）须增量追加，不得破坏老用户本地数据。
    - Zustand `persist` 键名不可改名：`chillspace-space-settings`、`chillspace-ambience-settings`、`chillspace-timer-settings`、`chillspace-productivity`。
-   - 备份脱敏（`src/db/backup.ts`）：导出 JSON 时必须清空 `voice.customApiKey` 与 `ai.apiKey`；导入脱敏备份时不得覆盖清空本地已有 Key。
+   - 备份脱敏（`src/db/backup.ts`）：导出 JSON 时必须清空 `voice.customApiKey` 与 `ai.apiKey`；导入脱敏备份时同源端点不得覆盖清空本地已有 Key，跨域切换端点时须自动清空旧 Key 防凭据误发。
 2. **UI 视觉规范**：
    - 必须使用语义 Token（`bg-surface`、`bg-hover`、`bg-press`、`text-ink`、`text-muted`、`border-edge` 等）与 `src/components/ui/` 基础组件。
    - 禁止在 UI 控件上写 `bg-black/*`、`bg-white/*`、`${palette.*` 拼接或 `backgroundColor: palette.accent`（由 `npm run lint:ui` 强制校验；如确需动态插画/遮罩色须标注 `// keep: dynamic` 或 `// keep: mask`）。

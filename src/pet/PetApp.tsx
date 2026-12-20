@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playGentleChime } from '../engines/chime';
-import type { CompanionPackId, PetSizePreset, SpaceTheme } from '../types';
+import type { CompanionPackId, PetSizePreset, PowerSaveMode, SpaceTheme } from '../types';
 import type {
   PetCommandPayload,
   PetStateSnapshot,
@@ -29,6 +29,7 @@ import {
   subscribePetWindowVisibility,
   subscribeSchedulerAlarms,
 } from '../utils/desktopWindow';
+import { isValidPowerSaveMode, setPowerSavePreference } from '../utils/powerMode';
 import { setDesktopWindowHidden } from '../utils/visibility';
 
 type PetPose = 'idle' | 'focus' | 'break' | 'alert' | 'sleep' | 'cheer' | 'glasses';
@@ -98,6 +99,19 @@ function readDemoConfig(): {
     return { isDemo, packId, stateParam, sizePreset };
   } catch {
     return { isDemo: false, packId: 'xiaoyu', stateParam: null, sizePreset: null };
+  }
+}
+
+function readStoredPowerSaveMode(): PowerSaveMode {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(SPACE_SETTINGS_STORAGE_KEY);
+    if (!raw) return 'auto';
+    const parsed = JSON.parse(raw) as { state?: { settings?: { powerSaveMode?: unknown } } };
+    const stored = parsed?.state?.settings?.powerSaveMode;
+    return isValidPowerSaveMode(stored) ? stored : 'auto';
+  } catch {
+    return 'auto';
   }
 }
 
@@ -479,16 +493,21 @@ export function PetApp() {
   } | null>(null);
   const suppressNextClickRef = useRef(false);
 
-  // Apply active theme to <html> so semantic --cs-* tokens match main window
+  // Apply active theme & power-save preference to <html> so tokens and animation pacing match main window
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Listen to storage theme & companion pack updates from main window
+  useEffect(() => {
+    setPowerSavePreference(readStoredPowerSaveMode());
+  }, []);
+
+  // Listen to storage theme, power-save & companion pack updates from main window
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === SPACE_SETTINGS_STORAGE_KEY || event.key === null) {
         setTheme(readStoredTheme());
+        setPowerSavePreference(readStoredPowerSaveMode());
         if (!isDesktop && !demoConfig.isDemo) {
           const nextPack = readStoredPackId();
           setSnapshot((prev) =>

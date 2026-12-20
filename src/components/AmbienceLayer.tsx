@@ -7,6 +7,7 @@ import type {
   BuiltinBackgroundId,
   SpaceTheme,
 } from '../types';
+import { getPowerState, subscribePowerState } from '../utils/powerMode';
 import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
 import { AmbientParticlesCanvas } from './AmbientParticlesCanvas';
 
@@ -125,6 +126,7 @@ export const AmbienceLayer = memo(function AmbienceLayer({
 
     let rafId = 0;
     let hidden = getVisibilityState().hidden;
+    let lowPower = getPowerState().lowPower;
 
     const applyTransforms = (px: number, py: number) => {
       if (farRef.current) {
@@ -154,10 +156,10 @@ export const AmbienceLayer = memo(function AmbienceLayer({
       }
     };
 
-    // On-demand parallax loop: runs ONLY while pointer parallax is settling, 0% CPU when mouse is idle!
+    // On-demand parallax loop: runs ONLY while pointer parallax is settling, 0% CPU when mouse is idle or lowPower!
     const animate = () => {
       rafId = 0;
-      if (hidden) return;
+      if (hidden || lowPower) return;
 
       const dx = targetRef.current.x - currentRef.current.x;
       const dy = targetRef.current.y - currentRef.current.y;
@@ -183,12 +185,13 @@ export const AmbienceLayer = memo(function AmbienceLayer({
     };
 
     const ensureLoop = () => {
-      if (!hidden && rafId === 0) {
+      if (!hidden && !lowPower && rafId === 0) {
         rafId = window.requestAnimationFrame(animate);
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (lowPower) return;
       const w = Math.max(1, window.innerWidth);
       const h = Math.max(1, window.innerHeight);
       targetRef.current.x = (e.clientX / w - 0.5) * 2;
@@ -216,11 +219,24 @@ export const AmbienceLayer = memo(function AmbienceLayer({
       }
     });
 
+    const unsubPower = subscribePowerState((nextPower) => {
+      lowPower = nextPower.lowPower;
+      if (lowPower) {
+        stopLoop();
+        resetTransforms();
+      }
+    });
+
+    if (lowPower) {
+      resetTransforms();
+    }
+
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     return () => {
       stopLoop();
       unsubVisibility();
+      unsubPower();
       window.removeEventListener('pointermove', onPointerMove);
     };
   }, [interactive]);

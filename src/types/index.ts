@@ -12,6 +12,7 @@ export type CompanionPackId = 'xiaoyu' | (string & {});
 export type RigHairstyleId = 'bun' | 'long';
 export type CloseBehavior = 'pet' | 'tray' | 'exit';
 export type PetSizePreset = 'sm' | 'md' | 'lg';
+export type PowerSaveMode = 'auto' | 'on' | 'off';
 export type VoiceProvider =
   | 'offline-pack'
   | 'openai'
@@ -231,6 +232,8 @@ export interface SpaceSettings {
   quickTranslateEnabled?: boolean;
   /** Show developer/debug tools (2.5D Rig Debug Panel button, hover outfit debug trigger) */
   developerMode?: boolean;
+  /** Low-power / battery eco rendering preference ('auto' throttles on low battery or reduced motion) */
+  powerSaveMode?: PowerSaveMode;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';

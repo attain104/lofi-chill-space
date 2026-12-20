@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeFocusAnalytics,
+  FocusAnalyticsCache,
   formatCountHuman,
   formatDurationHuman,
 } from './analyticsEngine';
@@ -161,5 +162,138 @@ describe('computeFocusAnalytics', () => {
     expect(formatDurationHuman(-120)).toBe('0 秒');
     expect(formatCountHuman(12_345)).toBe('12,345');
     expect(formatCountHuman(Number.NaN)).toBe('0');
+  });
+});
+
+describe('FocusAnalyticsCache incremental aggregation', () => {
+  it('stays bit-for-bit identical to computeFocusAnalytics across upserts, edits, removals, and live overlays', () => {
+    const now = new Date(2026, 4, 15, 18, 0, 0);
+    const initial: FocusSession[] = [
+      makeSession({
+        sessionId: 's1',
+        date: '2026-05-15',
+        startTime: new Date(2026, 4, 15, 9, 0).getTime(),
+        durationSec: 1500,
+        completedGoal: true,
+        sceneId: 'window-rain',
+      }),
+      makeSession({
+        sessionId: 's2',
+        date: '2026-05-14',
+        startTime: new Date(2026, 4, 14, 21, 0).getTime(),
+        durationSec: 900,
+        completedGoal: false,
+        sceneId: 'bamboo-courtyard',
+      }),
+      makeSession({
+        sessionId: 's3',
+        date: '2026-05-10',
+        startTime: new Date(2026, 4, 10, 11, 0).getTime(),
+        durationSec: 1800,
+        completedGoal: true,
+        sceneId: 'urban-neon-rain',
+      }),
+    ];
+
+    const truth = new Map<string, FocusSession>(initial.map((s) => [s.sessionId, { ...s }]));
+    const cache = new FocusAnalyticsCache();
+    cache.hydrate(initial);
+
+    const assertParity = (overlay?: FocusSession | null) => {
+      const merged = Array.from(truth.values());
+      if (overlay && overlay.durationSec >= 1) {
+        const idx = merged.findIndex((item) => item.sessionId === overlay.sessionId);
+        if (idx >= 0) merged[idx] = overlay;
+        else merged.unshift(overlay);
+      }
+      expect(cache.snapshot(now, overlay)).toEqual(computeFocusAnalytics(merged, now));
+    };
+
+    // 1. Initial parity & snapshot reference stability
+    assertParity();
+    const snapA = cache.snapshot(now);
+    const snapB = cache.snapshot(now);
+    expect(snapA).toBe(snapB);
+
+    // 2. No-op upsert preserves snapshot reference
+    expect(cache.upsert({ ...initial[0]! })).toBe(false);
+    expect(cache.snapshot(now)).toBe(snapA);
+
+    // 3. Updating existing session duration, scene, and goal
+    const updatedS2: FocusSession = {
+      ...initial[1]!,
+      durationSec: 1800,
+      completedGoal: true,
+      sceneId: 'window-rain',
+    };
+    truth.set('s2', updatedS2);
+    expect(cache.upsert(updatedS2)).toBe(true);
+    assertParity();
+
+    // 4. Live active overlay on a brand-new session (non-destructive)
+    const brandNewOverlay = makeSession({
+      sessionId: 'live-1',
+      date: '2026-05-15',
+      startTime: new Date(2026, 4, 15, 17, 30).getTime(),
+      durationSec: 420,
+      completedGoal: false,
+      sceneId: 'cinema-dusk-rooftop',
+    });
+    assertParity(brandNewOverlay);
+    // Base cache must remain unmodified when overlay is omitted
+    assertParity(null);
+
+    // 5. Live active overlay modifying an already-persisted session across scene & date
+    const modifiedPersistedOverlay: FocusSession = {
+      ...updatedS2,
+      date: '2026-05-15',
+      durationSec: 2400,
+      sceneId: 'dawn-metro-bay',
+    };
+    assertParity(modifiedPersistedOverlay);
+
+    // 6. Removing a session cleans up empty day/scene buckets cleanly
+    truth.delete('s3');
+    expect(cache.remove('s3')).toBe(true);
+    expect(cache.remove('missing-id')).toBe(false);
+    assertParity();
+  });
+
+  it('handles 5,000 sessions with incremental updates accurately and quickly', () => {
+    const now = new Date(2026, 4, 15, 18, 0, 0);
+    const baseMs = new Date(2026, 0, 1, 8, 0, 0).getTime();
+    const scenes = ['window-rain', 'urban-neon-rain', 'bamboo-courtyard', 'sakura-dusk'] as const;
+    const bulk: FocusSession[] = Array.from({ length: 5000 }, (_, i) => {
+      const start = baseMs + i * 1_800_000;
+      const d = new Date(start);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return makeSession({
+        sessionId: `bulk-${i}`,
+        date: dateStr,
+        startTime: start,
+        endTime: start + 1500_000,
+        durationSec: 1500,
+        completedGoal: i % 2 === 0,
+        sceneId: scenes[i % scenes.length],
+      });
+    });
+
+    const cache = new FocusAnalyticsCache();
+    cache.hydrate(bulk);
+
+    const latest = makeSession({
+      sessionId: 'bulk-live',
+      date: '2026-05-15',
+      startTime: now.getTime() - 600_000,
+      durationSec: 600,
+      completedGoal: true,
+      sceneId: 'window-rain',
+    });
+    cache.upsert(latest);
+
+    const expected = computeFocusAnalytics([...bulk, latest], now);
+    const cached = cache.snapshot(now);
+    expect(cached).toEqual(expected);
+    expect(cached.recentSessions[0]?.sessionId).toBe('bulk-live');
   });
 });

@@ -77,6 +77,7 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   hiddenStoryKeepsakes: [],
   quickTranslateEnabled: true,
   developerMode: false,
+  powerSaveMode: 'auto',
 };
 
 function readLegacyHairstyle(): RigHairstyleId {
@@ -327,6 +328,12 @@ export const useSpaceStore = create<SpaceStoreState>()(
             closeBehavior: persistedSettings.closeBehavior ?? DEFAULT_SPACE_SETTINGS.closeBehavior,
             petSize: persistedSettings.petSize ?? DEFAULT_SPACE_SETTINGS.petSize,
             developerMode: Boolean(persistedSettings.developerMode ?? false),
+            powerSaveMode:
+              persistedSettings.powerSaveMode === 'on' ||
+              persistedSettings.powerSaveMode === 'off' ||
+              persistedSettings.powerSaveMode === 'auto'
+                ? persistedSettings.powerSaveMode
+                : DEFAULT_SPACE_SETTINGS.powerSaveMode,
             deskPropStates: {
               ...(persistedSettings.deskPropStates ?? {}),
             },

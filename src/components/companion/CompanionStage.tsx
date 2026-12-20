@@ -39,7 +39,11 @@ import type {
   TimerMode,
 } from '../../types';
 import { toLocalDateKey } from '../../utils/date';
-import { CompanionRigCanvas, type RigHitTarget } from '../CompanionRigCanvas';
+import {
+  CompanionRigCanvas,
+  type RigHitTarget,
+  type RigPerfSnapshot,
+} from '../CompanionRigCanvas';
 import { Button } from '../ui';
 import { CompanionBubble } from './CompanionBubble';
 import { useCompanionDialogue } from './useCompanionDialogue';
@@ -161,6 +165,7 @@ export const CompanionStage = memo(function CompanionStage({
     visibility: { ...DEFAULT_LAYER_VISIBILITY, glasses: true },
   }));
   const [fps, setFps] = useState<number>(60);
+  const [perfMetrics, setPerfMetrics] = useState<RigPerfSnapshot | null>(null);
   const [pendingMotion, setPendingMotion] = useState<{
     id: number;
     type: RigMotionType;
@@ -584,6 +589,7 @@ export const CompanionStage = memo(function CompanionStage({
         onHitProp={handleHitProp}
         onHoverTargetChange={setHoverTarget}
         onFpsUpdate={debugOpen ? setFps : undefined}
+        onPerfUpdate={debugOpen ? setPerfMetrics : undefined}
       />
 
       {/* Subtle music floating notes near companion when Lo-Fi plays */}
@@ -712,6 +718,7 @@ export const CompanionStage = memo(function CompanionStage({
             onInteractProp={handleHitProp}
             overrides={debugOverrides}
             fps={fps}
+            perfMetrics={perfMetrics}
             getLiveParams={() => liveParamsGetterRef.current?.() ?? debugOverrides.params}
             onChangePose={(nextPose) => setDebugPoseOverride(nextPose)}
             onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}

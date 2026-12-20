@@ -608,6 +608,8 @@ export interface CompanionRuntimeState {
   reactionBoost: number;
   /** True when OS/browser requests reduced motion (softens sway without freezing the rig) */
   reducedMotion?: boolean;
+  /** True when low-power / battery eco mode is active (halves ambient dust/steam draw ops) */
+  lowPower?: boolean;
   /** Persisted desk prop state map keyed by `${packId}:${propId}` or `propId` */
   deskPropStates?: Record<string, string>;
   /** Unlocked desk prop IDs for the active pack (omitted = unlocked-by-default props only) */
@@ -1013,6 +1015,42 @@ export async function preloadRigAssets(
     return prewarmed.promise;
   }
   return loadRigAssetsInternal(manifest);
+}
+
+export interface RigAssetMemoryEstimate {
+  bitmapCount: number;
+  fallbackImageCount: number;
+  estimatedRgbaBytes: number;
+}
+
+/**
+ * Estimates decoded RGBA texture memory held by the active rig pack
+ * (4 bytes per pixel across tight-cropped ImageBitmaps + uncropped HTMLImageElements).
+ */
+export function estimateRigAssetsMemory(
+  assets: LoadedRigAssets | null | undefined,
+  manifest: RigManifest = XIAOYU_RIG_MANIFEST,
+): RigAssetMemoryEstimate {
+  if (!assets) {
+    return { bitmapCount: 0, fallbackImageCount: 0, estimatedRgbaBytes: 0 };
+  }
+  let estimatedRgbaBytes = 0;
+  let bitmapCount = 0;
+  if (assets.bitmaps) {
+    for (const entry of assets.bitmaps.values()) {
+      bitmapCount += 1;
+      estimatedRgbaBytes += Math.max(0, entry.w) * Math.max(0, entry.h) * 4;
+    }
+  }
+  let fallbackImageCount = 0;
+  for (const [url, img] of assets.images.entries()) {
+    if (assets.bitmaps?.has(url)) continue;
+    fallbackImageCount += 1;
+    const w = img.naturalWidth || manifest.width;
+    const h = img.naturalHeight || manifest.height;
+    estimatedRgbaBytes += Math.max(0, w) * Math.max(0, h) * 4;
+  }
+  return { bitmapCount, fallbackImageCount, estimatedRgbaBytes };
 }
 
 /**

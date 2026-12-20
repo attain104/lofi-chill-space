@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { audioEngine } from '../engines/audioEngine';
 import {
   CompanionRigEngine,
+  estimateRigAssetsMemory,
   hasRigAsset,
   resolveDeskPropState,
   XIAOYU_RIG_MANIFEST,
@@ -22,9 +23,47 @@ import {
   type RigPoseId,
 } from '../engines/companionRigTypes';
 import { useTimerStore } from '../store';
+import {
+  getPowerState,
+  subscribePowerState,
+  type PowerSaveReason,
+} from '../utils/powerMode';
 import { getVisibilityState, subscribeVisibility } from '../utils/visibility';
 
 export type RigHitTarget = 'lamp' | 'companion' | 'notebook' | 'mug' | 'none';
+
+export interface RigPerfSnapshot {
+  fps: number;
+  targetFps: number;
+  drawMsAvg: number;
+  drawMsP95: number;
+  bitmapCount: number;
+  fallbackImageCount: number;
+  estimatedVramMb: number;
+  jsHeapUsedMb: number | null;
+  jsHeapLimitMb: number | null;
+  lowPower: boolean;
+  powerReason: PowerSaveReason;
+}
+
+interface PerformanceWithMemory extends Performance {
+  memory?: {
+    usedJSHeapSize: number;
+    jsHeapSizeLimit: number;
+  };
+}
+
+function readJsHeapMb(): { usedMb: number | null; limitMb: number | null } {
+  if (typeof performance === 'undefined') return { usedMb: null, limitMb: null };
+  const mem = (performance as PerformanceWithMemory).memory;
+  if (!mem || !Number.isFinite(mem.usedJSHeapSize) || !Number.isFinite(mem.jsHeapSizeLimit)) {
+    return { usedMb: null, limitMb: null };
+  }
+  return {
+    usedMb: Math.round((mem.usedJSHeapSize / (1024 * 1024)) * 10) / 10,
+    limitMb: Math.round((mem.jsHeapSizeLimit / (1024 * 1024)) * 10) / 10,
+  };
+}
 
 interface CompanionRigCanvasProps {
   manifest?: RigManifest;
@@ -48,6 +87,7 @@ interface CompanionRigCanvasProps {
   onHitProp?: (prop: DeskPropSpec) => void;
   onHoverTargetChange?: (target: RigHitTarget) => void;
   onFpsUpdate?: (fps: number) => void;
+  onPerfUpdate?: (snapshot: RigPerfSnapshot) => void;
 }
 
 function inHitRect(rx: number, ry: number, rect: RigHitRect): boolean {
@@ -216,6 +256,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   onHitProp,
   onHoverTargetChange,
   onFpsUpdate,
+  onPerfUpdate,
 }: CompanionRigCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cachedRectRef = useRef<DOMRect | null>(null);
@@ -284,6 +325,8 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   const motionBoostUntilRef = useRef<number>(0);
   const fpsCallbackRef = useRef(onFpsUpdate);
   fpsCallbackRef.current = onFpsUpdate;
+  const perfCallbackRef = useRef(onPerfUpdate);
+  perfCallbackRef.current = onPerfUpdate;
 
   // Expose live smoothed rig snapshot for RigDebugPanel JSON export
   useEffect(() => {
@@ -376,11 +419,14 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     let rafId = 0;
     let disposed = false;
     let visState = getVisibilityState();
+    let powerState = getPowerState();
     let lastRenderTs = performance.now();
     let lastLampLit = stateRef.current.lampLit;
     let lampTransitionUntil = 0;
     let fpsFrames = 0;
     let fpsAccum = 0;
+    const drawSamplesMs: number[] = [];
+    const assetMemEstimate = estimateRigAssetsMemory(assets, manifest);
 
     const scheduleNext = () => {
       if (disposed || visState.hidden || rafId !== 0) return;
@@ -417,14 +463,25 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         engine.needsHighFramerate();
 
       // Refresh-rate-friendly gating:
-      // - High activity / blink / motion: 12ms floor (full 60fps on 60Hz, 75fps on 75Hz, 60-72fps on 120/144Hz; never drops to 37.5fps!)
-      // - Calm / idle / unfocused / reduced-motion: ~30fps power-saving cadence
-      const targetIntervalMs =
-        prefersReducedMotion || !visState.focused || (s.isIdle && !isHighActivity)
+      // - Low-power eco mode: 32ms (~30fps) active / 64ms (~15fps) calm or unfocused (continuous, never frozen)
+      // - Normal high activity / blink / motion: 12ms floor (full 60fps on 60Hz, 75fps on 75Hz, 60-72fps on 120/144Hz)
+      // - Normal calm / idle / unfocused / reduced-motion: ~30fps power-saving cadence
+      const targetIntervalMs = powerState.lowPower
+        ? isHighActivity && visState.focused
+          ? 32
+          : 64
+        : prefersReducedMotion || !visState.focused || (s.isIdle && !isHighActivity)
           ? 28
           : isHighActivity
             ? 12
             : 28;
+      const targetFps = powerState.lowPower
+        ? targetIntervalMs <= 36
+          ? 30
+          : 15
+        : targetIntervalMs <= 16
+          ? 60
+          : 30;
 
       const elapsedMs = now - lastRenderTs;
       if (elapsedMs < targetIntervalMs) {
@@ -451,6 +508,9 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
             ? readLivePomodoroProgress()
             : null;
 
+      const measureDraw = Boolean(perfCallbackRef.current);
+      const drawStart = measureDraw ? performance.now() : 0;
+
       engine.stepAndRender(
         ctx,
         assets,
@@ -468,6 +528,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
           pointerActive: pointerRef.current.active,
           reactionBoost: reactionRef.current,
           reducedMotion: prefersReducedMotion,
+          lowPower: powerState.lowPower,
           deskPropStates: s.deskPropStates,
           unlockedDeskPropIds: s.unlockedPropIds,
           hoveredPropId: s.hoveredPropId,
@@ -478,13 +539,49 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         rawDt,
       );
 
-      if (fpsCallbackRef.current) {
+      if (measureDraw) {
+        drawSamplesMs.push(Math.max(0, performance.now() - drawStart));
+      }
+
+      if (fpsCallbackRef.current || perfCallbackRef.current) {
         fpsFrames += 1;
         fpsAccum += realElapsedSec;
         if (fpsAccum >= 0.45) {
-          fpsCallbackRef.current(Math.round(fpsFrames / fpsAccum));
+          const measuredFps = Math.round(fpsFrames / fpsAccum);
+          fpsCallbackRef.current?.(measuredFps);
+          if (perfCallbackRef.current) {
+            let drawMsAvg = 0;
+            let drawMsP95 = 0;
+            if (drawSamplesMs.length > 0) {
+              let sum = 0;
+              for (const ms of drawSamplesMs) sum += ms;
+              drawMsAvg = Math.round((sum / drawSamplesMs.length) * 100) / 100;
+              drawSamplesMs.sort((a, b) => a - b);
+              const p95Idx = Math.min(
+                drawSamplesMs.length - 1,
+                Math.floor((drawSamplesMs.length - 1) * 0.95),
+              );
+              drawMsP95 = Math.round((drawSamplesMs[p95Idx] ?? 0) * 100) / 100;
+            }
+            const heap = readJsHeapMb();
+            perfCallbackRef.current({
+              fps: measuredFps,
+              targetFps,
+              drawMsAvg,
+              drawMsP95,
+              bitmapCount: assetMemEstimate.bitmapCount,
+              fallbackImageCount: assetMemEstimate.fallbackImageCount,
+              estimatedVramMb:
+                Math.round((assetMemEstimate.estimatedRgbaBytes / (1024 * 1024)) * 10) / 10,
+              jsHeapUsedMb: heap.usedMb,
+              jsHeapLimitMb: heap.limitMb,
+              lowPower: powerState.lowPower,
+              powerReason: powerState.reason,
+            });
+          }
           fpsFrames = 0;
           fpsAccum = 0;
+          drawSamplesMs.length = 0;
         }
       }
 
@@ -500,8 +597,13 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         lastRenderTs = performance.now();
         fpsFrames = 0;
         fpsAccum = 0;
+        drawSamplesMs.length = 0;
         scheduleNext();
       }
+    });
+
+    const unsubPower = subscribePowerState((nextPower) => {
+      powerState = nextPower;
     });
 
     if (!visState.hidden) {
@@ -512,6 +614,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
       disposed = true;
       stopLoop();
       unsubVisibility();
+      unsubPower();
       mediaQuery?.removeEventListener?.('change', onMotionPrefChange);
     };
   }, [assets, manifest]);

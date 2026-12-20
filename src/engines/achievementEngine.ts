@@ -146,48 +146,94 @@ function safeSec(durationSec: number): number {
   return Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
 }
 
-function computeProgressById(id: string, ctx: AchievementContextData): number {
+interface SessionAchievementAggregate {
+  hasChillSession: boolean;
+  completedGoalsCount: number;
+  totalDurationSec: number;
+  distinctDatesCount: number;
+  distinctScenesCount: number;
+  hasNightLamp: boolean;
+  hasZeroInterruptionFlow: boolean;
+}
+
+/**
+ * Single-pass aggregate over sessions (zero intermediate filter/map arrays)
+ * replacing 13 redundant full-array scans per achievement evaluation.
+ */
+function aggregateSessionsForAchievements(sessions: FocusSession[]): SessionAchievementAggregate {
+  let hasChillSession = false;
+  let completedGoalsCount = 0;
+  let totalDurationSec = 0;
+  let hasNightLamp = false;
+  let hasZeroInterruptionFlow = false;
+  const distinctDates = new Set<string>();
+  const distinctScenes = new Set<string>();
+
+  for (const s of sessions) {
+    const dur = safeSec(s.durationSec);
+    totalDurationSec += dur;
+    if (!hasChillSession && dur >= 10) {
+      hasChillSession = true;
+    }
+    if (s.completedGoal) {
+      completedGoalsCount += 1;
+    }
+    if (s.date) {
+      distinctDates.add(s.date);
+    }
+    if (dur >= 15 && s.sceneId && s.sceneId !== 'none') {
+      distinctScenes.add(s.sceneId);
+    }
+    if (!hasNightLamp && dur >= 30) {
+      const hour = new Date(s.startTime).getHours();
+      if (hour >= 22 || hour < 5) {
+        hasNightLamp = true;
+      }
+    }
+    if (!hasZeroInterruptionFlow && dur >= 20 * 60 && s.interruptions === 0) {
+      hasZeroInterruptionFlow = true;
+    }
+  }
+
+  return {
+    hasChillSession,
+    completedGoalsCount,
+    totalDurationSec,
+    distinctDatesCount: distinctDates.size,
+    distinctScenesCount: distinctScenes.size,
+    hasNightLamp,
+    hasZeroInterruptionFlow,
+  };
+}
+
+function computeProgressFromAggregate(id: string, agg: SessionAchievementAggregate): number {
   switch (id) {
     case 'first_chill_session':
-      return ctx.sessions.filter((s) => safeSec(s.durationSec) >= 10).length > 0 ? 1 : 0;
+      return agg.hasChillSession ? 1 : 0;
 
     case 'first_pomodoro_goal':
     case 'pomodoro_100':
-      return ctx.sessions.filter((s) => s.completedGoal).length;
+      return agg.completedGoalsCount;
 
     case 'deep_focus_30m':
     case 'deep_focus_2h':
     case 'deep_focus_10h':
     case 'deep_focus_35h':
     case 'deep_focus_100h':
-      return ctx.sessions.reduce((sum, s) => sum + safeSec(s.durationSec), 0);
+      return agg.totalDurationSec;
 
     case 'steady_7_days':
     case 'steady_21_days':
-      return new Set(ctx.sessions.filter((s) => Boolean(s.date)).map((s) => s.date)).size;
+      return agg.distinctDatesCount;
 
     case 'scene_explorer':
-      return new Set(
-        ctx.sessions
-          .filter((s) => safeSec(s.durationSec) >= 15 && s.sceneId && s.sceneId !== 'none')
-          .map((s) => s.sceneId),
-      ).size;
+      return agg.distinctScenesCount;
 
-    case 'night_lamp_companion': {
-      const hasNight = ctx.sessions.some((s) => {
-        if (safeSec(s.durationSec) < 30) return false;
-        const hour = new Date(s.startTime).getHours();
-        return hour >= 22 || hour < 5;
-      });
-      return hasNight ? 1 : 0;
-    }
+    case 'night_lamp_companion':
+      return agg.hasNightLamp ? 1 : 0;
 
-    case 'zero_interruption_flow': {
-      const hasFlow = ctx.sessions.some(
-        (s) => safeSec(s.durationSec) >= 20 * 60 && s.interruptions === 0,
-      );
-      return hasFlow ? 1 : 0;
-    }
+    case 'zero_interruption_flow':
+      return agg.hasZeroInterruptionFlow ? 1 : 0;
 
     default:
       return 0;
@@ -206,13 +252,14 @@ async function runAchievementEvaluation(ctx: AchievementContextData): Promise<{
     recordMap.set(r.id, r);
   }
 
+  const agg = aggregateSessionsForAchievements(ctx.sessions);
   const now = Date.now();
   const toPersist: AchievementRecord[] = [];
   const evaluated: EvaluatedAchievement[] = [];
   const newlyUnlocked: EvaluatedAchievement[] = [];
 
   for (const def of ACHIEVEMENT_CATALOG) {
-    const rawProgress = computeProgressById(def.id, ctx);
+    const rawProgress = computeProgressFromAggregate(def.id, agg);
     const clampedProgress = Math.min(def.target, Math.max(0, rawProgress));
     const prev = recordMap.get(def.id);
 

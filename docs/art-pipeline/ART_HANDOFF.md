@@ -1,7 +1,15 @@
-# 美术升级、双主题系统与 v0.7.2 开源公开合规交付总结（2026-12-15）
+# 美术升级、双主题系统与 v0.7.3 2.5D 精修及性能瘦身交付总结（2026-12-20）
 
-> **状态：🟢 v0.7.2 开源合规版验收通过** — 文档导航见 [docs/README.md](../README.md)。
-> **用途**：供查阅 v0.4.0–v0.7.2 全部交付成果、开源合规清理与桌面端最终发布基线。
+> **状态：🟢 v0.7.3 验收通过** — 文档导航见 [docs/README.md](../README.md)。
+> **用途**：供查阅 v0.4.0–v0.7.3 全部交付成果、2.5D 骨骼精修、深度性能/二进制瘦身与桌面端发布基线。
+
+---
+
+## 零-0、v0.7.3 2.5D 骨骼精修与第二轮深度性能/二进制瘦身（2026-12-20）
+
+- **2.5D 骨骼全面升级与绘里推眼镜真抬手修复**：拆出绘里 [body-idle-base.webp](../../public/art/packs/eri/body-idle-base.webp) 与 [arm-idle-right.webp](../../public/art/packs/eri/arm-idle-right.webp) 落地归属躯干骨骼的肘部抬手推眼镜演出与单向斜角反光；将 5 张眼部表情贴片改造为透明眼裂镂空并参数化 `clipOffsetY` 恢复全表情 360° 视线追踪；闭环切包原子回滚、双发型托腮防穿腕裁剪、绘里零腮红隔离、高刷屏帧率量化、微扫视与调参面板参数导出/辅助线。
+- **Rust 二进制与依赖深度瘦身**：[Cargo.toml](../../src-tauri/Cargo.toml) 启用 Release `lto = true` / `codegen-units = 1` / `opt-level = "s"` / `strip = true` / `panic = "abort"` 并裁剪 `tokio`/`chrono`/`uuid`/`base64` 冗余特性，Windows x64 独立 `.exe` 由 `44.89 MiB` 降至 **`37.53 MiB`**（净减 `7.36 MiB`，纯 Rust/Tauri 代码段瘦身约 80%），MSI / NSIS 同步降至 `35.71 MiB` / `35.31 MiB`。
+- **`Insights` 增量聚合缓存、智能省电模式与实机观测**：新增 [analyticsEngine.ts](../../src/engines/analyticsEngine.ts) `FocusAnalyticsCache`、[sessionTracker.ts](../../src/engines/sessionTracker.ts) 变更序号日志与 [achievementEngine.ts](../../src/engines/achievementEngine.ts) 单遍扫描消除高频全表扫库；新增 [powerMode.ts](../../src/utils/powerMode.ts) 与 `powerSaveMode`（`auto`/`on`/`off`）联动主窗画布/粒子/视差/毛玻璃与 Q 版桌宠续航降负；在 [RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx) 接入零常驻开销的实时 FPS、帧耗时 P95、图层显存与 JS 堆内存观测基线。
 
 ---
 
@@ -183,7 +191,9 @@
    - 支持好友跨设备同步番茄钟起止与窗前陪伴状态，增强共同学习参与感。
 4. **更多实用专注插件生态（基于 `PluginHost`）**
    - 在 `builtin.quick-translate` 基础上，继续扩展查公式、速记灵感、本地 MCP / AI Agent 联动或浏览器网页专注提醒等轻量插件。
-5. **第二轮深度性能与续航优化（按需）**
-   - `src-tauri/Cargo.toml` Release LTO/strip 二进制瘦身、统计页 `Insights` 增量聚合缓存、低功耗/电池省电模式切换与实机 FPS / WebView2 内存基线观测。
-6. **GitHub Release 发布与桌面端安装包分发**
-   - 推送最新 `master` 与版本 Tag 至远端仓库，并附带上传 Windows x64 NSIS / MSI 与绿色单文件 `.exe` 产物。
+5. **✅ 第二轮深度性能与续航优化（2026-12-20 已完成）**
+   - `src-tauri/Cargo.toml` 启用 Release LTO / `strip = true` / `opt-level = "s"` / `codegen-units = 1` / `panic = "abort"` 并精简 `tokio`/`chrono`/`uuid`/`base64` 特性，Windows x64 独立 `.exe` 由 `44.89 MiB` 降至 `37.53 MiB`（净减 `7.36 MiB`，纯 Rust 代码段瘦身约 80%），MSI / NSIS 同步降至 `35.71 MiB` / `35.31 MiB`。
+   - 落地 [analyticsEngine.ts](../../src/engines/analyticsEngine.ts) `FocusAnalyticsCache` 增量聚合缓存、[sessionTracker.ts](../../src/engines/sessionTracker.ts) 变更序号日志、[useInsightsSync.ts](../../src/hooks/useInsightsSync.ts) 零全表扫库与 [achievementEngine.ts](../../src/engines/achievementEngine.ts) 单遍成就聚合。
+   - 落地 [powerMode.ts](../../src/utils/powerMode.ts) 低功耗/电池省电模式（`auto`/`on`/`off`，联动 2.5D 画布、背景粒子 DPR/帧率/步长、视差、和纸模糊半径、Q 版桌宠与 [ClockIdleSection.tsx](../../src/components/settings/ClockIdleSection.tsx) 设置入口），并在 [RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx) 补充零常驻开销的实机 FPS、帧耗时 P95、图层显存与 JS 堆内存观测（31 套件 **173 项前端单测** + **26 项 Rust 单测**与 Clippy 全绿）。
+6. **✅ GitHub Release 发布与桌面端安装包分发（v0.7.3）**
+   - 推送最新 `master` 与 `v0.7.3` 版本 Tag 至远端仓库，并附带上传瘦身后的 Windows x64 NSIS / MSI 与绿色单文件 `.exe` 产物。

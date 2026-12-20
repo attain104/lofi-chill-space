@@ -133,9 +133,11 @@ export class DeskAtmosphereRenderer {
       const coneCenterX = lampNx < 0.5 ? lampNx + 0.032 : lampNx - 0.032;
       const coneCenterY = Math.min(0.82, lampNy + 0.08);
       const prevAlpha = ctx.globalAlpha;
+      const dustStep = state.lowPower ? 2 : 1;
       ctx.save();
       ctx.fillStyle = '#ffeab2';
-      for (const m of this.dustMotes) {
+      for (let i = 0; i < this.dustMotes.length; i += dustStep) {
+        const m = this.dustMotes[i]!;
         // Refresh-rate-independent horizontal drift (scaled by dt, not per-frame)
         m.nx += (m.vx + Math.sin(time * 0.85 + m.phase) * 0.0108) * dt * motionScale;
         m.ny += m.vy * dt * motionScale;
@@ -167,7 +169,8 @@ export class DeskAtmosphereRenderer {
     }
 
     this.steamSpawnAcc += dt;
-    if (this.steamSpawnAcc >= (state.reducedMotion ? 0.62 : 0.38)) {
+    const steamInterval = state.lowPower ? 0.72 : state.reducedMotion ? 0.62 : 0.38;
+    if (this.steamSpawnAcc >= steamInterval) {
       this.steamSpawnAcc = 0;
       const rim = isBreakMug ? pivots.mugBreakRim : pivots.mugDeskRim;
       const breathLiftY = isBreakMug

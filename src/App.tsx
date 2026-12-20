@@ -28,6 +28,7 @@ import {
   useSpaceStore,
   useTimerStore,
 } from './store';
+import { setPowerSavePreference } from './utils/powerMode';
 
 const LazyProductivityDrawer = lazy(
   () => import('./components/productivity/ProductivityDrawer'),
@@ -198,6 +199,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.idle = String(isIdle);
   }, [isIdle]);
+
+  useEffect(() => {
+    setPowerSavePreference(spaceSettings.powerSaveMode ?? 'auto');
+  }, [spaceSettings.powerSaveMode]);
 
   // Attach forward-compatible Plugin Host bridge & scene-change events
   useEffect(() => {
@@ -385,7 +390,7 @@ export default function App() {
   const handleDataRestored = useCallback(async () => {
     const sessions = await listAllSessions();
     await Promise.all([loadProductivity(), loadBond(sessions)]);
-    await refreshInsights();
+    await refreshInsights({ preloadedSessions: sessions });
   }, [loadProductivity, loadBond, refreshInsights]);
 
   useEffect(() => {

@@ -1178,6 +1178,20 @@
   animation-play-state: paused !important;
 }
 
+/* Low-power / battery eco mode: reduce expensive backdrop-filter blur radius & pause decorative ambient CSS loops */
+[data-power-save='true'] {
+  --cs-blur: 6px;
+}
+
+[data-power-save='true'] .cs-cinema-drift,
+[data-power-save='true'] .cs-warm-shimmer,
+[data-power-save='true'] .cs-sunbeam-sway,
+[data-power-save='true'] .cs-hearth-flicker,
+[data-power-save='true'] .cs-note-float,
+[data-power-save='true'] .cs-spin-slow {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-panel-enter,
   .cs-cinema-drift,
