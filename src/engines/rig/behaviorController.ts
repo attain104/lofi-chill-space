@@ -706,12 +706,13 @@ export class RigBehaviorController {
             const fade = this.adjustGlassesAbortFade;
             if (fade > 0.001) {
               adjustGlassesArmLift =
-                smoothstep(0.06, 0.44, u) * (1 - smoothstep(0.7, 0.96, u)) * fade;
+                smoothstep(0.11, 0.42, u) * (1 - smoothstep(0.7, 0.9, u)) * fade;
               adjustGlassesArmWeight =
-                smoothstep(0.05, 0.13, u) * (1 - smoothstep(0.87, 0.95, u)) * fade;
+                smoothstep(0.11, 0.2, u) * (1 - smoothstep(0.8, 0.89, u)) * fade;
               adjustGlassesContact =
                 smoothstep(0.4, 0.5, u) * (1 - smoothstep(0.68, 0.76, u)) * fade;
-              adjustGlassesWeight = adjustGlassesArmLift;
+              adjustGlassesWeight =
+                smoothstep(0.04, 0.14, u) * (1 - smoothstep(0.86, 0.96, u)) * fade;
               glassesLiftY =
                 -2.2 *
                 smoothstep(0.46, 0.58, u) *

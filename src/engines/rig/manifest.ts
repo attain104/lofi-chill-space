@@ -8,6 +8,7 @@ import type {
   RigManifest,
   RigMotionEnvelope,
   RigPoseId,
+  RigRenderMode,
 } from '../companionRigTypes';
 import { RIG_LAYER_BOUNDS } from './layerBounds';
 
@@ -59,9 +60,9 @@ export const DEFAULT_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
   maxHeadSkewX: 0.018,
   maxBodyShiftX: 4.0,
   maxBodyRotRad: 0.022,
-  dozeHandHeadFollowX: 0.38,
-  dozeHandHeadFollowY: 0.36,
-  dozeHandPivot: { x: 582, y: 356 },
+  dozeHandHeadFollowX: 0,
+  dozeHandHeadFollowY: 0,
+  dozeHandPivot: { x: 595, y: 353 },
 };
 
 /**
@@ -82,9 +83,9 @@ export const ERI_RIG_MOTION_ENVELOPE: RigMotionEnvelope = {
   maxJawCompositeShiftX: 6.4,
   maxBodyShiftX: 4.0,
   maxBodyRotRad: 0.022,
-  dozeHandHeadFollowX: 0.38,
-  dozeHandHeadFollowY: 0.36,
-  dozeHandPivot: { x: 582, y: 334 },
+  dozeHandHeadFollowX: 0,
+  dozeHandHeadFollowY: 0,
+  dozeHandPivot: { x: 603, y: 330 },
 };
 
 const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
@@ -93,8 +94,8 @@ const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
     label: '木质翻页台历',
     description: '记录每天在窗前攒下的专注页数',
     layer: 'behind-body',
-    hitRect: { minX: 372, maxX: 448, minY: 560, maxY: 638 },
-    drawRect: { minX: 368, maxX: 452, minY: 556, maxY: 642 },
+    hitRect: { minX: 370, maxX: 434, minY: 562, maxY: 638 },
+    drawRect: { minX: 356, maxX: 436, minY: 560, maxY: 640 },
     defaultState: 'default',
     stateOrder: ['default'],
     stateAssets: { default: '/art/props/xiaoyu/calendar.webp' },
@@ -133,8 +134,8 @@ const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
     label: '琥珀香薰蜡烛',
     description: '点击点亮或吹熄雪松柑橘香薰',
     layer: 'front-desk',
-    hitRect: { minX: 842, maxX: 908, minY: 668, maxY: 746 },
-    drawRect: { minX: 836, maxX: 914, minY: 658, maxY: 748 },
+    hitRect: { minX: 862, maxX: 914, minY: 672, maxY: 748 },
+    drawRect: { minX: 858, maxX: 928, minY: 666, maxY: 750 },
     defaultState: 'on',
     stateOrder: ['on', 'off'],
     stateAssets: {
@@ -150,7 +151,7 @@ const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
     motionOnClick: 'nod',
     expressionOnClick: 'happy',
     ambientEffect: 'candle-glow',
-    effectPivot: { x: 875, y: 682 },
+    effectPivot: { x: 895, y: 690 },
   },
   {
     id: 'cassette',
@@ -181,8 +182,8 @@ const XIAOYU_DESK_PROPS: DeskPropSpec[] = [
     label: '拍立得相片',
     description: '夹在木座上的窗边晚霞留影',
     layer: 'front-desk',
-    hitRect: { minX: 696, maxX: 794, minY: 676, maxY: 748 },
-    drawRect: { minX: 690, maxX: 800, minY: 672, maxY: 750 },
+    hitRect: { minX: 774, maxX: 838, minY: 692, maxY: 752 },
+    drawRect: { minX: 766, maxX: 846, minY: 688, maxY: 754 },
     defaultState: 'default',
     stateOrder: ['default'],
     stateAssets: { default: '/art/props/xiaoyu/polaroid.webp' },
@@ -507,7 +508,7 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
     lensClipRy: 21,
     lensClipOffsetY: 2,
   },
-  dozeSideHairClipY: 355,
+  dozeSideHairClipY: 350,
   staticLayers: {
     roomDesk: '/art/rig/room-desk.webp',
     roomDeskLit: '/art/rig/room-desk-lit.webp',
@@ -563,8 +564,8 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
       sideRight: '/art/rig/hair-bun-side-r.webp',
       backPivot: { x: 671, y: 136 },
       bangsPivot: { x: 671, y: 122 },
-      sideLeftPivot: { x: 598, y: 205 },
-      sideRightPivot: { x: 744, y: 205 },
+      sideLeftPivot: { x: 596, y: 190 },
+      sideRightPivot: { x: 746, y: 190 },
       springStiffness: 68,
       springDamping: 8.8,
       swayScale: 1.0,
@@ -578,8 +579,8 @@ export const XIAOYU_RIG_MANIFEST: RigManifest & {
       sideRight: '/art/rig/hair-long-side-r.webp',
       backPivot: { x: 671, y: 135 },
       bangsPivot: { x: 671, y: 122 },
-      sideLeftPivot: { x: 595, y: 205 },
-      sideRightPivot: { x: 747, y: 205 },
+      sideLeftPivot: { x: 612, y: 154 },
+      sideRightPivot: { x: 730, y: 154 },
       springStiffness: 40,
       springDamping: 6.2,
       swayScale: 1.35,
@@ -610,6 +611,8 @@ export interface CompanionRuntimeState {
   reducedMotion?: boolean;
   /** True when low-power / battery eco mode is active (halves ambient dust/steam draw ops) */
   lowPower?: boolean;
+  /** Active character renderer backend ('classic' | 'canvas-enhanced' | 'webgl-mesh') */
+  renderMode?: RigRenderMode;
   /** Persisted desk prop state map keyed by `${packId}:${propId}` or `propId` */
   deskPropStates?: Record<string, string>;
   /** Unlocked desk prop IDs for the active pack (omitted = unlocked-by-default props only) */
@@ -699,7 +702,7 @@ export const ERI_RIG_MANIFEST: RigManifest = {
     focusPenPivot: { x: 528, y: 638 },
     dozeHand: '/art/packs/eri/hand-doze-front.webp',
     adjustGlasses: '/art/packs/eri/arm-adjust-glasses.webp',
-    adjustGlassesPivot: { x: 488, y: 610 },
+    adjustGlassesPivot: { x: 484, y: 602 },
     adjustGlassesTipAnchor: { x: 656, y: 244 },
     glassesBridgeAnchor: { x: 662, y: 242 },
   },

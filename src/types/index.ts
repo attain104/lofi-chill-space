@@ -13,6 +13,7 @@ export type RigHairstyleId = 'bun' | 'long';
 export type CloseBehavior = 'pet' | 'tray' | 'exit';
 export type PetSizePreset = 'sm' | 'md' | 'lg';
 export type PowerSaveMode = 'auto' | 'on' | 'off';
+export type RigRenderMode = 'classic' | 'canvas-enhanced' | 'webgl-mesh';
 export type VoiceProvider =
   | 'offline-pack'
   | 'openai'
@@ -234,6 +235,8 @@ export interface SpaceSettings {
   developerMode?: boolean;
   /** Low-power / battery eco rendering preference ('auto' throttles on low battery or reduced motion) */
   powerSaveMode?: PowerSaveMode;
+  /** Character rig renderer backend ('classic' | 'canvas-enhanced' | 'webgl-mesh') */
+  rigRenderMode?: RigRenderMode;
 }
 
 export type TimerMode = 'passive' | 'pomodoro' | 'stopwatch';

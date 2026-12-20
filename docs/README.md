@@ -10,7 +10,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 v0.7.3 2.5D 精修与性能瘦身版 | 完成 2.5D 骨骼全量升级与绘里推眼镜真抬手修复，并落地 Rust Release LTO/strip 瘦身（.exe -7.36 MiB）、`Insights` 增量聚合缓存、智能省电模式与实时 FPS/显存观测 |
+| [ART_HANDOFF.md](./art-pipeline/ART_HANDOFF.md) | 🟢 穿模清查 + 双轨模型引擎已落库 · 下一步：发丝与人物模型深度重修 | 已完成 2.5D 穿模 7 项清查、方案 A（Canvas 精修）/ 方案 B（WebGL2 曲面网格）实时 A/B/C 切换与「去假发感」首轮精修（218 单测全绿）；下次优先推进**发丝逐缕重拆与人物模型深度重修** |
 | [PACK2_ERI_SCENES_PROMPTS.md](./art-pipeline/PACK2_ERI_SCENES_PROMPTS.md) | ✅ 已入库 | 绘里（Eri）4 套现代都市电影感窗外风景的生图规范与 Prompt 手册（已完成入库，保留作三层视差扩展参考） |
 
 ---

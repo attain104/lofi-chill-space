@@ -12,6 +12,7 @@ import {
   DEFAULT_LAYER_VISIBILITY,
   DEFAULT_RIG_PARAMS,
   type DeskPropSpec,
+  type RigActiveBackend,
   type RigDebugOverrides,
   type RigExpressionId,
   type RigHairstyleId,
@@ -21,6 +22,7 @@ import {
   type RigMotionType,
   type RigParams,
   type RigPoseId,
+  type RigRenderMode,
 } from '../engines/companionRigTypes';
 import { useTimerStore } from '../store';
 import {
@@ -44,6 +46,11 @@ export interface RigPerfSnapshot {
   jsHeapLimitMb: number | null;
   lowPower: boolean;
   powerReason: PowerSaveReason;
+  renderMode: RigRenderMode;
+  renderBackend: RigActiveBackend;
+  meshVertices: number;
+  drawCalls: number;
+  fallbackActive: boolean;
 }
 
 interface PerformanceWithMemory extends Performance {
@@ -76,6 +83,7 @@ interface CompanionRigCanvasProps {
   musicPlaying: boolean;
   speaking: boolean;
   isIdle?: boolean;
+  renderMode?: RigRenderMode;
   filterCss: string;
   debugOverrides: RigDebugOverrides | null;
   pendingMotion: { id: number; type: RigMotionType; packId?: string } | null;
@@ -245,6 +253,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
   musicPlaying,
   speaking,
   isIdle = false,
+  renderMode = 'classic',
   filterCss,
   debugOverrides,
   pendingMotion,
@@ -277,6 +286,14 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     setHoveredProp(null);
   }, [manifest.id]);
 
+  // Dispose GPU / offscreen engine resources strictly on component unmount
+  useEffect(() => {
+    return () => {
+      engineRef.current?.engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
   // Invalidate cached canvas bounding rect only on viewport resize instead of reading layout every pointermove
   useEffect(() => {
     const invalidate = () => {
@@ -295,6 +312,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     musicPlaying,
     speaking,
     isIdle,
+    renderMode,
     debugOverrides,
     deskPropStates,
     unlockedPropIds,
@@ -310,6 +328,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     musicPlaying,
     speaking,
     isIdle,
+    renderMode,
     debugOverrides,
     deskPropStates,
     unlockedPropIds,
@@ -392,6 +411,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     if (!ctx) return;
 
     if (!engineRef.current || engineRef.current.packId !== manifest.id) {
+      engineRef.current?.engine.dispose();
       engineRef.current = { packId: manifest.id, engine: new CompanionRigEngine(manifest) };
     }
     const { engine } = engineRef.current;
@@ -423,6 +443,8 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
     let lastRenderTs = performance.now();
     let lastLampLit = stateRef.current.lampLit;
     let lampTransitionUntil = 0;
+    let lastRenderMode = stateRef.current.renderMode;
+    let modeSwitchBoostUntil = 0;
     let fpsFrames = 0;
     let fpsAccum = 0;
     const drawSamplesMs: number[] = [];
@@ -445,6 +467,15 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
       if (disposed || visState.hidden) return;
 
       const s = stateRef.current;
+      let renderModeFlipped = false;
+      if (s.renderMode !== lastRenderMode) {
+        lastRenderMode = s.renderMode;
+        modeSwitchBoostUntil = now + 500;
+        drawSamplesMs.length = 0;
+        fpsFrames = 0;
+        fpsAccum = 0;
+        renderModeFlipped = true;
+      }
       if (s.lampLit !== lastLampLit) {
         lastLampLit = s.lampLit;
         lampTransitionUntil = now + 1200;
@@ -459,6 +490,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
         reactionRef.current > 0.01 ||
         now < motionBoostUntilRef.current ||
         now < lampTransitionUntil ||
+        now < modeSwitchBoostUntil ||
         s.hoveredPropId !== null ||
         engine.needsHighFramerate();
 
@@ -484,7 +516,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
           : 30;
 
       const elapsedMs = now - lastRenderTs;
-      if (elapsedMs < targetIntervalMs) {
+      if (!renderModeFlipped && elapsedMs < targetIntervalMs) {
         scheduleNext();
         return;
       }
@@ -529,6 +561,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
           reactionBoost: reactionRef.current,
           reducedMotion: prefersReducedMotion,
           lowPower: powerState.lowPower,
+          renderMode: s.renderMode,
           deskPropStates: s.deskPropStates,
           unlockedDeskPropIds: s.unlockedPropIds,
           hoveredPropId: s.hoveredPropId,
@@ -564,6 +597,7 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
               drawMsP95 = Math.round((drawSamplesMs[p95Idx] ?? 0) * 100) / 100;
             }
             const heap = readJsHeapMb();
+            const renderStats = engine.getRenderStats();
             perfCallbackRef.current({
               fps: measuredFps,
               targetFps,
@@ -577,6 +611,11 @@ export const CompanionRigCanvas = memo(function CompanionRigCanvas({
               jsHeapLimitMb: heap.limitMb,
               lowPower: powerState.lowPower,
               powerReason: powerState.reason,
+              renderMode: renderStats.requestedMode,
+              renderBackend: renderStats.renderBackend,
+              meshVertices: renderStats.meshVertices,
+              drawCalls: renderStats.drawCalls,
+              fallbackActive: renderStats.fallbackActive,
             });
           }
           fpsFrames = 0;

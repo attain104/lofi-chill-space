@@ -126,6 +126,7 @@ export const CompanionStage = memo(function CompanionStage({
   const companionPack = useSpaceStore((s) => s.settings.companionPack ?? 'xiaoyu');
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glassesOn = useSpaceStore((s) => s.settings.companionGlasses);
+  const rigRenderMode = useSpaceStore((s) => s.settings.rigRenderMode ?? 'classic');
   const deskPropStates = useSpaceStore((s) => s.settings.deskPropStates);
   const aiEnabled = useSpaceStore((s) => Boolean(s.settings.ai?.enabled));
   const hiddenStoryKeepsakes = useSpaceStore((s) => s.settings.hiddenStoryKeepsakes ?? []);
@@ -579,6 +580,7 @@ export const CompanionStage = memo(function CompanionStage({
         musicPlaying={musicPlaying}
         speaking={speaking}
         isIdle={isIdle}
+        renderMode={rigRenderMode}
         filterCss={companionFilter}
         debugOverrides={debugOpen ? debugOverrides : null}
         pendingMotion={pendingMotion}
@@ -724,6 +726,10 @@ export const CompanionStage = memo(function CompanionStage({
             onChangeExpression={(nextExpr) => setDebugExprOverride(nextExpr)}
             onChangeHairstyle={(nextHair) =>
               updateSpaceSettings({ companionHairstyle: nextHair })
+            }
+            renderMode={rigRenderMode}
+            onChangeRenderMode={(nextMode) =>
+              updateSpaceSettings({ rigRenderMode: nextMode })
             }
             onToggleGlasses={() => {
               updateSpaceSettings({ companionGlasses: !glassesOn });

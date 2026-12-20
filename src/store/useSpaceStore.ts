@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_WEATHER_CITY } from '../engines/weatherThemeEngine';
-import type { AiDialogueSettings, RigHairstyleId, SpaceSettings, VoiceSettings } from '../types';
+import type {
+  AiDialogueSettings,
+  RigHairstyleId,
+  RigRenderMode,
+  SpaceSettings,
+  VoiceSettings,
+} from '../types';
 import { createDedupedStorage } from './dedupedStorage';
 
 export const LEGACY_HAIR_STORAGE_KEY = 'lofi-space-xiaoyu-hair';
@@ -78,7 +84,12 @@ export const DEFAULT_SPACE_SETTINGS: SpaceSettings = {
   quickTranslateEnabled: true,
   developerMode: false,
   powerSaveMode: 'auto',
+  rigRenderMode: 'classic',
 };
+
+export function isValidRigRenderMode(value: unknown): value is RigRenderMode {
+  return value === 'classic' || value === 'canvas-enhanced' || value === 'webgl-mesh';
+}
 
 function readLegacyHairstyle(): RigHairstyleId {
   if (typeof window === 'undefined') return DEFAULT_SPACE_SETTINGS.companionHairstyle;
@@ -168,6 +179,12 @@ export const useSpaceStore = create<SpaceStoreState>()(
           settings: {
             ...state.settings,
             ...partial,
+            rigRenderMode:
+              partial.rigRenderMode !== undefined
+                ? isValidRigRenderMode(partial.rigRenderMode)
+                  ? partial.rigRenderMode
+                  : (state.settings.rigRenderMode ?? DEFAULT_SPACE_SETTINGS.rigRenderMode)
+                : (state.settings.rigRenderMode ?? DEFAULT_SPACE_SETTINGS.rigRenderMode),
             voice: partial.voice
               ? {
                   ...state.settings.voice,
@@ -334,6 +351,9 @@ export const useSpaceStore = create<SpaceStoreState>()(
               persistedSettings.powerSaveMode === 'auto'
                 ? persistedSettings.powerSaveMode
                 : DEFAULT_SPACE_SETTINGS.powerSaveMode,
+            rigRenderMode: isValidRigRenderMode(persistedSettings.rigRenderMode)
+              ? persistedSettings.rigRenderMode
+              : DEFAULT_SPACE_SETTINGS.rigRenderMode,
             deskPropStates: {
               ...(persistedSettings.deskPropStates ?? {}),
             },

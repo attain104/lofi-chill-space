@@ -11,8 +11,10 @@ import type {
   RigMotionType,
   RigParams,
   RigPoseId,
+  RigRenderMode,
 } from '../engines/companionRigTypes';
 import { DEFAULT_LAYER_VISIBILITY, DEFAULT_RIG_PARAMS } from '../engines/companionRigTypes';
+import { RIG_RENDER_MODE_OPTIONS } from '../engines/rig/externalModelProtocol';
 import type { RigPerfSnapshot } from './CompanionRigCanvas';
 
 interface RigDebugPanelProps {
@@ -40,6 +42,8 @@ interface RigDebugPanelProps {
   onChangePose: (pose: RigPoseId) => void;
   onChangeExpression: (expr: RigExpressionId) => void;
   onChangeHairstyle: (hair: RigHairstyleId) => void;
+  renderMode?: RigRenderMode;
+  onChangeRenderMode?: (mode: RigRenderMode) => void;
   onToggleGlasses: () => void;
   onToggleLamp: () => void;
   onTriggerMotion: (motion: RigMotionType) => void;
@@ -154,6 +158,8 @@ export function RigDebugPanel({
   onChangePose,
   onChangeExpression,
   onChangeHairstyle,
+  renderMode = 'classic',
+  onChangeRenderMode,
   onToggleGlasses,
   onToggleLamp,
   onTriggerMotion,
@@ -191,6 +197,7 @@ export function RigDebugPanel({
     const payload = JSON.stringify(
       {
         packId: manifest?.id ?? packId,
+        renderMode,
         pose,
         expression,
         hairstyle,
@@ -260,6 +267,48 @@ export function RigDebugPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
+        {/* Live 3-Way Character Model Renderer A/B/C Switcher */}
+        {onChangeRenderMode && (
+          <section className="rounded-xl border border-amber-200/15 bg-stone-900/75 px-2.5 py-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-semibold uppercase tracking-wider text-stone-300">
+                人物模型渲染方案 (A/B 实机对比)
+              </span>
+              <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[9.5px] text-amber-200">
+                {renderMode === 'webgl-mesh'
+                  ? 'GL2 Mesh'
+                  : renderMode === 'canvas-enhanced'
+                    ? '2D 精修'
+                    : '基线'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {RIG_RENDER_MODE_OPTIONS.map((opt) => {
+                const active = opt.id === renderMode;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeRenderMode(opt.id)}
+                    title={opt.description}
+                    className={`rounded-lg border px-1.5 py-1.5 text-center transition ${
+                      active
+                        ? 'bg-amber-400/25 border-amber-300/70 text-amber-100 font-medium'
+                        : 'bg-ink/5 border-edge text-stone-300 hover:bg-hover'
+                    }`}
+                  >
+                    <div className="text-[11px] leading-tight">{opt.shortLabel}</div>
+                    <div className="mt-0.5 text-[9px] text-stone-400">{opt.badge}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[10px] leading-relaxed text-stone-400">
+              {RIG_RENDER_MODE_OPTIONS.find((opt) => opt.id === renderMode)?.description}
+            </p>
+          </section>
+        )}
+
         {/* Live FPS, Draw Latency & VRAM/Heap Telemetry Baseline */}
         {perfMetrics && (
           <section className="rounded-xl border border-amber-200/15 bg-stone-900/75 px-2.5 py-2 space-y-1.5">
@@ -294,6 +343,35 @@ export function RigDebugPanel({
                 <div className="text-[9px] text-stone-400">JS 堆内存</div>
                 <div className="text-stone-100">
                   {perfMetrics.jsHeapUsedMb !== null ? `${perfMetrics.jsHeapUsedMb} MB` : 'N/A'}
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px] tabular-nums">
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">渲染后端</div>
+                <div className="text-stone-100 truncate">
+                  {perfMetrics.renderBackend === 'webgl2-mesh'
+                    ? 'WebGL2'
+                    : perfMetrics.renderBackend === 'webgl1-mesh'
+                      ? 'WebGL1'
+                      : perfMetrics.renderBackend === 'canvas-2d-enhanced'
+                        ? '2D 精修'
+                        : '2D 经典'}
+                  {perfMetrics.fallbackActive && (
+                    <span className="ml-1 text-amber-300">回退</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">网格顶点</div>
+                <div className="text-stone-100">
+                  {perfMetrics.meshVertices > 0 ? perfMetrics.meshVertices : '—'}
+                </div>
+              </div>
+              <div className="rounded-lg border border-stone-700/60 bg-stone-950/60 px-2 py-1">
+                <div className="text-[9px] text-stone-400">DrawCalls</div>
+                <div className="text-stone-100">
+                  {perfMetrics.drawCalls > 0 ? `${perfMetrics.drawCalls} dc` : '—'}
                 </div>
               </div>
             </div>

@@ -2,12 +2,24 @@ import { getRadialSprite, isRealCanvasContext } from '../../utils/canvasSprites'
 import type {
   DeskPropSpec,
   HairStyleAssets,
+  RigActiveBackend,
   RigLayerVisibility,
   RigManifest,
   RigParams,
+  RigRenderMode,
 } from '../companionRigTypes';
 import type { TalkVowel } from './behaviorController';
+import {
+  computeTwoBoneArmKinematics,
+  drawBendingHairLayer,
+  renderBangsForeheadShadow,
+  renderDynamicJawShadow,
+  renderEyeMicroDetails,
+  renderLampCharacterRim,
+  type EnhancerScratchCache,
+} from './canvasEnhancer';
 import type { HairPhysicsOutput } from './hairPhysics';
+import type { HairWaveChainOutput } from './hairWaveChain';
 import { RIG_LAYER_BOUNDS } from './layerBounds';
 import {
   DEFAULT_RIG_MOTION_ENVELOPE,
@@ -17,6 +29,7 @@ import {
   type LoadedRigAssets,
 } from './manifest';
 import { clamp } from './mathAndSpring';
+import type { WebGLRigRenderer } from './webgl/webglRigRenderer';
 
 const CANDLE_GLOW_STOPS = [
   { offset: 0, color: 'rgba(255, 224, 150, 0.42)' },
@@ -110,6 +123,10 @@ export interface RenderRigHierarchyInput {
   cur: RigParams;
   hairSpec: HairStyleAssets;
   hairPhysics: HairPhysicsOutput;
+  hairWave?: HairWaveChainOutput;
+  renderMode?: RigRenderMode;
+  enhancerScratch?: EnhancerScratchCache | null;
+  webglRig?: WebGLRigRenderer | null;
   talkVowel: TalkVowel;
   hopOffsetY: number;
   adjustGlassesWeight?: number;
@@ -131,6 +148,10 @@ export interface RenderRigHierarchyResult {
   hasBreakBody: boolean;
   hasLitDesk: boolean;
   bodyBreathDelta: number;
+  renderBackend: RigActiveBackend;
+  meshVertices: number;
+  drawCalls: number;
+  fallbackActive: boolean;
 }
 
 type Affine2D = [number, number, number, number, number, number];
@@ -645,6 +666,10 @@ export function renderRigHierarchy({
   cur,
   hairSpec,
   hairPhysics,
+  hairWave,
+  renderMode = 'classic',
+  enhancerScratch = null,
+  webglRig = null,
   talkVowel,
   hopOffsetY,
   adjustGlassesWeight = 0,
@@ -670,6 +695,8 @@ export function renderRigHierarchy({
   const nowMs = hasAnyFlip ? Date.now() : 0;
   ctx.clearRect(0, 0, W, H);
 
+  let canvas2DDrawCalls = 0;
+
   const drawImgTo = (targetCtx: CanvasRenderingContext2D, url: string, alpha = 1) => {
     if (alpha <= 0.005) return;
     const trimmedBitmap = assets.bitmaps?.get(url);
@@ -677,6 +704,7 @@ export function renderRigHierarchy({
     if (!trimmedBitmap && !img) return;
 
     const blit = () => {
+      canvas2DDrawCalls += 1;
       if (trimmedBitmap) {
         targetCtx.drawImage(
           trimmedBitmap.bitmap,
@@ -841,6 +869,104 @@ export function renderRigHierarchy({
     [1, 0, 0, 1, -pivots.neck.x, -pivots.neck.y],
   );
 
+  // Track B (WebGL2/WebGL1 GPU Subdivided Mesh) renders Layer C onto a transparent offscreen WebGL canvas
+  // and composites it cleanly between Behind-Body Props and Front-Desk Props + Lamp Atmosphere.
+  let activeBackend: RigActiveBackend = 'canvas-2d-classic';
+  let meshVertices = 0;
+  let webglDrawCalls = 0;
+  let fallbackActive = false;
+  let renderedViaWebGL = false;
+
+  if (renderMode === 'webgl-mesh') {
+    if (webglRig && webglRig.isAvailable()) {
+      const glCanvas = webglRig.renderCharacter({
+        manifest,
+        assets,
+        state,
+        cur,
+        hairSpec,
+        hairPhysics,
+        hairWave,
+        talkVowel,
+        hopOffsetY,
+        adjustGlassesWeight,
+        adjustGlassesArmWeight,
+        adjustGlassesArmLift,
+        adjustGlassesContact,
+        glassesLiftY,
+        glintProgress,
+        glintAlpha,
+        writingSpeakWeight,
+        time,
+        lampFade,
+        manualMode,
+        vis,
+      });
+      if (glCanvas) {
+        ctx.drawImage(glCanvas, 0, 0, W, H);
+        const glStats = webglRig.getStats();
+        activeBackend = glStats.backend === 'webgl1' ? 'webgl1-mesh' : 'webgl2-mesh';
+        meshVertices = glStats.vertexCount;
+        webglDrawCalls = glStats.drawCalls;
+        renderedViaWebGL = true;
+      } else {
+        fallbackActive = true;
+      }
+    } else {
+      fallbackActive = true;
+    }
+  }
+
+  const useCanvasEnhanced =
+    !renderedViaWebGL && (renderMode === 'canvas-enhanced' || fallbackActive);
+  if (!renderedViaWebGL) {
+    activeBackend = useCanvasEnhanced ? 'canvas-2d-enhanced' : 'canvas-2d-classic';
+  }
+  const hairStripCount = state.lowPower ? 4 : 6;
+  const drawEnhancedHair = (
+    url: string,
+    pivot: { x: number; y: number },
+    strandWave: HairWaveChainOutput['back'] | undefined,
+    fallbackRot: number,
+    options?: {
+      strips?: number;
+      crownLockRatio?: number;
+      softFadeStartY?: number;
+      softFadeEndY?: number;
+      rootRotScale?: number;
+    },
+  ) => {
+    if (!useCanvasEnhanced) {
+      drawImg(url);
+      return;
+    }
+    const rootRotScale = options?.rootRotScale ?? 1;
+    const stripsDrawn = drawBendingHairLayer({
+      ctx,
+      img: assets.images.get(url),
+      trimmedBitmap: assets.bitmaps?.get(url),
+      bound: RIG_LAYER_BOUNDS[url],
+      canvasW: W,
+      canvasH: H,
+      pivot,
+      wave: {
+        rootRot: (strandWave ? strandWave.rootRot : fallbackRot) * rootRotScale,
+        midBend: strandWave ? strandWave.midBend : 0,
+        tipLag: strandWave ? strandWave.tipLag : 0,
+        wavePhase: strandWave ? strandWave.wavePhase : time * 1.4,
+        waveAmp: strandWave ? strandWave.waveAmp : 0,
+        strips: options?.strips ?? hairStripCount,
+        crownLockRatio: options?.crownLockRatio,
+        softFadeStartY: options?.softFadeStartY,
+        softFadeEndY: options?.softFadeEndY,
+      },
+      alpha: 1,
+      scratchCanvas: enhancerScratch,
+    });
+    canvas2DDrawCalls += stripsDrawn;
+  };
+
+  if (!renderedViaWebGL) {
   // C1) Back Hair (behind torso & head — moves opposite in 2.5D depth parallax!)
   // Clipped in untransformed canvas space above the static wooden desk edge when the room desk is visible.
   if (vis.hairBack) {
@@ -864,15 +990,25 @@ export function renderRigHierarchy({
     ctx.translate(-pivots.neck.x, -pivots.neck.y);
 
     const bp = hairSpec.backPivot;
-    // Root-anchored Live2D shear: subtle grounded depth parallax without separating crown roots
-    const backParallaxX = -cur.headX * 2.4 + backHairX * 0.16;
-    const backParallaxY = -cur.headY * 0.9;
-    const backShearX = clamp(backHairX * 0.0085, -0.055, 0.055);
+    // Track A locks crown tightly to the skull and lets lower hair strips bend smoothly;
+    // Classic retains legacy gentle root-anchored parallax.
+    const backParallaxX = useCanvasEnhanced
+      ? -cur.headX * 1.0
+      : -cur.headX * 2.4 + backHairX * 0.16;
+    const backParallaxY = useCanvasEnhanced ? -cur.headY * 0.4 : -cur.headY * 0.9;
+    const backShearX = useCanvasEnhanced
+      ? clamp(backHairX * 0.004, -0.024, 0.024)
+      : clamp(backHairX * 0.0085, -0.055, 0.055);
     ctx.translate(bp.x + backParallaxX, bp.y + backParallaxY);
-    ctx.rotate(backHairRot * 0.68);
+    ctx.rotate(useCanvasEnhanced ? backHairRot * 0.2 : backHairRot * 0.68);
     ctx.transform(1, 0, backShearX, 1, 0, 0);
     ctx.translate(-bp.x, -bp.y);
-    drawImg(hairSpec.back);
+    drawEnhancedHair(hairSpec.back, bp, hairWave?.back, backHairRot * 0.2, {
+      crownLockRatio: hairSpec.id === 'long' ? 0.24 : 0.45,
+      rootRotScale: 0,
+      softFadeStartY: vis.roomDesk ? deskBackEdgeY - 24 : undefined,
+      softFadeEndY: vis.roomDesk ? deskBackEdgeY : undefined,
+    });
     ctx.restore();
   }
 
@@ -909,7 +1045,7 @@ export function renderRigHierarchy({
     state.pose === 'idle' &&
     state.glassesOn &&
     vis.glasses &&
-    effectiveAdjustArmWeight > 0.005 &&
+    (effectiveAdjustArmWeight > 0.005 || adjustGlassesWeight > 0.005) &&
     Boolean(
       idleBaseUrl &&
         adjustGlassesArmUrl &&
@@ -921,10 +1057,10 @@ export function renderRigHierarchy({
   if (vis.body) {
     if (useFullAdjustGlassesArm && idleBaseUrl) {
       drawImg(idleBaseUrl);
-      // Smoothly lift & hand off the resting right forearm as the raised arm takes over
-      const restArmAlpha = clamp(1 - effectiveAdjustArmWeight * 1.65, 0, 1);
+      // Smoothly lift the resting right forearm upward (CCW, never down into desk!) before raised arm enters
+      const restArmAlpha = clamp(1 - adjustGlassesWeight * 1.15, 0, 1);
       if (restArmAlpha > 0.005 && idleRightArmUrl && hasRigAsset(assets, idleRightArmUrl)) {
-        const restLiftRot = (1 - restArmAlpha) * 0.32;
+        const restLiftRot = -(1 - restArmAlpha) * 0.14;
         ctx.save();
         ctx.translate(adjustElbow.x, adjustElbow.y);
         ctx.rotate(restLiftRot);
@@ -971,6 +1107,12 @@ export function renderRigHierarchy({
     }
   }
 
+  // Track A: dynamic soft jaw/chin shadow cast onto neck & collar before Head bone
+  if (useCanvasEnhanced && vis.body && vis.headBase) {
+    renderDynamicJawShadow(ctx, manifest, cur, breathDelta, useSprites);
+    canvas2DDrawCalls += 1;
+  }
+
   // C3) Head Bone Subtree (Neck -> Head Base -> Eyes/Pupils -> Patches -> Bangs -> Side Hair -> Glasses)
   ctx.save();
   ctx.translate(pivots.neck.x + headShiftX, pivots.neck.y + headShiftY);
@@ -1004,6 +1146,7 @@ export function renderRigHierarchy({
     vis.faceOverlay &&
     !eyeClosedActive &&
     state.expression === 'happy' &&
+    (!manualMode || avgEyeOpen >= 0.72) &&
     hasRigAsset(assets, manifest.head.eyeHappy);
   const eyeHalfActive =
     vis.faceOverlay &&
@@ -1034,6 +1177,20 @@ export function renderRigHierarchy({
     // Overlay exact almond eyelashes & lower-eyelid rim ON TOP of moved irises (zero spillover!)
     if (hasEyeRim) {
       drawImg(manifest.head.eyeRim);
+    }
+
+    // Track A: continuous upper-eyelid descent shade + dual-layer lamp-reactive iris catchlights
+    if (useCanvasEnhanced) {
+      renderEyeMicroDetails(
+        ctx,
+        manifest,
+        cur,
+        lampFade,
+        eyeClosedActive,
+        eyeHappyActive,
+        useSprites,
+      );
+      canvas2DDrawCalls += 1;
     }
   }
 
@@ -1088,9 +1245,11 @@ export function renderRigHierarchy({
     }
 
     // Crisp 100%-opaque mouth overlay (ZERO translucent double-lip ghosting!)
+    // While autonomously asleep in doze pose, keep mouth serenely closed instead of grinning/gasping.
+    const asleepClosedMouth = !manualMode && state.pose === 'doze';
     const hasLiveSpeechAudio = typeof state.speechLevel === 'number';
     const activelyTalking =
-      (!manualMode && (state.speaking || hasLiveSpeechAudio)) ||
+      (!manualMode && !asleepClosedMouth && (state.speaking || hasLiveSpeechAudio)) ||
       Boolean(manualMode && state.debug?.autoTalk);
     if (activelyTalking) {
       if (talkVowel === 'a' && hasRigAsset(assets, manifest.head.mouthTalk)) {
@@ -1103,6 +1262,8 @@ export function renderRigHierarchy({
         drawImg(manifest.head.mouthMid, 1);
       }
       // 'closed' shows the clean gentle smile on head-base directly
+    } else if (asleepClosedMouth) {
+      // Keep calm closed sleeping expression on head-base
     } else if (state.expression === 'surprised' && hasRigAsset(assets, manifest.head.mouthSurprised)) {
       drawImg(manifest.head.mouthSurprised, 1);
     } else if (manualMode && !state.debug?.autoTalk && cur.mouthOpen > 0.14) {
@@ -1129,6 +1290,12 @@ export function renderRigHierarchy({
     ) {
       drawImg(manifest.head.mouthFlat, 1);
     }
+  }
+
+  // Track A: soft cast-shadow of bangs onto forehead skin (grounds bangs so they never float like a wig)
+  if (useCanvasEnhanced && vis.headBase && vis.hairFront) {
+    renderBangsForeheadShadow(ctx, manifest, bangsSwayX, lampFade, useSprites);
+    canvas2DDrawCalls += 1;
   }
 
   // Optional glasses (0px-locked to nose bridge & ears; smoothly lifts by glassesLiftY during adjust_glasses push!)
@@ -1188,10 +1355,12 @@ export function renderRigHierarchy({
 
   // C4) Front Hair & Optional Independent Spring-Physics Side Locks (root-anchored shear!)
   if (vis.hairFront) {
-    const frontShiftX = cur.headX * 1.4 + bangsSwayX * 0.12;
-    const frontShiftY = cur.headY * 0.65;
-    const sideShearX = clamp(bangsSwayX * 0.006, -0.035, 0.035);
-    const bangsShearX = clamp(bangsSwayX * 0.0095, -0.052, 0.052);
+    // In Track A, crown stays welded 0px to the skull while strip-bend moves only lower tips;
+    // Classic retains legacy gentle root-anchored parallax.
+    const frontShiftX = useCanvasEnhanced ? 0 : cur.headX * 1.4 + bangsSwayX * 0.12;
+    const frontShiftY = useCanvasEnhanced ? 0 : cur.headY * 0.65;
+    const sideShearX = useCanvasEnhanced ? 0 : clamp(bangsSwayX * 0.006, -0.035, 0.035);
+    const bangsShearX = useCanvasEnhanced ? 0 : clamp(bangsSwayX * 0.0095, -0.052, 0.052);
 
     // Left dangling side lock: in doze pose, clip cleanly in BODY space at manifest.dozeSideHairClipY
     // so BOTH bun AND long side locks tuck behind the raised wrist/forearm without drifting with head turns!
@@ -1220,10 +1389,21 @@ export function renderRigHierarchy({
       }
       const sl = hairSpec.sideLeftPivot;
       ctx.translate(sl.x + frontShiftX, sl.y + frontShiftY);
-      ctx.rotate(sideLRot * 0.72);
+      ctx.rotate(useCanvasEnhanced ? sideLRot * 0.16 : sideLRot * 0.72);
       ctx.transform(1, 0, sideShearX, 1, 0, 0);
       ctx.translate(-sl.x, -sl.y);
-      drawImg(hairSpec.sideLeft);
+      drawEnhancedHair(hairSpec.sideLeft, sl, hairWave?.sideLeft, sideLRot * 0.16, {
+        crownLockRatio: 0.18,
+        rootRotScale: 0,
+        softFadeStartY:
+          state.pose === 'doze' && typeof manifest.dozeSideHairClipY === 'number'
+            ? manifest.dozeSideHairClipY - 22
+            : undefined,
+        softFadeEndY:
+          state.pose === 'doze' && typeof manifest.dozeSideHairClipY === 'number'
+            ? manifest.dozeSideHairClipY
+            : undefined,
+      });
       ctx.restore();
     }
 
@@ -1232,10 +1412,13 @@ export function renderRigHierarchy({
       ctx.save();
       const sr = hairSpec.sideRightPivot;
       ctx.translate(sr.x + frontShiftX, sr.y + frontShiftY);
-      ctx.rotate(sideRRot * 0.72);
+      ctx.rotate(useCanvasEnhanced ? sideRRot * 0.16 : sideRRot * 0.72);
       ctx.transform(1, 0, sideShearX, 1, 0, 0);
       ctx.translate(-sr.x, -sr.y);
-      drawImg(hairSpec.sideRight);
+      drawEnhancedHair(hairSpec.sideRight, sr, hairWave?.sideRight, sideRRot * 0.16, {
+        crownLockRatio: 0.18,
+        rootRotScale: 0,
+      });
       ctx.restore();
     }
 
@@ -1243,20 +1426,30 @@ export function renderRigHierarchy({
     ctx.save();
     const bgp = hairSpec.bangsPivot;
     ctx.translate(bgp.x + frontShiftX, bgp.y + frontShiftY);
-    ctx.rotate(bangsSwayRot * 0.72);
+    ctx.rotate(useCanvasEnhanced ? 0 : bangsSwayRot * 0.72);
     ctx.transform(1, 0, bangsShearX, 1, 0, 0);
     ctx.translate(-bgp.x, -bgp.y);
-    drawImg(hairSpec.bangs);
+    drawEnhancedHair(hairSpec.bangs, bgp, hairWave?.bangs, 0, {
+      strips: 6,
+      crownLockRatio: manifest.id === 'eri' ? 0.36 : 0.44,
+      rootRotScale: 0,
+    });
     ctx.restore();
+  }
+
+  // Track A: subtle warm directional desk-lamp rim glow on lamp-facing cheek/hair silhouette
+  if (useCanvasEnhanced && vis.headBase) {
+    renderLampCharacterRim(ctx, manifest, lampFade, cur, useSprites);
+    if (lampFade > 0.02) canvas2DDrawCalls += 1;
   }
 
   ctx.restore(); // end Head bone
 
-  // C5) Foreground doze chin-rest palm (wrist-anchored subtle tilt + gentle head follow; duplicate palm removed from body-doze!)
+  // C5) Foreground doze chin-rest palm (wrist-anchored micro-tilt, 0px wrist translation so seam never detaches!)
   const dozeHandUrl = manifest.foregroundArms?.dozeHand;
   if (vis.body && state.pose === 'doze' && dozeHandUrl && hasRigAsset(assets, dozeHandUrl)) {
     const dozePivot = envelope.dozeHandPivot;
-    const wristTilt = headRotRad * 0.25;
+    const wristTilt = clamp(headRotRad * 0.2, -0.024, 0.024);
     if (dozeHandFollowX !== 0 || dozeHandFollowY !== 0 || (dozePivot && Math.abs(wristTilt) > 0.0005)) {
       ctx.save();
       ctx.translate(headShiftX * dozeHandFollowX, headShiftY * dozeHandFollowY);
@@ -1272,26 +1465,40 @@ export function renderRigHierarchy({
     }
   }
 
-  // C5.5) Foreground raised adjust_glasses arm (anchored in BODY bone, rendered AFTER Head + Glasses + Bangs!)
-  // Fingertips dynamically track the nose-bridge anchor in Body space during contact so head nods/turns stay 0px coupled.
-  if (useFullAdjustGlassesArm && adjustGlassesArmUrl) {
+  // C5.5) Foreground raised adjust_glasses arm (anchored 0px at elbow in BODY bone, rendered AFTER Head + Glasses + Bangs!)
+  // Fingertips dynamically track the nose-bridge anchor in Body space during contact while keeping the elbow grounded.
+  if (useFullAdjustGlassesArm && effectiveAdjustArmWeight > 0.005 && adjustGlassesArmUrl) {
     const bridgeAnchor = manifest.foregroundArms?.glassesBridgeAnchor ?? { x: 662, y: 242 };
     const tipAnchor = manifest.foregroundArms?.adjustGlassesTipAnchor ?? { x: 656, y: 244 };
     const bridgeInBody = applyAffinePoint(headLocalMat, bridgeAnchor.x, bridgeAnchor.y + glassesLiftY);
-    const tipDx = clamp((bridgeInBody.x - tipAnchor.x) * adjustGlassesContact, -8, 8);
-    const tipDy = clamp((bridgeInBody.y - tipAnchor.y) * adjustGlassesContact, -8, 8);
-    const swingRad = -(1 - adjustGlassesArmLift) * 0.34;
-    const liftDy = (1 - adjustGlassesArmLift) * 14;
 
     ctx.save();
-    ctx.translate(adjustElbow.x + tipDx, adjustElbow.y + liftDy + tipDy);
-    ctx.rotate(swingRad);
-    ctx.translate(-adjustElbow.x, -adjustElbow.y);
+    if (useCanvasEnhanced) {
+      const armIk = computeTwoBoneArmKinematics(
+        adjustElbow,
+        tipAnchor,
+        bridgeInBody,
+        adjustGlassesArmLift,
+        adjustGlassesContact,
+      );
+      ctx.translate(adjustElbow.x + armIk.elbowShiftX, adjustElbow.y + armIk.elbowShiftY);
+      ctx.rotate(armIk.rotRad);
+      ctx.translate(-adjustElbow.x, -adjustElbow.y);
+      ctx.translate(armIk.tipDx * 0.25, armIk.tipDy * 0.25);
+    } else {
+      const tipDx = clamp((bridgeInBody.x - tipAnchor.x) * adjustGlassesContact, -5, 5);
+      const tipDy = clamp((bridgeInBody.y - tipAnchor.y) * adjustGlassesContact, -5, 5);
+      const swingRad = -(1 - adjustGlassesArmLift) * 0.2;
+      ctx.translate(adjustElbow.x + tipDx, adjustElbow.y + tipDy);
+      ctx.rotate(swingRad);
+      ctx.translate(-adjustElbow.x, -adjustElbow.y);
+    }
     drawImg(adjustGlassesArmUrl, clamp(effectiveAdjustArmWeight, 0, 1));
     ctx.restore();
   }
 
   ctx.restore(); // end Body bone
+  } // end !renderedViaWebGL
 
   // ---- LAYER C6: Front-desk interactive props resting on the wooden tabletop ----
   if (vis.roomDesk) {
@@ -1365,5 +1572,13 @@ export function renderRigHierarchy({
     ctx.restore();
   }
 
-  return { hasBreakBody, hasLitDesk, bodyBreathDelta: breathDelta };
+  return {
+    hasBreakBody,
+    hasLitDesk,
+    bodyBreathDelta: breathDelta,
+    renderBackend: activeBackend,
+    meshVertices,
+    drawCalls: renderedViaWebGL ? webglDrawCalls : canvas2DDrawCalls,
+    fallbackActive,
+  };
 }

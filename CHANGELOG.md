@@ -4,6 +4,27 @@
 
 ---
 
+## [Unreleased]
+
+### Added
+- **人物模型优化双轨引擎并行落地（经典 2.5D / 方案 A · Canvas 精修 / 方案 B · WebGL2 曲面网格实时热切）**：
+  - **方案 A（`canvas-enhanced` · 纯 Canvas 2D 高精骨骼与动态精修）**：新增 `src/engines/rig/canvasEnhancer.ts` 与共享链式发丝动力学 `src/engines/rig/hairWaveChain.ts`，在不增加 WebGL 上下文开销的前提下落地动态颈领下颌柔影、眼睑连续微阴影 + 台灯联动双层虹膜高光、多段重叠条带（Strip Bend）柔顺发梢甩尾与 `doze`/桌沿柔和渐变遮罩、台灯方向性轮廓暖光及 2-Bone 手臂平滑运动学补偿。
+  - **方案 B（`webgl-mesh` · 100% MIT 零依赖 WebGL2/WebGL1 曲面网格蒙皮引擎）**：新增 `src/engines/rig/webgl/{meshGrid,shaders,webglRigRenderer}.ts`，自动为角色各层生成紧致 `N×N` 细分三角网格，落地 **Live2D 级 3D 球面透视转头变形（Warp Deformer，全五官严格 0px 同域锁定）**、**连续波浪发丝网格形变**、**胸廓呼吸膨胀形变（肘部/桌沿严格 0px 锚定）**、**逐像素 Alpha 梯度方向性台灯边缘光 Shader**、**柔边遮罩裁切**与**镜片斜角扫光**，支持离屏预乘 Alpha 无黑边合成、WebGL 不可用/上下文丢失无缝自动回退及资源释放。
+  - **100% MIT 外部高阶网格模型协议与 A/B/C 实时对比面板**：新增 `src/engines/rig/externalModelProtocol.ts`（Schema v1 严格校验与安全路径白名单，为后续外包/高精度网格模型预留插槽）；在 `SpaceSettings`（向后兼容旧存档与 Backup Schema v2）、设置页「人物引擎」与 `RigDebugPanel` 落地 0ms 无闪烁三态切换及实机后端/网格顶点数/DrawCalls/帧耗时观测。
+  - **双角色「去假发感」头发接缝与 3D 锁冠精修**：柔化小屿丸子头/长发 `bangs` 顶缘的“假发帽黑弧线”与侧发顶部硬切口，清除绘里 `hair-short-back` 顶缘 3,790+ 灰雾杂晕像素；在方案 B（WebGL2）中将后发/侧发/刘海与头骨接入同一 3D 球面弯曲并引入 `crownLockV` 顶部发冠 0px 锁死 + 跨 `u` 多发束独立微飘；在方案 A 与方案 B 中同步新增贴合额头的动态刘海落影，彻底消除整顶发帽滑动感。
+
+### Fixed
+- **2.5D 双角色穿模、抠图残缺与骨骼枢轴专项修复（7 项全量闭环）**：
+  - **绘里推眼镜（`adjust_glasses`）肘部断裂、穿桌与双重鬼影修复**：修补 `public/art/packs/eri/body-idle-base.webp` 肘部 753px 对角透明裂口与残尾；清净 `public/art/packs/eri/arm-adjust-glasses.webp` 腕外 74px 白领丝与指侧 33px 肤色碎块；校准 `adjustGlassesPivot = (484, 602)` 并移除抬手 `liftDy = +14px` 脱节偏移，修正 `arm-idle-right` 交接旋转方向为向上抬起（不再下插数位屏），并拆分 `behaviorController.ts` 放手/抬手过渡时序消除 `u=0.10/0.90` 半透明重影。
+  - **双角色专注态写字/打字袖口穿帮与重影修复**：重制 `public/art/rig/body-focus-base.webp` 消除握笔手外侧褐色模糊方块与前景臂双轮廓光晕，重制 `public/art/packs/eri/body-focus-base.webp` 消除黑马甲后残留的双层白袖口条并补齐干净马甲边缘。
+  - **双角色托腮小憩（`doze`）手腕脱节、拇指残尖与发丝穿腕修复**：清除 `public/art/packs/eri/body-doze.webp` 腕上 58px 三角拇指残尖；将小屿与绘里 `dozeHandHeadFollowX/Y` 锁定为 `0`（配合精确腕心枢轴 `(595, 353)` / `(603, 330)` 与小幅腕倾限位）杜绝转头断腕；收紧小屿 `dozeSideHairClipY` 至 `350` 消除棕色长发透过半透明手腕羽化边缘渗色。
+  - **小屿侧发发根枢轴校准**：将丸子头与长发左右侧发枢轴上移至真实发根（`bun: y=190`、`long: y=154`），消除摆动时太阳穴外侧脱节。
+  - **小屿 3 件书桌道具与角色/热区零重叠**：调整 `calendar`、`candle`、`polaroid` 的 `drawRect` 与 `hitRect`，在全量 4 姿态下实现 0px 人物像素重叠且与 `lamp`/`mug`/`companion`/`notebook` 核心热区互不干扰。
+  - **睡态张嘴与调参半睁眼门控修复**：`rigRenderer.ts` 在自动 `doze` 姿态严格抑制 `mouthHappy` / `mouthSurprised` 贴片防睡中张嘴；调参手动模式下 `eyeHappy` 仅在 `avgEyeOpen >= 0.72` 生效，使拖动 `eyeOpen` 滑块在 `happy` 表情下可正常呈现半睁眼。
+  - **自动化回归守卫**：在 `src/engines/companionRigEngine.test.ts` 新增 5 维度穿模/动作回归测试，并通过全量 67 图层 `RIG_LAYER_BOUNDS` 零溢出审计及 **31 套件 174 项前端单测**（含 20,736 组合矩阵与 10,000 帧长跑）。
+
+---
+
 ## [0.7.3] - 2026-12-20
 
 ### Performance & Power Saving

@@ -5,10 +5,17 @@ import {
   type RigManifest,
   type RigMotionType,
   type RigParams,
+  type RigRenderMode,
+  type RigRenderStats,
 } from './companionRigTypes';
 import { DeskAtmosphereRenderer } from './rig/atmosphereRenderer';
 import { RigBehaviorController } from './rig/behaviorController';
+import {
+  createEnhancerScratchCache,
+  type EnhancerScratchCache,
+} from './rig/canvasEnhancer';
 import { HairPhysicsSimulator } from './rig/hairPhysics';
+import { HairWaveChainSimulator } from './rig/hairWaveChain';
 import {
   clearPrewarmedRigAssets,
   collectManifestUrls,
@@ -41,6 +48,7 @@ import {
   renderRigHierarchy,
   type StaticBackdropCache,
 } from './rig/rigRenderer';
+import { WebGLRigRenderer } from './rig/webgl/webglRigRenderer';
 
 export {
   XIAOYU_RIG_MANIFEST,
@@ -80,8 +88,19 @@ export class CompanionRigEngine {
 
   private readonly behavior: RigBehaviorController;
   private readonly hairPhysics = new HairPhysicsSimulator();
+  private readonly hairWaveChain = new HairWaveChainSimulator();
   private readonly atmosphere: DeskAtmosphereRenderer;
   private staticBackdrop: StaticBackdropCache | null | undefined = undefined;
+  private enhancerScratch: EnhancerScratchCache | null | undefined = undefined;
+  private webglRig: WebGLRigRenderer | null = null;
+  private webglInitAttempted = false;
+  private lastRenderStats: RigRenderStats = {
+    requestedMode: 'classic',
+    renderBackend: 'canvas-2d-classic',
+    meshVertices: 0,
+    drawCalls: 0,
+    fallbackActive: false,
+  };
 
   constructor(manifest: RigManifest = XIAOYU_RIG_MANIFEST) {
     this.manifest = manifest;
@@ -104,6 +123,27 @@ export class CompanionRigEngine {
 
   getActiveMotion(): 'none' | RigMotionType {
     return this.behavior.getActiveMotion();
+  }
+
+  getRenderStats(): RigRenderStats {
+    return { ...this.lastRenderStats };
+  }
+
+  dispose(): void {
+    this.webglRig?.dispose();
+    this.webglRig = null;
+    this.webglInitAttempted = false;
+    if (this.staticBackdrop) {
+      this.staticBackdrop.canvas.width = 0;
+      this.staticBackdrop.canvas.height = 0;
+      this.staticBackdrop.assetsRef = null;
+      this.staticBackdrop = undefined;
+    }
+    if (this.enhancerScratch) {
+      this.enhancerScratch.canvas.width = 0;
+      this.enhancerScratch.canvas.height = 0;
+      this.enhancerScratch = undefined;
+    }
   }
 
   stepAndRender(
@@ -165,11 +205,58 @@ export class CompanionRigEngine {
     }
 
     // 4) Render to logical canvas coordinates
-    if (this.staticBackdrop === undefined && isRealCanvasContext(ctx)) {
+    const requestedMode: RigRenderMode = state.renderMode ?? 'classic';
+    const realCanvas = isRealCanvasContext(ctx);
+    if (this.staticBackdrop === undefined && realCanvas) {
       this.staticBackdrop = createStaticBackdropCache(this.manifest.width, this.manifest.height);
     }
 
-    const { hasBreakBody, hasLitDesk, bodyBreathDelta } = renderRigHierarchy({
+    const hairWaveOutput =
+      requestedMode !== 'classic'
+        ? this.hairWaveChain.step(
+            dt,
+            this.time,
+            hairOutput,
+            params,
+            hairSpec,
+            Boolean(state.reducedMotion),
+            extraBreeze,
+          )
+        : undefined;
+
+    if (
+      requestedMode === 'webgl-mesh' &&
+      realCanvas &&
+      !this.webglRig &&
+      !this.webglInitAttempted
+    ) {
+      this.webglInitAttempted = true;
+      const candidate = new WebGLRigRenderer(this.manifest.width, this.manifest.height);
+      if (candidate.isAvailable()) {
+        this.webglRig = candidate;
+      } else {
+        candidate.dispose();
+      }
+    }
+
+    if (
+      (requestedMode === 'canvas-enhanced' ||
+        (requestedMode === 'webgl-mesh' && (!this.webglRig || !this.webglRig.isAvailable()))) &&
+      this.enhancerScratch === undefined &&
+      realCanvas
+    ) {
+      this.enhancerScratch = createEnhancerScratchCache(this.manifest.width, this.manifest.height);
+    }
+
+    const {
+      hasBreakBody,
+      hasLitDesk,
+      bodyBreathDelta,
+      renderBackend,
+      meshVertices,
+      drawCalls,
+      fallbackActive,
+    } = renderRigHierarchy({
       ctx,
       manifest: this.manifest,
       assets,
@@ -177,6 +264,10 @@ export class CompanionRigEngine {
       cur: params,
       hairSpec,
       hairPhysics: hairOutput,
+      hairWave: hairWaveOutput,
+      renderMode: requestedMode,
+      enhancerScratch: this.enhancerScratch ?? null,
+      webglRig: requestedMode === 'webgl-mesh' ? this.webglRig : null,
       talkVowel,
       hopOffsetY,
       adjustGlassesWeight,
@@ -193,6 +284,14 @@ export class CompanionRigEngine {
       vis,
       staticBackdrop: this.staticBackdrop,
     });
+
+    this.lastRenderStats = {
+      requestedMode,
+      renderBackend,
+      meshVertices,
+      drawCalls,
+      fallbackActive,
+    };
 
     // ---- LAYER D: Warm desk lamp light cone, subtle rim warmth & live tea steam ----
     this.atmosphere.renderDeskAtmosphere(

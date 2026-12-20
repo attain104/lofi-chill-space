@@ -5,8 +5,12 @@
 
 ---
 
-## 零-0、v0.7.3 2.5D 骨骼精修与第二轮深度性能/二进制瘦身（2026-12-20）
+## 零-0、v0.7.3 2.5D 骨骼精修、第二轮性能瘦身与穿模清查（2026-12-20）
 
+- **v0.7.3 后续 2.5D 穿模清查、双轨渲染引擎与「去假发感」首轮精修（Unreleased，全量门禁全绿）**：
+  - **5 张异常 WebP 穿模图层重修 + 7 张发丝 WebP 去假发接缝**：封堵绘里 [body-idle-base.webp](../../public/art/packs/eri/body-idle-base.webp) 肘部 753px 裂口、清除 [arm-adjust-glasses.webp](../../public/art/packs/eri/arm-adjust-glasses.webp) 杂边、剔除 [body-doze.webp](../../public/art/packs/eri/body-doze.webp) 腕上拇指残尖、重制双角色 `body-focus-base.webp` 消除袖口重影；柔化小屿丸子头/长发 `bangs` 顶缘黑弧线与 4 张侧发顶部硬切口，清除绘里 [hair-short-back.webp](../../public/art/packs/eri/hair-short-back.webp) 顶部 3,790+ 灰雾像素（67 张 WebP 全量 `RIG_LAYER_BOUNDS` 0 溢出）。
+  - **骨骼枢轴、交接动画、道具防重叠与渲染门控**：锁定双角色 `doze` 腕部 0px 平移防断腕、上移小屿侧发发根枢轴、收紧 `dozeSideHairClipY: 350` 防长发透腕渗色、校准绘里推眼镜肘轴 `(484, 602)` 并消除 `+14px` 下掉与双臂重影、重排小屿 `calendar`/`candle`/`polaroid` 实现 0px 人物与热区重叠、补齐自动睡态闭嘴及手动 `happy + eyeOpen` 门控。
+  - **方案 A / 方案 B 双轨渲染引擎与 3D 锁冠额头落影**：并行落地方案 A（[canvasEnhancer.ts](../../src/engines/rig/canvasEnhancer.ts) + [hairWaveChain.ts](../../src/engines/rig/hairWaveChain.ts)）与方案 B（[meshGrid.ts](../../src/engines/rig/webgl/meshGrid.ts) + [shaders.ts](../../src/engines/rig/webgl/shaders.ts) + [webglRigRenderer.ts](../../src/engines/rig/webgl/webglRigRenderer.ts) + [externalModelProtocol.ts](../../src/engines/rig/externalModelProtocol.ts)），接入 0ms 三态切换（`classic` / `canvas-enhanced` / `webgl-mesh`）、3D 球面锁冠 + 多发束独立微飘与实时额头刘海落影，前端 **35 套件 218 项单测**与生产构建全绿。
 - **2.5D 骨骼全面升级与绘里推眼镜真抬手修复**：拆出绘里 [body-idle-base.webp](../../public/art/packs/eri/body-idle-base.webp) 与 [arm-idle-right.webp](../../public/art/packs/eri/arm-idle-right.webp) 落地归属躯干骨骼的肘部抬手推眼镜演出与单向斜角反光；将 5 张眼部表情贴片改造为透明眼裂镂空并参数化 `clipOffsetY` 恢复全表情 360° 视线追踪；闭环切包原子回滚、双发型托腮防穿腕裁剪、绘里零腮红隔离、高刷屏帧率量化、微扫视与调参面板参数导出/辅助线。
 - **Rust 二进制与依赖深度瘦身**：[Cargo.toml](../../src-tauri/Cargo.toml) 启用 Release `lto = true` / `codegen-units = 1` / `opt-level = "s"` / `strip = true` / `panic = "abort"` 并裁剪 `tokio`/`chrono`/`uuid`/`base64` 冗余特性，Windows x64 独立 `.exe` 由 `44.89 MiB` 降至 **`37.53 MiB`**（净减 `7.36 MiB`，纯 Rust/Tauri 代码段瘦身约 80%），MSI / NSIS 同步降至 `35.71 MiB` / `35.31 MiB`。
 - **`Insights` 增量聚合缓存、智能省电模式与实机观测**：新增 [analyticsEngine.ts](../../src/engines/analyticsEngine.ts) `FocusAnalyticsCache`、[sessionTracker.ts](../../src/engines/sessionTracker.ts) 变更序号日志与 [achievementEngine.ts](../../src/engines/achievementEngine.ts) 单遍扫描消除高频全表扫库；新增 [powerMode.ts](../../src/utils/powerMode.ts) 与 `powerSaveMode`（`auto`/`on`/`off`）联动主窗画布/粒子/视差/毛玻璃与 Q 版桌宠续航降负；在 [RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx) 接入零常驻开销的实时 FPS、帧耗时 P95、图层显存与 JS 堆内存观测基线。
@@ -183,17 +187,26 @@
 
 ## 三、下个阶段待办清单（v0.8+ 后续开发展望）
 
-1. **✅ 2.5D 骨骼系统的 Bug 修复与整体升级（2026-12-18 已完成）**
-   - 经实图分层像素诊断与 Codex（`gpt-6.3-astra`）独立交叉审计，全量闭环切包失败回滚与舞台原子状态、小屿长发/丸子头双发型 `doze` 躯干空间防穿腕裁剪、绘里专注马甲撕裂修补与颈部下颌线柔化、双角色 `body-doze` 去重掌、5 张眼部表情贴片透明眼裂镂空（恢复全表情实时视线追踪并消除小屿漏瞳/绘里顶切）、绘里严格零腮红隔离、动作队列防丢失与旧对白去重、高刷屏帧率量化修复及微扫视/视线先行/调试辅助线升级。
-2. **✅ 修复「推眼镜」动作 Bug（2026-12-18 已完成）**
-   - 拆出绘里 [body-idle-base.webp](../../public/art/packs/eri/body-idle-base.webp) 与 [arm-idle-right.webp](../../public/art/packs/eri/arm-idle-right.webp) 并清净 [arm-adjust-glasses.webp](../../public/art/packs/eri/arm-adjust-glasses.webp) 黑边，在 [rigRenderer.ts](../../src/engines/rig/rigRenderer.ts) 与 [behaviorController.ts](../../src/engines/rig/behaviorController.ts) 落地归属躯干骨骼的肘部抬手交接、鼻梁接触动态追踪、镜框微升回弹、严格单调斜角镜片反光与 `idle/focus/break/doze` + 摘镜中断门控（`body-idle` 与 `arm-adjust-glasses` 永不同帧共存，彻底消除“第三只手”）。
+### 🔥 下一阶段进展与后续精进（人物模型优化）
+
+1. **🟡 人物模型优化 — 第一阶段双轨引擎与去假发感首轮精修已落地（2026-12-20）**
+   - **✅ 方案 A（`canvas-enhanced` · 纯 Canvas 2D 精修）**：新增 [canvasEnhancer.ts](../../src/engines/rig/canvasEnhancer.ts) 与 [hairWaveChain.ts](../../src/engines/rig/hairWaveChain.ts)，落地动态下颌颈影、眼睑连续微影与台灯双层虹膜高光、多段条带柔顺发梢弯折（带 `crownLockRatio` 锁冠）与柔和渐变遮罩、额头动态刘海落影、台灯轮廓暖光及 2-Bone 抬手运动学（实机 `74 FPS`、`0.3/0.4ms`）。
+   - **✅ 方案 B（`webgl-mesh` · 100% MIT WebGL2 曲面网格蒙皮引擎）**：新增 [meshGrid.ts](../../src/engines/rig/webgl/meshGrid.ts)、[shaders.ts](../../src/engines/rig/webgl/shaders.ts)、[webglRigRenderer.ts](../../src/engines/rig/webgl/webglRigRenderer.ts) 与 [externalModelProtocol.ts](../../src/engines/rig/externalModelProtocol.ts)，落地 3D 球面透视转头网格 + 发冠与头骨共球面锁死（`crownLockV` + 跨 `u` 多发束微飘）、额头刘海落影、胸廓呼吸膨胀（肘部 0px 锚定）、逐像素台灯边缘光 Shader 与柔边遮罩（实机 `WebGL2` `74–75 FPS`、`0.2/0.3ms`、`1,359–1,626` 顶点、`9–10 dc`、0 报错）。
+   - **✅ 零闪烁三态 A/B/C 对比入口与去假发修缝**：[CompanionLampSection.tsx](../../src/components/settings/CompanionLampSection.tsx) 与 [RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx) 已接入「经典 / 方案 A / 方案 B」即时热切与实时观测；已清净 7 张发丝 WebP 顶缘黑弧线/灰雾杂晕（全量 **35 套件 218 项前端单测**通过）。
+   - **🔜 下次优先推进（第二阶段 · 头发与人物模型深度重修）**：
+     - **头发彻底重构（根除假发感）**：将当前整片式前刘海重拆/重绘为**头顶发缝一体层 + 3–5 缕独立垂落前发束（中刘海 / 左右过渡碎发 / 独立呆毛）**，消除“顶盖式”拆层结构，配合 WebGL2 独立发束物理链实现自然分叉飘动。
+     - **高精度骨骼分件与表情精修**：拆分独立**上臂 / 前臂 / 手腕**贴图彻底消除推眼镜交叉淡入，升级上下眼睑/眉弓独立曲面形变与精细 `a/i/u/e/o` 唇形；视需求评估直接基于 `ExternalMeshModelSpec` 接入专业 Live2D 级重绘模型包，并将 WebGL2 渲染器做按需异步分包进一步压缩首屏体积。
+
+### 📋 后续远期规划（Backlog）
+
+2. **更多实用专注插件生态（基于 `PluginHost`）**
+   - 在 `builtin.quick-translate` 基础上，继续扩展查公式、速记灵感、本地 MCP / AI Agent 联动或浏览器网页专注提醒等轻量插件。
 3. **双人联机陪伴番茄钟（远期规划）**
    - 支持好友跨设备同步番茄钟起止与窗前陪伴状态，增强共同学习参与感。
-4. **更多实用专注插件生态（基于 `PluginHost`）**
-   - 在 `builtin.quick-translate` 基础上，继续扩展查公式、速记灵感、本地 MCP / AI Agent 联动或浏览器网页专注提醒等轻量插件。
-5. **✅ 第二轮深度性能与续航优化（2026-12-20 已完成）**
-   - `src-tauri/Cargo.toml` 启用 Release LTO / `strip = true` / `opt-level = "s"` / `codegen-units = 1` / `panic = "abort"` 并精简 `tokio`/`chrono`/`uuid`/`base64` 特性，Windows x64 独立 `.exe` 由 `44.89 MiB` 降至 `37.53 MiB`（净减 `7.36 MiB`，纯 Rust 代码段瘦身约 80%），MSI / NSIS 同步降至 `35.71 MiB` / `35.31 MiB`。
-   - 落地 [analyticsEngine.ts](../../src/engines/analyticsEngine.ts) `FocusAnalyticsCache` 增量聚合缓存、[sessionTracker.ts](../../src/engines/sessionTracker.ts) 变更序号日志、[useInsightsSync.ts](../../src/hooks/useInsightsSync.ts) 零全表扫库与 [achievementEngine.ts](../../src/engines/achievementEngine.ts) 单遍成就聚合。
-   - 落地 [powerMode.ts](../../src/utils/powerMode.ts) 低功耗/电池省电模式（`auto`/`on`/`off`，联动 2.5D 画布、背景粒子 DPR/帧率/步长、视差、和纸模糊半径、Q 版桌宠与 [ClockIdleSection.tsx](../../src/components/settings/ClockIdleSection.tsx) 设置入口），并在 [RigDebugPanel.tsx](../../src/components/RigDebugPanel.tsx) 补充零常驻开销的实机 FPS、帧耗时 P95、图层显存与 JS 堆内存观测（31 套件 **173 项前端单测** + **26 项 Rust 单测**与 Clippy 全绿）。
-6. **✅ GitHub Release 发布与桌面端安装包分发（v0.7.3）**
-   - 推送最新 `master` 与 `v0.7.3` 版本 Tag 至远端仓库，并附带上传瘦身后的 Windows x64 NSIS / MSI 与绿色单文件 `.exe` 产物。
+
+### ✅ 近期已完成里程碑
+
+- **✅ 2.5D 双角色穿模、抠图与道具重叠深度清查修复（2026-12-20）**：修补 5 张 WebP 裂口/杂边/重影图层，锁定双人 `doze` 0px 腕部防脱节与小屿侧发发根枢轴、消除绘里推眼镜肘部下掉与双臂重影、重排小屿 3 件书桌道具零重叠并补齐回归单测（174/174 通过）。
+- **✅ GitHub Release 发布与桌面端安装包分发（v0.7.3，2026-12-20）**：推送 `master` 与 `v0.7.3` Tag 并发布瘦身后的 Windows x64 NSIS / MSI 与绿色单文件 `.exe` 产物。
+- **✅ 第二轮深度性能与续航优化（v0.7.3，2026-12-20）**：Rust Release LTO/strip 二进制瘦身（`.exe` `-7.36 MiB`）、`Insights` 增量聚合缓存、主窗+桌宠智能省电模式及调参面板实机 FPS/显存观测。
+- **✅ 2.5D 骨骼系统初轮升级与绘里推眼镜真抬手落地（2026-12-18）**：5 张眼部表情贴片透明镂空、全表情 360° 视线追踪、微扫视/视线先行与推眼镜拆分架构。

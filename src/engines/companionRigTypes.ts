@@ -1,6 +1,15 @@
-import type { BuiltinBackgroundId, RigHairstyleId } from '../types';
+import type { BuiltinBackgroundId, RigHairstyleId, RigRenderMode } from '../types';
 
-export type { RigHairstyleId };
+export type { RigHairstyleId, RigRenderMode };
+export type RigActiveBackend = 'canvas-2d-classic' | 'canvas-2d-enhanced' | 'webgl2-mesh' | 'webgl1-mesh';
+
+export interface RigRenderStats {
+  requestedMode: RigRenderMode;
+  renderBackend: RigActiveBackend;
+  meshVertices: number;
+  drawCalls: number;
+  fallbackActive: boolean;
+}
 export type RigPoseId = 'idle' | 'focus' | 'break' | 'doze';
 export type RigExpressionId =
   | 'calm'

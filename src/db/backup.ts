@@ -100,8 +100,16 @@ export function sanitizeSpaceSettingsForPortableSave(
   settings?: Partial<SpaceSettings>,
 ): Partial<SpaceSettings> | undefined {
   if (!settings || typeof settings !== 'object') return undefined;
+  const { rigRenderMode, ...rest } = settings;
+  const validRigRenderMode =
+    rigRenderMode === 'classic' ||
+    rigRenderMode === 'canvas-enhanced' ||
+    rigRenderMode === 'webgl-mesh'
+      ? rigRenderMode
+      : undefined;
   return {
-    ...settings,
+    ...rest,
+    ...(validRigRenderMode ? { rigRenderMode: validRigRenderMode } : {}),
     voice: settings.voice ? { ...settings.voice, customApiKey: '' } : undefined,
     ai: settings.ai ? { ...settings.ai, apiKey: '' } : undefined,
   };

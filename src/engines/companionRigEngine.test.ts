@@ -932,4 +932,180 @@ describe('CompanionRigEngine expressive 2.5D motion & calm focus stability', () 
     expect(candleOffIdx).toBeGreaterThan(bodyIdx2);
     expect(draws.find((d) => d.url === '/art/props/xiaoyu/candle-on.webp')).toBeUndefined();
   });
+
+  it('prevents doze wrist detachment, keeps sleeping mouth closed, honors manual eyeOpen on happy, and pins adjust_glasses elbow', () => {
+    // 1) Both characters lock doze wrist translation to 0px so palm never detaches from body-doze
+    expect(XIAOYU_RIG_MANIFEST.motionEnvelope?.dozeHandHeadFollowX).toBe(0);
+    expect(XIAOYU_RIG_MANIFEST.motionEnvelope?.dozeHandHeadFollowY).toBe(0);
+    expect(ERI_RIG_MANIFEST.motionEnvelope?.dozeHandHeadFollowX).toBe(0);
+    expect(ERI_RIG_MANIFEST.motionEnvelope?.dozeHandHeadFollowY).toBe(0);
+
+    // 2) Xiaoyu side-hair roots sit near true scalp roots (prevents temple detachment during sway)
+    expect(XIAOYU_RIG_MANIFEST.hairstyles.bun.sideLeftPivot!.y).toBeLessThanOrEqual(192);
+    expect(XIAOYU_RIG_MANIFEST.hairstyles.long.sideLeftPivot!.y).toBeLessThanOrEqual(160);
+    expect(XIAOYU_RIG_MANIFEST.hairstyles.long.sideRightPivot!.y).toBeLessThanOrEqual(160);
+
+    const { ctx, draws, resetDraws } = createTrackingContext();
+    const xyImages = new Map<string, HTMLImageElement>();
+    for (const url of collectManifestUrls(XIAOYU_RIG_MANIFEST)) {
+      xyImages.set(url, { __url: url } as unknown as HTMLImageElement);
+    }
+    const xyAssets: LoadedRigAssets = { images: xyImages, ready: true };
+    const xyEngine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+
+    // 3) Autonomous doze suppresses wide-open happy/surprised mouth overlays while asleep
+    for (let i = 0; i < 30; i += 1) {
+      resetDraws();
+      xyEngine.stepAndRender(
+        ctx,
+        xyAssets,
+        baseState({ pose: 'doze', expression: 'happy', speaking: false }),
+        0.025,
+      );
+    }
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.mouthHappy)).toBeUndefined();
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.mouthSurprised)).toBeUndefined();
+
+    // 4) Manual debug mode allows eyeOpen slider (0.5) to render eyeHalf even when expression='happy',
+    //    while keeping eyeHappy active when eyeOpen stays high (>= 0.72)
+    for (let i = 0; i < 20; i += 1) {
+      resetDraws();
+      xyEngine.stepAndRender(
+        ctx,
+        xyAssets,
+        baseState({
+          pose: 'idle',
+          expression: 'happy',
+          debug: {
+            enabled: true,
+            autoBlink: false,
+            autoBreath: false,
+            mouseTracking: false,
+            autoTalk: false,
+            showGuides: false,
+            params: { ...DEFAULT_RIG_PARAMS, eyeOpenL: 0.5, eyeOpenR: 0.5 },
+            visibility: { ...DEFAULT_LAYER_VISIBILITY },
+          },
+        }),
+        0.025,
+      );
+    }
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.eyeHalf)).toBeDefined();
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.eyeHappy)).toBeUndefined();
+
+    for (let i = 0; i < 20; i += 1) {
+      resetDraws();
+      xyEngine.stepAndRender(
+        ctx,
+        xyAssets,
+        baseState({
+          pose: 'idle',
+          expression: 'happy',
+          debug: {
+            enabled: true,
+            autoBlink: false,
+            autoBreath: false,
+            mouseTracking: false,
+            autoTalk: false,
+            showGuides: false,
+            params: { ...DEFAULT_RIG_PARAMS, eyeOpenL: 0.9, eyeOpenR: 0.9 },
+            visibility: { ...DEFAULT_LAYER_VISIBILITY },
+          },
+        }),
+        0.025,
+      );
+    }
+    expect(draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.eyeHappy)).toBeDefined();
+
+    // 5) Eri adjust_glasses separates resting-arm lift from raised-arm entry (no simultaneous opaque double-arms)
+    //    and pins the elbow without downward detachment
+    const eriImages = new Map<string, HTMLImageElement>();
+    for (const url of collectManifestUrls(ERI_RIG_MANIFEST)) {
+      eriImages.set(url, { __url: url } as unknown as HTMLImageElement);
+    }
+    const eriAssets: LoadedRigAssets = { images: eriImages, ready: true };
+    const eriEngine = new CompanionRigEngine(ERI_RIG_MANIFEST);
+    const elbow = ERI_RIG_MANIFEST.foregroundArms!.adjustGlassesPivot!;
+    eriEngine.triggerMotion('adjust_glasses');
+    for (let i = 0; i < 65; i += 1) {
+      resetDraws();
+      eriEngine.stepAndRender(
+        ctx,
+        eriAssets,
+        baseState({ pose: 'idle', expression: 'cool', glassesOn: true }),
+        0.025,
+      );
+      const restArm = draws.find((d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.idleRightArm);
+      const raisedArm = draws.find((d) => d.url === ERI_RIG_MANIFEST.foregroundArms!.adjustGlasses);
+      if (restArm && raisedArm) {
+        // Brief handoff only; never two simultaneously high-alpha arms
+        expect(Math.min(restArm.alpha, raisedArm.alpha)).toBeLessThan(0.35);
+      }
+      if (raisedArm) {
+        const elbowWorld = applyPoint(raisedArm.matrix, elbow.x, elbow.y);
+        // Elbow stays tightly pinned near body elbow (never drops +14px downward!)
+        expect(Math.abs(elbowWorld.y - elbow.y)).toBeLessThan(8);
+      }
+    }
+  });
+
+  it('supports live 3-way renderMode hot-switching (classic, canvas-enhanced, webgl-mesh fallback) with telemetry & dispose', () => {
+    const { ctx, draws, resetDraws } = createTrackingContext();
+    const xyImages = new Map<string, HTMLImageElement>();
+    for (const url of collectManifestUrls(XIAOYU_RIG_MANIFEST)) {
+      xyImages.set(url, { __url: url } as unknown as HTMLImageElement);
+    }
+    const xyAssets: LoadedRigAssets = { images: xyImages, ready: true };
+    const engine = new CompanionRigEngine(XIAOYU_RIG_MANIFEST);
+
+    // 1) Classic baseline
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      xyAssets,
+      baseState({ pose: 'idle', hairstyle: 'long', lampLit: true, renderMode: 'classic' }),
+      0.025,
+    );
+    const classicStats = engine.getRenderStats();
+    expect(classicStats.requestedMode).toBe('classic');
+    expect(classicStats.renderBackend).toBe('canvas-2d-classic');
+    expect(classicStats.fallbackActive).toBe(false);
+    expect(classicStats.drawCalls).toBeGreaterThan(0);
+
+    // 2) Track A: Canvas 2D Enhanced (multi-strip hair + jaw shadow + eye micro details + lamp rim)
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      xyAssets,
+      baseState({ pose: 'idle', hairstyle: 'long', lampLit: true, renderMode: 'canvas-enhanced' }),
+      0.025,
+    );
+    const enhancedStats = engine.getRenderStats();
+    expect(enhancedStats.requestedMode).toBe('canvas-enhanced');
+    expect(enhancedStats.renderBackend).toBe('canvas-2d-enhanced');
+    expect(enhancedStats.fallbackActive).toBe(false);
+    expect(enhancedStats.drawCalls).toBeGreaterThan(classicStats.drawCalls);
+    // 0px facial feature registration remains exact in Track A
+    const scleraDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.sclera);
+    const eyeRimDraw = draws.find((d) => d.url === XIAOYU_RIG_MANIFEST.head.eyeRim);
+    expect(scleraDraw).toBeDefined();
+    expect(eyeRimDraw).toBeDefined();
+    expect(scleraDraw!.matrix).toEqual(eyeRimDraw!.matrix);
+
+    // 3) Track B: WebGL2 mesh gracefully falls back in jsdom mock context without throwing
+    resetDraws();
+    engine.stepAndRender(
+      ctx,
+      xyAssets,
+      baseState({ pose: 'idle', hairstyle: 'long', lampLit: true, renderMode: 'webgl-mesh' }),
+      0.025,
+    );
+    const webglFallbackStats = engine.getRenderStats();
+    expect(webglFallbackStats.requestedMode).toBe('webgl-mesh');
+    expect(webglFallbackStats.fallbackActive).toBe(true);
+    expect(webglFallbackStats.renderBackend).toBe('canvas-2d-enhanced');
+
+    // Clean disposal should never throw
+    expect(() => engine.dispose()).not.toThrow();
+  });
 });

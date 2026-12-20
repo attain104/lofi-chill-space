@@ -1,12 +1,21 @@
-import { LampDesk, Lightbulb, LightbulbOff, Palette, Sparkles, UserRound } from 'lucide-react';
+import {
+  LampDesk,
+  Layers,
+  Lightbulb,
+  LightbulbOff,
+  Palette,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
 import type { ThemePalette } from '../../config/themes';
 import {
   getRigManifest,
   listRigPacks,
   resolveCompanionPackScene,
 } from '../../engines/companionRigEngine';
+import { RIG_RENDER_MODE_OPTIONS } from '../../engines/rig/externalModelProtocol';
 import { useAmbienceStore, useBondStore, useSpaceStore } from '../../store';
-import type { DeskLampMode } from '../../types';
+import type { DeskLampMode, RigRenderMode } from '../../types';
 import { SegmentedControl, TactileSwitch } from '../ui';
 
 export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
@@ -16,6 +25,7 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
   const hairstyle = useSpaceStore((s) => s.settings.companionHairstyle);
   const glasses = useSpaceStore((s) => s.settings.companionGlasses);
   const deskLampMode = useSpaceStore((s) => s.settings.deskLampMode);
+  const rigRenderMode: RigRenderMode = useSpaceStore((s) => s.settings.rigRenderMode ?? 'classic');
   const updateSettings = useSpaceStore((s) => s.updateSettings);
 
   const packs = listRigPacks();
@@ -96,6 +106,27 @@ export function CompanionLampSection({ palette }: { palette: ThemePalette }) {
           checked={glasses}
           onChange={(value) => updateSettings({ companionGlasses: value })}
         />
+      )}
+
+      {companionVisible && (
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="inline-flex items-center gap-1.5 text-muted shrink-0">
+            <Layers className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+            <span>人物引擎</span>
+          </span>
+          <SegmentedControl
+            value={rigRenderMode}
+            onChange={(mode) => updateSettings({ rigRenderMode: mode })}
+            options={RIG_RENDER_MODE_OPTIONS.map((opt) => ({
+              value: opt.id,
+              label: opt.shortLabel,
+              hint: opt.description,
+            }))}
+            variant="groove"
+            size="xs"
+            aria-label="人物模型渲染引擎"
+          />
+        </div>
       )}
 
       <div className="flex items-center justify-between text-xs">
